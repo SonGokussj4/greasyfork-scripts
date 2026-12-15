@@ -1,20 +1,41 @@
 import { Csfd } from './csfd.js';
-import { delay } from './utils.js';
+import { delay, getProfileLinkElement } from './utils.js';
 import './style.css';
 import { addSettingsButton } from './settings.js';
 import { setControlsDisabledByLoginState } from './ui-utils.js';
 import { initializeHoverPreviews } from './hover-preview.js';
 import { applyFilmActionVisibility } from './film-actions.js';
 import { CREATOR_ONE_LINE_UPDATED_EVENT, FILM_ACTIONS_UPDATED_EVENT, MY_DISCUSSIONS_UPDATED_EVENT } from './config.js';
-import { installConsoleCapture } from './activity-log.js';
+import {
+  installConsoleCapture,
+  installErrorCapture,
+  logActivity,
+  loggedHandler,
+  runLogged,
+} from './activity-log.js';
+import { installClickLogging } from './activity-log-clicks.js';
 import { applyMyDiscussions } from './my-discussions.js';
 import { applyCreatorOneLine } from './creator-filmography.js';
 import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './review-draft.js';
+
+/** Short page description for the log, e.g. "film /film/410649/recenze/" (no user names, see activity-log.js). */
+function describePage(csfd) {
+  const path = location.pathname || '/';
+  let type = 'other';
+  if (path === '/') type = 'homepage';
+  else if (path.startsWith('/film/')) type = 'film';
+  else if (csfd.isOnCreatorPage()) type = 'creator';
+  else if (csfd.isOnUserProfilePage()) type = csfd.isOnOtherUserProfilePage() ? 'foreign profile' : 'own profile';
+  else if (/^\/(?:diskuze|diskusie)\//i.test(path)) type = 'discussion';
+  else if (/^\/(?:zebricky|rebricky)\//i.test(path)) type = 'charts';
+  return `${type} ${path}${location.search ? ' (with query)' : ''}`;
+}
 
 (async () => {
   'use strict';
   console.debug('🟣 Script started');
   installConsoleCapture();
+  installErrorCapture();
 
   await delay(20);
 
@@ -27,7 +48,12 @@ import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './
   // addSettingsButton(), so it appears as soon as jQuery can find the header bar.
   const csfd = new Csfd(document.querySelector('div.page-content'));
   console.debug('🟣 Adding main button + initialising CSFD-Compare in parallel');
-  await Promise.all([addSettingsButton(), csfd.initialize()]);
+  logActivity('page', `Page: ${describePage(csfd)} · ${getProfileLinkElement() ? 'logged in' : 'not logged in'}`);
+  installClickLogging();
+  await Promise.all([
+    runLogged('startup', 'settings menu', () => addSettingsButton()),
+    runLogged('startup', 'ratings and page features', () => csfd.initialize()),
+  ]);
 
   // The stored preference is honoured inside csfd.initialize(); no need
   // to invoke showAllCreatorTabs here unconditionally.  The toggle listener
@@ -46,27 +72,40 @@ import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './
     }
   });
 
-  window.addEventListener('cc-revert-star-style-toggled', (ev) => {
-    if (ev?.detail?.enabled) {
-      csfd.revertStarStyle();
-    } else {
-      csfd.restoreStarStyle();
-    }
-  });
+  window.addEventListener(
+    'cc-revert-star-style-toggled',
+    loggedHandler('feature', 'revert star style (setting changed)', (ev) => {
+      if (ev?.detail?.enabled) {
+        csfd.revertStarStyle();
+      } else {
+        csfd.restoreStarStyle();
+      }
+    }),
+  );
 
-  applyFilmActionVisibility();
-  applyMyDiscussions();
-  applyCreatorOneLine();
-  window.addEventListener(CREATOR_ONE_LINE_UPDATED_EVENT, applyCreatorOneLine);
-  window.addEventListener(MY_DISCUSSIONS_UPDATED_EVENT, applyMyDiscussions);
-  window.addEventListener(FILM_ACTIONS_UPDATED_EVENT, applyFilmActionVisibility);
+  const countStars = () => `${document.querySelectorAll('a[data-cc-star-added="true"]').length} links with stars`;
+  await runLogged('feature', 'film buttons visibility', () => applyFilmActionVisibility());
+  await runLogged('feature', 'my discussions', () => applyMyDiscussions());
+  await runLogged('feature', 'creator one line', () => applyCreatorOneLine());
+  window.addEventListener(
+    CREATOR_ONE_LINE_UPDATED_EVENT,
+    loggedHandler('feature', 'creator one line (setting changed)', () => applyCreatorOneLine()),
+  );
+  window.addEventListener(
+    MY_DISCUSSIONS_UPDATED_EVENT,
+    loggedHandler('feature', 'my discussions (setting changed)', () => applyMyDiscussions()),
+  );
+  window.addEventListener(
+    FILM_ACTIONS_UPDATED_EVENT,
+    loggedHandler('feature', 'film buttons visibility (setting changed)', () => applyFilmActionVisibility()),
+  );
 
   console.debug('🟣 Adding stars (first pass)');
-  await csfd.addStars();
-  await csfd.addGalleryImageFormatLinks();
-  csfd.addConfiguredLinkIcons();
-  initializeHoverPreviews();
-  initializeReviewDraftAutosave();
+  await runLogged('feature', 'stars', () => csfd.addStars(), countStars);
+  await runLogged('feature', 'gallery image links', () => csfd.addGalleryImageFormatLinks());
+  await runLogged('feature', 'link icons', () => csfd.addConfiguredLinkIcons());
+  await runLogged('feature', 'hover previews', () => initializeHoverPreviews());
+  await runLogged('feature', 'review draft autosave', () => initializeReviewDraftAutosave());
 
   // CSFD loads some page sections asynchronously (Nette snippets, TV-tips table,
   // etc.).  Re-run addStars once the page is fully loaded and once more a bit
@@ -81,9 +120,7 @@ import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './
     }
 
     addStarsRunning = true;
-    csfd
-      .addStars()
-      .catch((err) => console.error('[CC] addStars rerun failed:', err))
+    runLogged('feature', 'stars (page update)', () => csfd.addStars(), countStars)
       .finally(() => {
         addStarsRunning = false;
         if (addStarsQueued) {
@@ -144,8 +181,8 @@ import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './
       if (forumObserverTimer === null) {
         forumObserverTimer = window.setTimeout(() => {
           forumObserverTimer = null;
-          csfd.enableSelfReplyInDiscussions();
-          csfd.addPostPermalinks();
+          runLogged('feature', 'self-reply button (page update)', () => csfd.enableSelfReplyInDiscussions());
+          runLogged('feature', 'post permalinks (page update)', () => csfd.addPostPermalinks());
         }, 200);
       }
     }
@@ -154,7 +191,7 @@ import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './
       if (linkIconObserverTimer === null) {
         linkIconObserverTimer = window.setTimeout(() => {
           linkIconObserverTimer = null;
-          csfd.addConfiguredLinkIcons(pageContent);
+          runLogged('feature', 'link icons (page update)', () => csfd.addConfiguredLinkIcons(pageContent));
         }, 200);
       }
     }
@@ -163,68 +200,96 @@ import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './
   const pageContent = document.querySelector('div.page-content') || document.body;
   contentObserver.observe(pageContent, { childList: true, subtree: true });
 
-  window.addEventListener('cc-gallery-image-links-toggled', () => {
-    csfd.addGalleryImageFormatLinks().catch((error) => {
-      console.error('[CC] Failed to toggle gallery image format links:', error);
-    });
-  });
+  window.addEventListener(
+    'cc-gallery-image-links-toggled',
+    loggedHandler('feature', 'cc-gallery-image-links-toggled', () => {
+      return csfd.addGalleryImageFormatLinks();
+    }),
+  );
 
-  window.addEventListener('cc-link-icons-updated', () => {
-    csfd.refreshLinkIcons(pageContent);
-  });
+  window.addEventListener(
+    'cc-link-icons-updated',
+    loggedHandler('feature', 'cc-link-icons-updated', () => {
+      csfd.refreshLinkIcons(pageContent);
+    }),
+  );
 
   // wire up legacy‑style toggles
-  window.addEventListener('cc-clickable-header-boxes-toggled', (ev) => {
-    if (ev?.detail?.enabled) {
-      csfd.clickableHeaderBoxes();
-    } else {
-      csfd.clearClickableHeaderBoxes();
-    }
-  });
-  window.addEventListener('cc-ratings-estimate-toggled', (ev) => {
-    if (ev?.detail?.enabled) {
-      csfd.ratingsEstimate();
-    } else {
-      csfd.clearRatingsEstimate();
-    }
-  });
-  window.addEventListener('cc-ratings-from-favorites-toggled', (ev) => {
-    if (ev?.detail?.enabled) {
-      csfd.ratingsFromFavorites();
-    } else {
-      csfd.clearRatingsFromFavorites();
-    }
-  });
-  window.addEventListener('cc-add-ratings-date-toggled', (ev) => {
-    if (ev?.detail?.enabled) {
-      csfd.addRatingsDate();
-    } else {
-      csfd.clearRatingsDate();
-    }
-  });
-  window.addEventListener('cc-hide-selected-reviews-updated', () => {
-    csfd.hideSelectedUserReviews();
-  });
+  window.addEventListener(
+    'cc-clickable-header-boxes-toggled',
+    loggedHandler('feature', 'cc-clickable-header-boxes-toggled', (ev) => {
+      if (ev?.detail?.enabled) {
+        csfd.clickableHeaderBoxes();
+      } else {
+        csfd.clearClickableHeaderBoxes();
+      }
+    }),
+  );
+  window.addEventListener(
+    'cc-ratings-estimate-toggled',
+    loggedHandler('feature', 'cc-ratings-estimate-toggled', (ev) => {
+      if (ev?.detail?.enabled) {
+        csfd.ratingsEstimate();
+      } else {
+        csfd.clearRatingsEstimate();
+      }
+    }),
+  );
+  window.addEventListener(
+    'cc-ratings-from-favorites-toggled',
+    loggedHandler('feature', 'cc-ratings-from-favorites-toggled', (ev) => {
+      if (ev?.detail?.enabled) {
+        csfd.ratingsFromFavorites();
+      } else {
+        csfd.clearRatingsFromFavorites();
+      }
+    }),
+  );
+  window.addEventListener(
+    'cc-add-ratings-date-toggled',
+    loggedHandler('feature', 'cc-add-ratings-date-toggled', (ev) => {
+      if (ev?.detail?.enabled) {
+        csfd.addRatingsDate();
+      } else {
+        csfd.clearRatingsDate();
+      }
+    }),
+  );
+  window.addEventListener(
+    'cc-hide-selected-reviews-updated',
+    loggedHandler('feature', 'cc-hide-selected-reviews-updated', () => {
+      csfd.hideSelectedUserReviews();
+    }),
+  );
 
-  window.addEventListener('cc-self-reply-toggled', (ev) => {
-    if (ev?.detail?.enabled) {
-      csfd.enableSelfReplyInDiscussions();
-    } else {
-      csfd.clearSelfReplyInDiscussions();
-    }
-  });
+  window.addEventListener(
+    'cc-self-reply-toggled',
+    loggedHandler('feature', 'cc-self-reply-toggled', (ev) => {
+      if (ev?.detail?.enabled) {
+        csfd.enableSelfReplyInDiscussions();
+      } else {
+        csfd.clearSelfReplyInDiscussions();
+      }
+    }),
+  );
 
-  window.addEventListener('cc-post-permalink-toggled', (ev) => {
-    if (ev?.detail?.enabled) {
-      csfd.addPostPermalinks();
-    } else {
-      csfd.clearPostPermalinks();
-    }
-  });
+  window.addEventListener(
+    'cc-post-permalink-toggled',
+    loggedHandler('feature', 'cc-post-permalink-toggled', (ev) => {
+      if (ev?.detail?.enabled) {
+        csfd.addPostPermalinks();
+      } else {
+        csfd.clearPostPermalinks();
+      }
+    }),
+  );
 
-  window.addEventListener('cc-review-draft-autosave-toggled', (ev) => {
-    setReviewDraftAutosaveEnabled(!!ev?.detail?.enabled);
-  });
+  window.addEventListener(
+    'cc-review-draft-autosave-toggled',
+    loggedHandler('feature', 'cc-review-draft-autosave-toggled', (ev) => {
+      setReviewDraftAutosaveEnabled(!!ev?.detail?.enabled);
+    }),
+  );
 
   // Disable Option 2 if not logged in (now using utility)
   setControlsDisabledByLoginState(csfd.getIsLoggedIn(), ['option2']);

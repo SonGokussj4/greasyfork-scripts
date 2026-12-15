@@ -118,3 +118,153 @@ describe('activity log modal', () => {
     expect(opened[1]).toContain('Zatím nic nezaznamenáno');
   });
 });
+
+describe('levels, DEV mode and privacy', () => {
+  test('debug entries are kept only while DEV mode is on', () => {
+    log.logActivity('feature', 'stars: OK', 'debug');
+    expect(log.getActivityLog()).toHaveLength(0);
+
+    localStorage.setItem('cc_dev_mode', 'true');
+    log.logActivity('feature', 'stars: OK', 'debug');
+    expect(log.getActivityLog()).toEqual([expect.objectContaining({ level: 'debug', msg: 'stars: OK' })]);
+  });
+
+  test('keeps 2000 entries', () => {
+    expect(log.ACTIVITY_LOG_MAX_ENTRIES).toBe(2000);
+  });
+
+  test('ČSFD links keep their path, other links and user names are hidden', () => {
+    expect(log.sanitizeMessage('Preview loaded: film https://www.csfd.cz/film/410649/prehled/?x=1')).toBe(
+      'Preview loaded: film /film/410649/prehled/',
+    );
+    expect(log.sanitizeMessage('foreign profile /uzivatel/78145-songokussj/hodnoceni/')).toBe(
+      'foreign profile /uzivatel/[uživatel]/hodnoceni/',
+    );
+    expect(log.sanitizeMessage('https://www.csfd.sk/uzivatel/1-me/prehlad/')).toBe('/uzivatel/[uživatel]/prehlad/');
+    expect(log.sanitizeMessage('see https://youtube.com/watch?v=1')).toBe('see [url]');
+  });
+});
+
+describe('runLogged', () => {
+  test('logs OK at debug level (DEV) with a note, and returns the result', async () => {
+    localStorage.setItem('cc_dev_mode', 'true');
+    const result = await log.runLogged('feature', 'stars', async () => 42, (value) => `${value} links`);
+    expect(result).toBe(42);
+    expect(log.getActivityLog()[0]).toMatchObject({ level: 'debug', area: 'feature' });
+    expect(log.getActivityLog()[0].msg).toMatch(/^stars: OK \(42 links\) \d+ ms$/);
+  });
+
+  test('logs a failure as error even without DEV and does not rethrow', async () => {
+    const origError = console.error;
+    console.error = jest.fn();
+    try {
+      const result = await log.runLogged('feature', 'link icons', () => {
+        throw new Error('boom');
+      });
+      expect(result).toBeUndefined();
+      expect(log.getActivityLog()).toEqual([
+        expect.objectContaining({ level: 'error', area: 'feature', msg: 'link icons failed: boom' }),
+      ]);
+    } finally {
+      console.error = origError;
+    }
+  });
+});
+
+describe('uncaught errors', () => {
+  test('only errors from CC are logged', () => {
+    const own = new Error('own');
+    own.stack = 'Error: own\n    at addStars (userscript.html?name=CSFD-Compare.user.js:10:5)';
+    const page = new Error('page');
+    page.stack = 'Error: page\n    at main (https://static.pmgstatic.com/app.js:1:1)';
+
+    expect(log.isOwnError(own)).toBe(true);
+    expect(log.isOwnError(page)).toBe(false);
+    expect(log.isOwnError('x', 'chrome-extension://abc/userscript.html')).toBe(true);
+  });
+
+  test('error capture logs own uncaught errors and rejections', () => {
+    log.resetConsoleCaptureForTests();
+    const target = new EventTarget();
+    log.installErrorCapture(target);
+
+    const own = new Error('kaboom');
+    own.stack = 'Error: kaboom\n    at x (csfd-compare.user.js:1:1)';
+    const errorEvent = new Event('error');
+    Object.assign(errorEvent, { error: own, filename: '' });
+    target.dispatchEvent(errorEvent);
+
+    const foreign = new Event('error');
+    Object.assign(foreign, { error: new Error('not ours'), filename: 'https://static.pmgstatic.com/app.js' });
+    target.dispatchEvent(foreign);
+
+    const rejection = new Event('unhandledrejection');
+    Object.assign(rejection, { reason: own });
+    target.dispatchEvent(rejection);
+
+    expect(log.getActivityLog().map((e) => e.msg)).toEqual([
+      'Uncaught error: kaboom',
+      'Unhandled promise rejection: kaboom',
+    ]);
+  });
+});
+
+describe('setting changes', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test('logs before → after and stays quiet when the value sticks', () => {
+    localStorage.setItem('cc_creator_one_line', 'true');
+    log.logSettingChange({ name: 'Filmografie', storageKey: 'cc_creator_one_line', before: 'false', after: true });
+    jest.advanceTimersByTime(2500);
+    expect(log.getActivityLog().map((e) => [e.level, e.msg])).toEqual([['info', 'Filmografie: false → true']]);
+  });
+
+  test('warns when the value is changed back, or the switch disagrees with storage', () => {
+    localStorage.setItem('cc_creator_one_line', 'true');
+    log.logSettingChange({ name: 'Filmografie', storageKey: 'cc_creator_one_line', before: 'false', after: true });
+    localStorage.setItem('cc_creator_one_line', 'false');
+    jest.advanceTimersByTime(2500);
+
+    localStorage.setItem('cc_x', 'true');
+    const element = { checked: false };
+    log.logSettingChange({ name: 'X', storageKey: 'cc_x', before: 'false', after: true, element });
+    jest.advanceTimersByTime(2500);
+
+    const warnings = log.getActivityLog().filter((e) => e.level === 'warn').map((e) => e.msg);
+    expect(warnings).toEqual([
+      'Filmografie: changed back to false within 2 s',
+      'X: saved true but the switch shows false',
+    ]);
+  });
+
+  test('logs an error when the value was not saved at all', () => {
+    log.logSettingChange({ name: 'Y', storageKey: 'cc_y', before: 'false', after: true });
+    expect(log.getActivityLog().at(-1)).toMatchObject({ level: 'error', msg: 'Y: not saved (storage has null)' });
+  });
+});
+
+describe('copy header and modal filters', () => {
+  test('header names the version, site, browser and script manager', () => {
+    const header = log.getActivityLogHeader({ loggedIn: true });
+    expect(header).toMatch(/^CSFD-Compare \d+\.\d+\.\d+ · .+, přihlášen\n.+ · .+ · DEV vypnutý$/);
+    expect(log.describeBrowser('Mozilla/5.0 ... Chrome/131.0.0.0 Safari/537.36')).toBe('Chrome 131');
+    expect(log.describeBrowser('Mozilla/5.0 ... Gecko/20100101 Firefox/133.0')).toBe('Firefox 133');
+    expect(log.formatActivityLogText([{ t: 0, level: 'info', area: 'a', msg: 'm' }], { header: 'H' })).toMatch(
+      /^H\n\n.* INFO  \[a\] m$/,
+    );
+  });
+
+  test('filters by minimum level and area', () => {
+    const entries = [
+      { t: 1, level: 'debug', area: 'feature', msg: 'd' },
+      { t: 2, level: 'info', area: 'click', msg: 'i' },
+      { t: 3, level: 'warn', area: 'hover', msg: 'w' },
+      { t: 4, level: 'error', area: 'feature', msg: 'e' },
+    ];
+    const msgs = (filter) => modal.filterActivityLog(entries, filter).map((e) => e.msg);
+    expect(msgs({ minLevel: 'debug' })).toEqual(['d', 'i', 'w', 'e']);
+    expect(msgs({ minLevel: 'warn' })).toEqual(['w', 'e']);
+    expect(msgs({ minLevel: 'debug', area: 'feature' })).toEqual(['d', 'e']);
+  });
+});

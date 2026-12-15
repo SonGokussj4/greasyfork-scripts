@@ -370,7 +370,10 @@ async function loadProviderData(provider, url) {
   }
 
   const response = await fetch(url);
-  if (!response.ok) return null;
+  if (!response.ok) {
+    logActivity('hover', `Preview request failed: ${provider.id} ${url} (HTTP ${response.status})`, 'warn');
+    return null;
+  }
 
   const html = await response.text();
   const documentNode = new DOMParser().parseFromString(html, 'text/html');
@@ -390,6 +393,7 @@ async function fetchPreviewData(provider, normalizedUrl) {
     // `isCacheCurrent` lets a provider drop entries cached before it learned a new field.
     const isCurrent = provider.isCacheCurrent ? provider.isCacheCurrent(cached?.data) : true;
     if (cached?.timestamp && isCurrent && Date.now() - cached.timestamp < maxAgeMs) {
+      logActivity('hover', `Preview from cache: ${provider.id} ${normalizedUrl}`, 'debug');
       return cached.data;
     }
   } catch {}
@@ -400,14 +404,23 @@ async function fetchPreviewData(provider, normalizedUrl) {
 
   const request = (async () => {
     try {
+      const started = Date.now();
       const data = await loadProviderData(provider, normalizedUrl);
-      if (!data) return null;
+      if (!data) {
+        logActivity('hover', `Preview has no data: ${provider.id} ${normalizedUrl}`, 'warn');
+        return null;
+      }
+      logActivity('hover', `Preview loaded: ${provider.id} ${normalizedUrl} ${Date.now() - started} ms`, 'debug');
 
       writePreviewCache(cacheKey, { timestamp: Date.now(), data });
       if (Math.random() < 0.1) cleanExpiredCache();
       return data;
-    } catch {
-      logActivity('hover', `Preview failed to load: ${provider.id}`, 'warn');
+    } catch (error) {
+      logActivity(
+        'hover',
+        `Preview failed to load: ${provider.id} ${normalizedUrl}: ${error?.message || error}`,
+        'warn',
+      );
       return null;
     } finally {
       inflightRequests.delete(requestKey);

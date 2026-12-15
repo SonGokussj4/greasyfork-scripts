@@ -3,6 +3,7 @@
  * in localStorage until the user clears it, and can fix what differs.
  */
 import { INDEXED_DB_NAME, RATINGS_CHECK_REPORT_KEY, RATINGS_CHECK_UPDATED_EVENT, RATINGS_STORE_NAME } from './config.js';
+import { logActivity } from './activity-log.js';
 import { scanCsfdRatingsList } from './ratings-loader.js';
 import { reconcileUserRatingRecords, toDeletedRatingRecord } from './ratings-records.js';
 import { getAllFromIndexedDB, saveToIndexedDB } from './storage.js';
@@ -172,6 +173,7 @@ function saveRatingsCheckReport(report) {
 }
 
 export function clearRatingsCheckReport() {
+  logActivity('check', 'Ratings check report cleared');
   localStorage.removeItem(RATINGS_CHECK_REPORT_KEY);
   dispatchCheckUpdated();
 }
@@ -184,6 +186,7 @@ export function getRatingsCheckStatus() {
 export async function startRatingsCheck() {
   if (checkStatus.running) return;
   Object.assign(checkStatus, { running: true, stopRequested: false, page: 0, totalPages: 0, error: '' });
+  logActivity('check', 'Ratings check started');
   dispatchCheckUpdated();
 
   try {
@@ -196,7 +199,22 @@ export async function startRatingsCheck() {
     });
     const localRecords = await getAllFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME);
     checkStatus.running = false;
-    saveRatingsCheckReport(buildRatingsCheckReport({ scan, localRecords }));
+    const report = buildRatingsCheckReport({ scan, localRecords });
+    const counts = Object.entries(report.counts)
+      .filter(([, count]) => count > 0)
+      .map(([kind, count]) => `${kind} ${count}`)
+      .join(', ');
+    logActivity(
+      'check',
+      `Ratings check ${report.completed ? 'finished' : 'stopped'}: ${report.loadedPages}/${report.totalPages} pages, ` +
+        `ČSFD ${report.totalRatings}, listed ${report.listedCount}, stored ${report.localDirectCount}` +
+        `${report.unlistedCount ? `, unlisted ${report.unlistedCount}` : ''}; ${counts || 'no differences'}`,
+      hasRatingsCheckProblems(report) ? 'warn' : 'info',
+    );
+    for (const issue of report.issues.filter((item) => item.kind === 'unreadable').slice(0, 5)) {
+      logActivity('check', `Unreadable ČSFD row (page ${issue.page}): ${issue.name}`, 'warn');
+    }
+    saveRatingsCheckReport(report);
   } catch (error) {
     console.error('[CC] Ratings check failed:', error);
     Object.assign(checkStatus, { running: false, error: error?.message || String(error) });
@@ -207,6 +225,7 @@ export async function startRatingsCheck() {
 export function stopRatingsCheck() {
   if (!checkStatus.running) return;
   checkStatus.stopRequested = true;
+  logActivity('check', `Ratings check stop requested at page ${checkStatus.page}/${checkStatus.totalPages}`);
   dispatchCheckUpdated();
 }
 
@@ -248,6 +267,10 @@ export async function applyRatingsCheckFixes(report) {
     fixedCount: (report.fixedCount || 0) + toSave.length,
     skippedFixCount: skipped.length,
   };
+  logActivity(
+    'check',
+    `Ratings check fix: ${toSave.length} written${skipped.length ? `, ${skipped.length} skipped (changed since the check)` : ''}`,
+  );
   saveRatingsCheckReport(nextReport);
   return nextReport;
 }
