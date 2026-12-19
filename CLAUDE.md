@@ -22,6 +22,8 @@ The `prebuild`/`predev`/`prewatch` hooks run `sync-version` then `generate-build
 
 A version-bump commit message is exactly `chore: bump version to x.y.z` with nothing else (see `.github/SKILLS/commit-message/SKILL.md`).
 
+`CHANGELOG.md` is shown to users in the update popup: write each entry in Czech for users (what changed for them, not how), one or two short lines at most, and keep a release to a few entries.
+
 `make setup` / `make login` / `make download-pages` (Python + Playwright under `scripts/`) re-download the ČSFD page fixtures used by tests. Login needs `CSFD_USERNAME` and `CSFD_PASSWORD`.
 
 Add `SITE=sk` to `make login` / `make download-pages` for csfd.sk (separate login and `tests/snapshots/<date>-sk/`). `make drift-check` downloads fresh CZ and SK pages and runs `tests/selectorContract.test.cjs`, which checks that selectors used by the script's CSS still match the live pages (manual, ~15 requests). The contract suite skips a site that has no snapshot.
