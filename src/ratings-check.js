@@ -7,7 +7,7 @@ import { logActivity } from './activity-log.js';
 import { scanCsfdRatingsList } from './ratings-loader.js';
 import { reconcileUserRatingRecords, toDeletedRatingRecord } from './ratings-records.js';
 import { getAllFromIndexedDB, saveToIndexedDB } from './storage.js';
-import { escapeHtml } from './utils.js';
+import { escapeHtml, formatRatingStarsText } from './utils.js';
 
 /** At most this many rows are kept in the stored report (the counts stay complete). */
 export const RATINGS_CHECK_MAX_ISSUES = 500;
@@ -290,7 +290,7 @@ function formatRating(snapshot) {
   if (snapshot.deleted) return '<span class="cc-ratings-check-muted">smazané</span>';
   let text = '—';
   if (snapshot.rating === 0) text = 'Odpad!';
-  else if (Number.isFinite(snapshot.rating)) text = '★'.repeat(snapshot.rating) + '☆'.repeat(5 - snapshot.rating);
+  else if (Number.isFinite(snapshot.rating)) text = formatRatingStarsText(snapshot.rating, { withEmpty: true });
   const computed = snapshot.computed ? ' <span class="cc-ratings-check-muted">(spočtené)</span>' : '';
   const date = snapshot.date ? `<div class="cc-ratings-check-muted">${escapeHtml(snapshot.date)}</div>` : '';
   return `<span class="cc-ratings-check-stars">${text}</span>${computed}${date}`;

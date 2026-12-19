@@ -5,6 +5,7 @@ import { addSettingsButton } from './settings.js';
 import { setControlsDisabledByLoginState } from './ui-utils.js';
 import { initializeHoverPreviews } from './hover-preview.js';
 import { applyFilmActionVisibility } from './film-actions.js';
+import { FILM_TABS_UPDATED_EVENT, applyFilmTabsVisibility } from './film-tabs.js';
 import { CREATOR_ONE_LINE_UPDATED_EVENT, FILM_ACTIONS_UPDATED_EVENT, MY_DISCUSSIONS_UPDATED_EVENT } from './config.js';
 import {
   installConsoleCapture,
@@ -85,6 +86,12 @@ function describePage(csfd) {
 
   const countStars = () => `${document.querySelectorAll('a[data-cc-star-added="true"]').length} links with stars`;
   await runLogged('feature', 'film buttons visibility', () => applyFilmActionVisibility());
+  const describeHiddenTabs = (hidden) => (hidden.length ? `hidden: ${hidden.join(', ')}` : 'none hidden');
+  await runLogged('feature', 'film tabs visibility', () => applyFilmTabsVisibility(), describeHiddenTabs);
+  window.addEventListener(
+    FILM_TABS_UPDATED_EVENT,
+    loggedHandler('feature', 'film tabs visibility (setting changed)', () => applyFilmTabsVisibility()),
+  );
   await runLogged('feature', 'my discussions', () => applyMyDiscussions());
   await runLogged('feature', 'creator one line', () => applyCreatorOneLine());
   window.addEventListener(

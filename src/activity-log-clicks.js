@@ -5,6 +5,7 @@
  * setting changes are logged with their value by settings.js.
  */
 import { logActivity } from './activity-log.js';
+import { ratingFromPercent } from './utils.js';
 
 const CLICKABLE_SELECTOR = 'button, a, [role="button"], summary, .cc-info-icon, .cc-switch';
 const CC_UI_SELECTOR = '[id^="cc-"], [class^="cc-"], [class*=" cc-"]';
@@ -47,7 +48,7 @@ export function describeClick(target) {
   const star = target.closest('.stars-rating a.star[data-rating]');
   if (star) {
     const value = Number.parseInt(star.getAttribute('data-rating'), 10);
-    const rating = value === 0 ? 'odpad' : `${Math.round(value / 20)}*`;
+    const rating = value === 0 ? 'odpad' : `${ratingFromPercent(value)}*`;
     return `Clicked rating stars: ${rating} on ${location.pathname}`;
   }
   if (target.closest('a.delete-rating')) {

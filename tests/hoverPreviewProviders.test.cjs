@@ -9,13 +9,18 @@ beforeAll(async () => {
   hoverPreviewProviders = await import(moduleUrl);
 });
 
+// pages/ holds the maintainer's local snapshots and is git-ignored: skip tests that need one
+// on a checkout without it (as tests/selectorContract.test.cjs does), instead of failing.
+const testWithLocalPage = (relativePath) =>
+  fs.existsSync(path.resolve(__dirname, '..', relativePath)) ? test : test.skip;
+
 function loadDocument(relativePath) {
   const html = fs.readFileSync(path.resolve(__dirname, '..', relativePath), 'utf8');
   return new DOMParser().parseFromString(html, 'text/html');
 }
 
 describe('hover preview parsers', () => {
-  test('parses creator preview data from saved fixture', () => {
+  testWithLocalPage('pages/page-tvurce-prehled.html')('parses creator preview data from saved fixture', () => {
     const doc = loadDocument('pages/page-tvurce-prehled.html');
     const data = hoverPreviewProviders.parseCreatorPreviewDocument(doc);
 
@@ -49,7 +54,7 @@ describe('hover preview parsers', () => {
     expect(data.seriesCount).toBe(3);
   });
 
-  test('parses user preview data from saved fixture', () => {
+  testWithLocalPage('pages/page-other_user-recenze.html')('parses user preview data from saved fixture', () => {
     const doc = loadDocument('pages/page-other_user-recenze.html');
     const data = hoverPreviewProviders.parseUserPreviewDocument(doc);
 
@@ -99,7 +104,7 @@ describe('hover preview parsers', () => {
     expect(hoverPreviewProviders.normalizeReviewDate('', now)).toBe('');
   });
 
-  test('parses film preview data from saved fixture', () => {
+  testWithLocalPage('pages/page-movie_rated.html')('parses film preview data from saved fixture', () => {
     const doc = loadDocument('pages/page-movie_rated.html');
     const data = hoverPreviewProviders.parseFilmPreviewDocument(doc);
 

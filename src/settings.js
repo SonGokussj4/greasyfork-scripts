@@ -27,6 +27,8 @@ import {
   MY_DISCUSSIONS_UPDATED_EVENT,
   FILM_ACTIONS_SECTION_COLLAPSED_KEY,
   FILM_ACTIONS_UPDATED_EVENT,
+  FILM_TABS_HIDE_KEY,
+  FILM_TABS_SECTION_COLLAPSED_KEY,
   LINK_ICONS_ENABLED_KEY,
   LINK_ICONS_UPDATED_EVENT,
   LINK_ICONS_POSITION_KEY,
@@ -50,6 +52,7 @@ import { initializeSettingsMenuHover } from './settings-hover.js';
 import { buildStructuredDetailItems, createDetailsModalController } from './ui-utils.js';
 import { escapeHtml, extractUserSlug, getFeatureState, getProfileLinkElement } from './utils.js';
 import MENU_CONFIG from './settings-config.js';
+import { FILM_TABS_UPDATED_EVENT } from './film-tabs.js';
 
 let infoToastTimeoutId;
 const MANAGED_LOCAL_STORAGE_PREFIXES = ['cc_', 'CSFD-Compare'];
@@ -446,6 +449,18 @@ async function addSettingsButton() {
     if (body) body.classList.toggle('is-disabled', !enabled);
   };
 
+  const updateFilmTabsUI = () => {
+    const enabled = getBoolSetting(FILM_TABS_HIDE_KEY, false);
+    const groupConfig = findMenuConfigItem('cc-hide-film-tabs');
+    const body = queryMenu('#cc-film-tabs-group-body');
+
+    for (const child of groupConfig?.childrenItems || []) {
+      const childToggle = queryMenu(`#${child.id}`);
+      if (childToggle) childToggle.disabled = !enabled;
+    }
+    if (body) body.classList.toggle('is-disabled', !enabled);
+  };
+
   const updateLinkIconsUI = () => {
     const enabled = getBoolSetting(LINK_ICONS_ENABLED_KEY, true);
     const position = localStorage.getItem(LINK_ICONS_POSITION_KEY) === 'after' ? 'after' : 'before';
@@ -481,6 +496,7 @@ async function addSettingsButton() {
     updateShowRatingsUI,
     updateLinkIconsUI,
     updateFilmActionsUI,
+    updateFilmTabsUI,
     updateHoverPreviewUI,
     updateHideReviewsUI,
   };
@@ -786,6 +802,7 @@ async function addSettingsButton() {
   updateHidePanelsUI();
   updateLinkIconsUI();
   updateFilmActionsUI();
+  updateFilmTabsUI();
   updateShowRatingsUI();
 
   let currentPanelPills = [];
@@ -949,6 +966,7 @@ async function addSettingsButton() {
     updateHidePanelsUI();
     updateLinkIconsUI();
     updateFilmActionsUI();
+    updateFilmTabsUI();
     updateShowRatingsUI();
     updateDevState();
   };
@@ -965,6 +983,7 @@ async function addSettingsButton() {
     localStorage.removeItem(HOVER_PREVIEW_PIN_HINT_SEEN_KEY);
     localStorage.removeItem(HIDE_REVIEWS_SECTION_COLLAPSED_KEY);
     localStorage.removeItem(FILM_ACTIONS_SECTION_COLLAPSED_KEY);
+    localStorage.removeItem(FILM_TABS_SECTION_COLLAPSED_KEY);
     localStorage.removeItem(HIDE_SELECTED_REVIEWS_LIST_KEY);
     localStorage.removeItem(LINK_ICONS_POSITION_KEY);
     if (localStorage.getItem(RATINGS_CHECK_REPORT_KEY) !== null) clearRatingsCheckReport();
@@ -1004,6 +1023,7 @@ async function addSettingsButton() {
     );
     window.dispatchEvent(new CustomEvent('cc-hide-selected-reviews-updated'));
     window.dispatchEvent(new CustomEvent(FILM_ACTIONS_UPDATED_EVENT, { detail: { skipSync: true } }));
+    window.dispatchEvent(new CustomEvent(FILM_TABS_UPDATED_EVENT, { detail: { skipSync: true } }));
     window.dispatchEvent(new CustomEvent('cc-post-permalink-toggled', { detail: { enabled: true } }));
     localStorage.removeItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY);
     window.dispatchEvent(new CustomEvent(CREATOR_ONE_LINE_UPDATED_EVENT, { detail: { skipSync: true } }));
