@@ -25,6 +25,8 @@ import {
   FILM_ACTIONS_HIDE_KEY,
   FILM_ACTIONS_UPDATED_EVENT,
   FILM_ACTIONS_SECTION_COLLAPSED_KEY,
+  FILM_TABS_HIDE_KEY,
+  FILM_TABS_SECTION_COLLAPSED_KEY,
   SHOW_ALL_CREATOR_TABS_KEY,
   SHOW_RATINGS_IN_DIARIES_KEY,
   SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY,
@@ -34,6 +36,7 @@ import {
 } from './config.js';
 import { getLinkIconSettingsItems } from './link-icons.js';
 import { getFilmActionSettingsItems } from './film-actions.js';
+import { FILM_TABS_UPDATED_EVENT, getFilmTabSettingsItems } from './film-tabs.js';
 import { getHoverPreviewSettingsItems } from './hover-preview-providers.js';
 
 // Export a pure data-driven MENU_CONFIG. Callback handlers are exported as
@@ -182,6 +185,25 @@ export const MENU_CONFIG = [
         collapsedKey: FILM_ACTIONS_SECTION_COLLAPSED_KEY,
         callback: 'updateFilmActionsUI',
         childrenItems: getFilmActionSettingsItems(),
+      },
+      {
+        type: 'group',
+        id: 'cc-hide-film-tabs',
+        storageKey: FILM_TABS_HIDE_KEY,
+        defaultValue: false,
+        requiresLogin: false,
+        label: 'Skrýt záložky u filmu',
+        tooltip: '',
+        infoIcon: {
+          url: '',
+          text: 'Skryje vybrané záložky pod filmem (Přehled, Recenze, Zajímavosti, Videa, Galerie, Hrají, Ocenění, OST, Filmotéka, Diskuze…). Ostatní se pak vejdou na řádek a nemusí se schovávat pod "další".',
+        },
+        eventName: FILM_TABS_UPDATED_EVENT,
+        groupToggleId: 'cc-film-tabs-group-toggle',
+        groupBodyId: 'cc-film-tabs-group-body',
+        collapsedKey: FILM_TABS_SECTION_COLLAPSED_KEY,
+        callback: 'updateFilmTabsUI',
+        childrenItems: getFilmTabSettingsItems(),
       },
       {
         type: 'group',

@@ -23,6 +23,9 @@ const ALL_RATINGS_FETCH_DELAY_MAX_MS = 500;
 const COMPUTED_REQUEST_DELAY_MIN_MS = 250;
 const COMPUTED_REQUEST_DELAY_MAX_MS = 550;
 const LOADER_STATE_STORAGE_KEY = 'cc_ratings_loader_state_v1';
+// Before 0.10.7 half stars were stored rounded (3.5 as 3), and a normal load stops at the first
+// unchanged page. Until one load has read every page with the half-star parser, sweep to the end.
+const HALF_STAR_RESWEEP_DONE_KEY = 'cc_half_star_resweep_done';
 const COMPUTED_LOADER_STATE_STORAGE_KEY = 'cc_computed_loader_state_v1';
 
 const loaderController = {
@@ -1062,15 +1065,20 @@ export function initializeRatingsLoader(rootElement) {
     labelEl.textContent = 'Načíst spočtené';
   };
 
-  const runLoad = async ({ sweepToEnd = false } = {}) => {
+  const runLoad = async ({ sweepToEnd: requestedSweepToEnd = false } = {}) => {
     if (loaderController.isRunning || computedLoaderController.isRunning) {
       return;
     }
+    const needsHalfStarResweep = localStorage.getItem(HALF_STAR_RESWEEP_DONE_KEY) !== 'true';
+    const sweepToEnd = requestedSweepToEnd || needsHalfStarResweep;
 
     try {
       loaderController.isRunning = true;
       loaderController.stopRequested = false;
-      logActivity('ratings', `Loading ratings started${sweepToEnd ? ' (full sweep)' : ''}`);
+      logActivity(
+        'ratings',
+        `Loading ratings started${sweepToEnd ? ` (full sweep${needsHalfStarResweep ? ', one-time half-star update' : ''})` : ''}`,
+      );
       setLoadButtonMode(loadButton, 'running');
       updateProgressUI(progress, { label: 'Načítám nejnovější hodnocení…', current: 0, total: 1 });
 
@@ -1091,6 +1099,7 @@ export function initializeRatingsLoader(rootElement) {
         total: result.totalPages,
       });
       logActivity('ratings', `Loading ratings finished: ${describeSweepResult(result)}`);
+      if (result.endReason === 'completed') localStorage.setItem(HALF_STAR_RESWEEP_DONE_KEY, 'true');
       window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
     } catch (error) {
       logActivity('ratings', `Loading ratings failed: ${error.message}`, 'error');

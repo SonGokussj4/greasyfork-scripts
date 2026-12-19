@@ -74,6 +74,8 @@
   const FILM_ACTIONS_HIDE_KEY = 'cc_film_actions_hide';
   const FILM_ACTIONS_UPDATED_EVENT = 'cc-film-actions-updated';
   const FILM_ACTIONS_SECTION_COLLAPSED_KEY = 'cc_film_actions_section_collapsed';
+  const FILM_TABS_HIDE_KEY = 'cc_film_tabs_hide';
+  const FILM_TABS_SECTION_COLLAPSED_KEY = 'cc_film_tabs_section_collapsed';
 
   // Review draft autosave — persistently saves a half-written film review so it
   // survives crashes, refreshes and failed submits.
@@ -3136,6 +3138,9 @@
   const COMPUTED_REQUEST_DELAY_MIN_MS = 250;
   const COMPUTED_REQUEST_DELAY_MAX_MS = 550;
   const LOADER_STATE_STORAGE_KEY = 'cc_ratings_loader_state_v1';
+  // Before 0.10.7 half stars were stored rounded (3.5 as 3), and a normal load stops at the first
+  // unchanged page. Until one load has read every page with the half-star parser, sweep to the end.
+  const HALF_STAR_RESWEEP_DONE_KEY = 'cc_half_star_resweep_done';
   const COMPUTED_LOADER_STATE_STORAGE_KEY = 'cc_computed_loader_state_v1';
 
   const loaderController = {
@@ -4162,15 +4167,20 @@
       labelEl.textContent = 'Načíst spočtené';
     };
 
-    const runLoad = async ({ sweepToEnd = false } = {}) => {
+    const runLoad = async ({ sweepToEnd: requestedSweepToEnd = false } = {}) => {
       if (loaderController.isRunning || computedLoaderController.isRunning) {
         return;
       }
+      const needsHalfStarResweep = localStorage.getItem(HALF_STAR_RESWEEP_DONE_KEY) !== 'true';
+      const sweepToEnd = requestedSweepToEnd || needsHalfStarResweep;
 
       try {
         loaderController.isRunning = true;
         loaderController.stopRequested = false;
-        logActivity('ratings', `Loading ratings started${sweepToEnd ? ' (full sweep)' : ''}`);
+        logActivity(
+          'ratings',
+          `Loading ratings started${sweepToEnd ? ` (full sweep${needsHalfStarResweep ? ', one-time half-star update' : ''})` : ''}`,
+        );
         setLoadButtonMode(loadButton, 'running');
         updateProgressUI(progress, { label: 'Načítám nejnovější hodnocení…', current: 0, total: 1 });
 
@@ -4191,6 +4201,7 @@
           total: result.totalPages,
         });
         logActivity('ratings', `Loading ratings finished: ${describeSweepResult(result)}`);
+        if (result.endReason === 'completed') localStorage.setItem(HALF_STAR_RESWEEP_DONE_KEY, 'true');
         window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
       } catch (error) {
         logActivity('ratings', `Loading ratings failed: ${error.message}`, 'error');
@@ -8156,7 +8167,7 @@
 
   const getFilmActionStorageKey = (id) => `cc_film_action_hide_${id}`;
 
-  const bodyClass = (id) => `cc-hide-film-action-${id}`;
+  const bodyClass$1 = (id) => `cc-hide-film-action-${id}`;
 
   function getFilmActionSettingsItems() {
     return FILM_ACTION_ITEMS.map((item) => ({
@@ -8178,8 +8189,86 @@
     const masterOn = getFeatureState(FILM_ACTIONS_HIDE_KEY, false);
     for (const item of FILM_ACTION_ITEMS) {
       const hide = masterOn && getFeatureState(getFilmActionStorageKey(item.id), true);
-      body.classList.toggle(bodyClass(item.id), hide);
+      body.classList.toggle(bodyClass$1(item.id), hide);
     }
+  }
+
+  /*
+   * Film profile tabs under the film header (Přehled, Recenze, Zajímavosti, ..., Filmotéka, Diskuze).
+   *
+   * A film often has more tabs than fit on one line, so ČSFD moves the rest under "další".
+   * Hiding the tabs the user never uses makes room for the others. Hiding is done with body
+   * classes + CSS generated from FILM_TAB_ITEMS (matched by the tab link's path segment, both
+   * csfd.cz and csfd.sk), so it survives ČSFD re-rendering the tabs. No requests are made.
+   */
+
+  // `segments`: the last path segment of the tab link on csfd.cz and csfd.sk.
+  const FILM_TAB_ITEMS = Object.freeze([
+    { id: 'overview', label: 'Přehled', segments: ['prehled', 'prehlad'] },
+    { id: 'reviews', label: 'Recenze', segments: ['recenze', 'recenzie'] },
+    { id: 'episodes', label: 'Epizody', segments: ['epizody'] },
+    { id: 'trivia', label: 'Zajímavosti', segments: ['zajimavosti', 'zaujimavosti'] },
+    { id: 'videos', label: 'Videa', segments: ['videa'] },
+    { id: 'gallery', label: 'Galerie', segments: ['galerie', 'galeria'] },
+    { id: 'cast', label: 'Hrají', segments: ['hraji', 'hraju'] },
+    { id: 'awards', label: 'Ocenění', segments: ['oceneni', 'ocenenia'] },
+    { id: 'soundtracks', label: 'OST (soundtracky)', segments: ['soundtracky'] },
+    { id: 'collection', label: 'Filmotéka', segments: ['filmoteka'] },
+    { id: 'discussion', label: 'Diskuze', segments: ['diskuze', 'diskusie'] },
+  ]);
+
+  const FILM_TABS_UPDATED_EVENT = 'cc-film-tabs-updated';
+  const getFilmTabStorageKey = (id) => `cc_film_tab_hide_${id}`;
+
+  const bodyClass = (id) => `cc-hide-film-tab-${id}`;
+  const STYLE_ID = 'cc-film-tabs-style';
+
+  function getFilmTabSettingsItems() {
+    return FILM_TAB_ITEMS.map((item) => ({
+      type: 'toggle',
+      id: `cc-film-tab-hide-${item.id}`,
+      storageKey: getFilmTabStorageKey(item.id),
+      // Unlike the action buttons, nothing is hidden until the user picks it.
+      defaultValue: false,
+      label: item.label,
+      tooltip: '',
+      eventName: FILM_TABS_UPDATED_EVENT,
+    }));
+  }
+
+  /** CSS hiding each tab (in the tab bar and in the "další" dropdown) while its body class is set. */
+  function buildFilmTabsCss() {
+    return FILM_TAB_ITEMS.map((item) => {
+      const links = item.segments.map((segment) => `> a.tab-link[href$="/${segment}/"]`).join(', ');
+      // Only the main bar (and its "další" dropdown): the reviews page has its own sub-tabs inside #film-tabs.
+      return `body.${bodyClass(item.id)} #film-tabs > .tab-nav .tab-nav-item:has(${links}) { display: none !important; }`;
+    }).join('\n');
+  }
+
+  function ensureStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = buildFilmTabsCss();
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  /** Sync the body classes with the stored settings; returns the ids of the hidden tabs. */
+  function applyFilmTabsVisibility() {
+    const body = document.body;
+    if (!body) return [];
+
+    ensureStyle();
+    const masterOn = getFeatureState(FILM_TABS_HIDE_KEY, false);
+    const hidden = [];
+    for (const item of FILM_TAB_ITEMS) {
+      const hide = masterOn && getFeatureState(getFilmTabStorageKey(item.id), false);
+      if (body.classList.toggle(bodyClass(item.id), hide)) hidden.push(item.id);
+    }
+
+    // ČSFD decides which tabs go under "další" from the bar's width on resize; let it recount.
+    if (document.getElementById('film-tabs')) window.dispatchEvent(new Event('resize'));
+    return hidden;
   }
 
   const EMPTY_IMAGE_SRC = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -9827,6 +9916,25 @@
         },
         {
           type: 'group',
+          id: 'cc-hide-film-tabs',
+          storageKey: FILM_TABS_HIDE_KEY,
+          defaultValue: false,
+          requiresLogin: false,
+          label: 'Skrýt záložky u filmu',
+          tooltip: '',
+          infoIcon: {
+            url: '',
+            text: 'Skryje vybrané záložky pod filmem (Přehled, Recenze, Zajímavosti, Videa, Galerie, Hrají, Ocenění, OST, Filmotéka, Diskuze…). Ostatní se pak vejdou na řádek a nemusí se schovávat pod "další".',
+          },
+          eventName: FILM_TABS_UPDATED_EVENT,
+          groupToggleId: 'cc-film-tabs-group-toggle',
+          groupBodyId: 'cc-film-tabs-group-body',
+          collapsedKey: FILM_TABS_SECTION_COLLAPSED_KEY,
+          callback: 'updateFilmTabsUI',
+          childrenItems: getFilmTabSettingsItems(),
+        },
+        {
+          type: 'group',
           id: 'cc-show-ratings',
           storageKey: SHOW_RATINGS_KEY,
           defaultValue: true,
@@ -10465,6 +10573,18 @@
       if (body) body.classList.toggle('is-disabled', !enabled);
     };
 
+    const updateFilmTabsUI = () => {
+      const enabled = getBoolSetting(FILM_TABS_HIDE_KEY, false);
+      const groupConfig = findMenuConfigItem('cc-hide-film-tabs');
+      const body = queryMenu('#cc-film-tabs-group-body');
+
+      for (const child of groupConfig?.childrenItems || []) {
+        const childToggle = queryMenu(`#${child.id}`);
+        if (childToggle) childToggle.disabled = !enabled;
+      }
+      if (body) body.classList.toggle('is-disabled', !enabled);
+    };
+
     const updateLinkIconsUI = () => {
       const enabled = getBoolSetting(LINK_ICONS_ENABLED_KEY, true);
       const position = localStorage.getItem(LINK_ICONS_POSITION_KEY) === 'after' ? 'after' : 'before';
@@ -10500,6 +10620,7 @@
       updateShowRatingsUI,
       updateLinkIconsUI,
       updateFilmActionsUI,
+      updateFilmTabsUI,
       updateHoverPreviewUI,
       updateHideReviewsUI,
     };
@@ -10804,6 +10925,7 @@
     updateHidePanelsUI();
     updateLinkIconsUI();
     updateFilmActionsUI();
+    updateFilmTabsUI();
     updateShowRatingsUI();
 
     let currentPanelPills = [];
@@ -10967,6 +11089,7 @@
       updateHidePanelsUI();
       updateLinkIconsUI();
       updateFilmActionsUI();
+      updateFilmTabsUI();
       updateShowRatingsUI();
       updateDevState();
     };
@@ -10983,6 +11106,7 @@
       localStorage.removeItem(HOVER_PREVIEW_PIN_HINT_SEEN_KEY);
       localStorage.removeItem(HIDE_REVIEWS_SECTION_COLLAPSED_KEY);
       localStorage.removeItem(FILM_ACTIONS_SECTION_COLLAPSED_KEY);
+      localStorage.removeItem(FILM_TABS_SECTION_COLLAPSED_KEY);
       localStorage.removeItem(HIDE_SELECTED_REVIEWS_LIST_KEY);
       localStorage.removeItem(LINK_ICONS_POSITION_KEY);
       if (localStorage.getItem(RATINGS_CHECK_REPORT_KEY) !== null) clearRatingsCheckReport();
@@ -11022,6 +11146,7 @@
       );
       window.dispatchEvent(new CustomEvent('cc-hide-selected-reviews-updated'));
       window.dispatchEvent(new CustomEvent(FILM_ACTIONS_UPDATED_EVENT, { detail: { skipSync: true } }));
+      window.dispatchEvent(new CustomEvent(FILM_TABS_UPDATED_EVENT, { detail: { skipSync: true } }));
       window.dispatchEvent(new CustomEvent('cc-post-permalink-toggled', { detail: { enabled: true } }));
       localStorage.removeItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY);
       window.dispatchEvent(new CustomEvent(CREATOR_ONE_LINE_UPDATED_EVENT, { detail: { skipSync: true } }));
@@ -13294,6 +13419,12 @@
 
     const countStars = () => `${document.querySelectorAll('a[data-cc-star-added="true"]').length} links with stars`;
     await runLogged('feature', 'film buttons visibility', () => applyFilmActionVisibility());
+    const describeHiddenTabs = (hidden) => (hidden.length ? `hidden: ${hidden.join(', ')}` : 'none hidden');
+    await runLogged('feature', 'film tabs visibility', () => applyFilmTabsVisibility(), describeHiddenTabs);
+    window.addEventListener(
+      FILM_TABS_UPDATED_EVENT,
+      loggedHandler('feature', 'film tabs visibility (setting changed)', () => applyFilmTabsVisibility()),
+    );
     await runLogged('feature', 'my discussions', () => applyMyDiscussions());
     await runLogged('feature', 'creator one line', () => applyCreatorOneLine());
     window.addEventListener(

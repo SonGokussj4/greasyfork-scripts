@@ -50,6 +50,8 @@ export const ACTIVITY_LOG_KEY = 'cc_activity_log_v1';
 export const FILM_ACTIONS_HIDE_KEY = 'cc_film_actions_hide';
 export const FILM_ACTIONS_UPDATED_EVENT = 'cc-film-actions-updated';
 export const FILM_ACTIONS_SECTION_COLLAPSED_KEY = 'cc_film_actions_section_collapsed';
+export const FILM_TABS_HIDE_KEY = 'cc_film_tabs_hide';
+export const FILM_TABS_SECTION_COLLAPSED_KEY = 'cc_film_tabs_section_collapsed';
 
 // Review draft autosave — persistently saves a half-written film review so it
 // survives crashes, refreshes and failed submits.
