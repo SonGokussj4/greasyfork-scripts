@@ -115,3 +115,21 @@ describe('half-star ratings', () => {
     document.body.innerHTML = '';
   });
 });
+
+describe('detailed search results', () => {
+  test('no star by the title when the table has its own "Mé hodn." column', () => {
+    document.body.innerHTML = `
+      <table class="striped">
+        <thead><tr><th class="title">Název filmu</th><th class="rating">Mé hodn.</th></tr></thead>
+        <tbody><tr>
+          <td class="title"><h3 class="film-title-nooverflow"><a href="/film/9499-matrix/" class="film-title-name">The Matrix</a></h3></td>
+          <td class="rating"><span class="star-rating"><span class="stars stars-5"></span></span></td>
+        </tr></tbody>
+      </table>
+      <h3 class="film-title-inline"><a href="/film/2292-zelena-mile/" class="film-title-name">The Green Mile</a></h3>`;
+    const csfd = new Csfd(document.body);
+    const hrefs = csfd.getCandidateFilmLinks();
+    expect(hrefs.map((a) => a.getAttribute('href'))).toEqual(['/film/2292-zelena-mile/']);
+    document.body.innerHTML = '';
+  });
+});

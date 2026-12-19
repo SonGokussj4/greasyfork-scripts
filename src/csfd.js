@@ -827,6 +827,12 @@ export class Csfd {
         return false;
       }
 
+      // Tables that already show the user's own rating in a column ("Mé hodn." in the detailed
+      // search results): a star by the title would show it twice.
+      if (link.closest('table')?.querySelector(':scope > thead th.rating')) {
+        return false;
+      }
+
       const linkText = link.textContent?.replace(/\s+/g, ' ').trim().toLowerCase() || '';
       if (linkText === 'více' || linkText === 'viac') return false;
 
