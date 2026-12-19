@@ -43,7 +43,7 @@ import {
 } from './config.js';
 import { initializeVersionUi, openInfoModal, openVersionInfoModal } from './settings-version.js';
 import { openActivityLogModal } from './activity-log-modal.js';
-import { logActivity } from './activity-log.js';
+import { logActivity, logSettingChange } from './activity-log.js';
 import { invalidateRatingsTotalCache, refreshRatingsBadges } from './settings-badges.js';
 import { invalidateRatingsModalCache, openRatingsTableModal } from './settings-ratings-modal.js';
 import { initializeSettingsMenuHover } from './settings-hover.js';
@@ -85,6 +85,17 @@ function getMostFrequentUserSlug(records) {
     }
   }
   return bestSlug;
+}
+
+function findMenuSettingLabel(id) {
+  for (const category of MENU_CONFIG) {
+    for (const item of category.items) {
+      if (item.id === id) return item.label;
+      const child = (item.childrenItems || []).find((childItem) => childItem.id === id);
+      if (child) return child.label;
+    }
+  }
+  return '';
 }
 
 function findMenuConfigItem(itemId) {
@@ -592,9 +603,11 @@ async function addSettingsButton() {
     element.checked = getBoolSetting(storageKey, defaultValue);
     togglesTracker.push({ element, storageKey, defaultValue });
 
+    const settingName = findMenuSettingLabel(selector.replace(/^#/, '')) || storageKey;
     element.addEventListener('change', () => {
+      const before = localStorage.getItem(storageKey) ?? `${defaultValue} (default)`;
       localStorage.setItem(storageKey, String(element.checked));
-      logActivity('settings', `${storageKey} ${element.checked ? 'on' : 'off'}`);
+      logSettingChange({ name: settingName, storageKey, before, after: element.checked, element });
       // skipSync: true so redraw triggers won't mistakenly try to push cloud updates constantly
       if (eventName)
         window.dispatchEvent(
@@ -662,7 +675,14 @@ async function addSettingsButton() {
   if (cacheSelect) {
     cacheSelect.value = localStorage.getItem(HOVER_PREVIEW_CACHE_HOURS_KEY) || '24';
     cacheSelect.addEventListener('change', () => {
+      const before = localStorage.getItem(HOVER_PREVIEW_CACHE_HOURS_KEY) || '24';
       localStorage.setItem(HOVER_PREVIEW_CACHE_HOURS_KEY, cacheSelect.value);
+      logSettingChange({
+        name: 'Hover preview cache hours',
+        storageKey: HOVER_PREVIEW_CACHE_HOURS_KEY,
+        before,
+        after: cacheSelect.value,
+      });
       showSettingsInfoToast('Délka mezipaměti uložena.');
     });
   }
@@ -672,7 +692,14 @@ async function addSettingsButton() {
     linkIconsPositionSelect.value = localStorage.getItem(LINK_ICONS_POSITION_KEY) || 'before';
     updateLinkIconsUI();
     linkIconsPositionSelect.addEventListener('change', () => {
+      const before = localStorage.getItem(LINK_ICONS_POSITION_KEY) || 'before';
       localStorage.setItem(LINK_ICONS_POSITION_KEY, linkIconsPositionSelect.value);
+      logSettingChange({
+        name: 'Link icons position',
+        storageKey: LINK_ICONS_POSITION_KEY,
+        before,
+        after: linkIconsPositionSelect.value,
+      });
       updateLinkIconsUI();
       window.dispatchEvent(
         new CustomEvent(LINK_ICONS_UPDATED_EVENT, {
@@ -747,6 +774,7 @@ async function addSettingsButton() {
     hideApplyBtn.addEventListener('click', () => {
       if (pillInput && pillInput.value.trim()) addPill(pillInput.value);
       localStorage.setItem(HIDE_SELECTED_REVIEWS_LIST_KEY, JSON.stringify(currentPills));
+      logActivity('settings', `Hidden reviews list saved: ${currentPills.length} users`);
       window.dispatchEvent(new CustomEvent('cc-hide-selected-reviews-updated'));
       showSettingsInfoToast('Seznam skrytých uživatelů byl uložen.');
     });
@@ -789,6 +817,7 @@ async function addSettingsButton() {
           e.stopPropagation();
           currentPanelPills.splice(index, 1);
           localStorage.setItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(currentPanelPills));
+          logActivity('settings', `Homepage panel shown again: "${pill}" (${currentPanelPills.length} hidden)`);
           renderPanelPills();
           window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
         };
@@ -813,6 +842,7 @@ async function addSettingsButton() {
       if (currentPanelPills.length > 0) {
         currentPanelPills = [];
         localStorage.setItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(currentPanelPills));
+        logActivity('settings', 'All homepage panels shown again');
         renderPanelPills();
         window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
         showSettingsInfoToast('Všechny panely byly obnoveny.');
@@ -851,21 +881,9 @@ async function addSettingsButton() {
     devBtn.addEventListener('click', () => {
       const isDev = localStorage.getItem('cc_dev_mode') === 'true';
       localStorage.setItem('cc_dev_mode', String(!isDev));
+      logSettingChange({ name: 'DEV mode', storageKey: 'cc_dev_mode', before: isDev, after: !isDev });
       updateDevState();
       showSettingsInfoToast(`Vývojářský režim: ${!isDev ? 'ZAPNUT' : 'VYPNUT'}`);
-
-      // If we just turned DEV off, automatically turn off the Hover lock
-      if (isDev) {
-        // Find the checkbox (either the main one or the floating fallback)
-        const hoverCheckbox = document.querySelector(
-          '#cc-debug-hover-checkbox, .fancy-alert-controls input[type="checkbox"]',
-        );
-
-        // If it exists and is checked, natively click it to trigger its own 'change' logic
-        if (hoverCheckbox && hoverCheckbox.checked) {
-          hoverCheckbox.click();
-        }
-      }
     });
   }
 
@@ -939,6 +957,7 @@ async function addSettingsButton() {
     if (!confirm('Opravdu chcete vyresetovat všechna nastavení (tlačítka a skryté uživatele) do výchozího stavu?'))
       return;
 
+    logActivity('settings', 'Reset of all settings to defaults');
     togglesTracker.forEach((t) => localStorage.removeItem(t.storageKey));
 
     localStorage.removeItem(HOVER_PREVIEW_CACHE_HOURS_KEY);
@@ -1005,6 +1024,7 @@ async function addSettingsButton() {
 
       try {
         await deleteAllDataFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME);
+        logActivity('ratings', 'All stored ratings deleted (maintenance)', 'warn');
         invalidateRatingsModalCache();
         window.dispatchEvent(
           new CustomEvent('cc-ratings-updated', {
@@ -1150,6 +1170,7 @@ async function addSettingsButton() {
     overlay.querySelector('#cc-lc-close-btn')?.addEventListener('click', closeModal);
 
     overlay.querySelector('#cc-lc-delete-all-btn')?.addEventListener('click', () => {
+      logActivity('settings', 'All CC localStorage keys deleted (maintenance)', 'warn');
       getManagedLocalStorageEntries().forEach((entry) => localStorage.removeItem(entry.key));
       syncAfterLocalStorageChange();
       detailsController.close();
@@ -1189,6 +1210,7 @@ async function addSettingsButton() {
       const deleteBtn = e.target.closest('.cc-lc-delete-one');
       if (!deleteBtn || !deleteBtn.dataset.key) return;
       localStorage.removeItem(deleteBtn.dataset.key);
+      logActivity('settings', `localStorage key deleted: ${deleteBtn.dataset.key}`);
       syncAfterLocalStorageChange();
       refreshTable();
       showSettingsInfoToast(`Smazán klíč: ${deleteBtn.dataset.key}`);
@@ -1222,7 +1244,7 @@ async function addSettingsButton() {
 
   settingsButton.querySelector('#cc-maint-log-btn')?.addEventListener('click', (e) => {
     e.preventDefault();
-    openActivityLogModal(openInfoModal);
+    openActivityLogModal(openInfoModal, { loggedIn: isUserLoggedIn() });
   });
 
   settingsButton.querySelector('#cc-version-info-btn')?.addEventListener('click', (e) => {

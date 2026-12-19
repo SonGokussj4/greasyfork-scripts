@@ -900,6 +900,7 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
 
 .cc-maint-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     min-height: 23px;
@@ -911,34 +912,6 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
 
 body.cc-dev-mode-active .cc-maint-actions>.cc-dev-only {
     display: inline-flex !important;
-}
-
-body.cc-dev-mode-active .cc-maint-dev-control.cc-dev-only {
-    display: flex !important;
-}
-
-.cc-maint-dev-control {
-    align-items: center;
-    gap: 6px;
-    padding: 0;
-    background: transparent;
-    border-radius: 0;
-    flex: 0 0 auto;
-}
-
-.cc-maint-dev-control:hover {
-    background: transparent;
-}
-
-.cc-maint-dev-control .cc-setting-label {
-    line-height: 1;
-    white-space: nowrap;
-}
-
-.cc-maint-dev-control .cc-switch {
-    display: inline-flex;
-    align-items: center;
-    margin: 0;
 }
 
 #cc-maint-dev-btn {
@@ -3792,12 +3765,24 @@ body.cc-creator-one-line .updated-box-table td.name .film-title-inline > a.film-
 }
 
 /* Activity log modal (activity-log-modal.js) */
+.cc-version-info-modal:has(.cc-activity-log) {
+    height: min(86vh, 920px);
+}
+
 .cc-activity-log-actions {
+    position: sticky;
+    top: -18px;
+    z-index: 1;
+    margin-top: -18px;
+    padding-top: 18px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eee;
+    background: #fff;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
 }
 
 .cc-activity-log-note {
@@ -3816,7 +3801,7 @@ body.cc-creator-one-line .updated-box-table td.name .film-title-inline > a.film-
 
 .cc-activity-log-row {
     display: grid;
-    grid-template-columns: 132px auto 64px 1fr;
+    grid-template-columns: max-content 56px 64px 1fr;
     gap: 8px;
     padding: 3px 0;
     border-bottom: 1px solid #eee;
@@ -3843,6 +3828,24 @@ body.cc-creator-one-line .updated-box-table td.name .film-title-inline > a.film-
 }
 
 .cc-activity-log-empty {
+    color: #777;
+}
+
+.cc-activity-log-filter {
+    font-size: 12px;
+    padding: 3px 6px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background: #fff;
+}
+
+.cc-activity-log-hint {
+    margin: 0 0 8px;
+    font-size: 11px;
+    color: #777;
+}
+
+.cc-activity-log-row.is-debug .cc-activity-log-msg {
     color: #777;
 }
 
