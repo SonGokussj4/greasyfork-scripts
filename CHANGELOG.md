@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.8
+
+### Fixed
+
+- V podrobném vyhledávání se vlastní hodnocení už nezobrazuje dvakrát (u názvu i ve sloupci "Mé hodn.").
+
 ## 0.10.7
 
 ### Added
