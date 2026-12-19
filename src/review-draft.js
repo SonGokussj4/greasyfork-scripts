@@ -15,6 +15,7 @@ import {
   REVIEW_DRAFT_STORAGE_PREFIX,
   getCsfdPathSegmentPattern,
 } from './config.js';
+import { logActivity } from './activity-log.js';
 import { getFeatureState } from './utils.js';
 import {
   buildDraftStorageKey,
@@ -182,6 +183,7 @@ function createController() {
       return;
     }
     const record = writeDraft(languages);
+    logActivity('draft', `Review draft saved (${draftId})`, 'debug');
     setStatus('saved', record?.updatedAt);
   }
 
@@ -239,6 +241,7 @@ function createController() {
     }
     bannerEl = buildBanner(draft);
     attachedForm.insertBefore(bannerEl, attachedForm.firstChild);
+    logActivity('draft', `Saved review draft offered for restore (${draftId})`);
   }
 
   function refreshBannerAge(draft) {
@@ -285,6 +288,7 @@ function createController() {
       if (typeof html === 'string') writeLangHtml(entry, html);
     }
     activatePrimaryLanguageTab(draft);
+    logActivity('draft', `Review draft restored into the form (${draftId})`);
     setStatus('restored');
     if (bannerEl) {
       const textEl = bannerEl.querySelector('.cc-review-draft-banner-text');
@@ -334,6 +338,7 @@ function createController() {
   }
 
   function discardDraft() {
+    logActivity('draft', `Review draft discarded by the user (${draftId})`);
     removeDraft();
     hideBanner();
     setStatus('idle');
@@ -346,6 +351,7 @@ function createController() {
     submittedSnapshot = { at: Date.now(), languages };
     // Persist immediately — the network may drop during submit.
     if (draftHasContent(languages)) writeDraft(languages);
+    logActivity('draft', `Review submitted, waiting for it to appear (${draftId})`);
     setStatus('submitting');
     schedulePublishChecks();
   }
@@ -384,6 +390,7 @@ function createController() {
         : draft.languages;
 
     if (isDraftPublished(publishedText, languages)) {
+      logActivity('draft', `Review published, draft cleared (${draftId})`);
       removeDraft();
       hideBanner();
       setStatus('published');
@@ -540,6 +547,7 @@ function createController() {
     if (!draft) return;
     const publishedText = getPublishedReviewText();
     if (publishedText && isDraftPublished(publishedText, draft.languages)) {
+      logActivity('draft', `Review found published after reload, draft cleared (${draftId})`);
       removeDraft();
     }
   }

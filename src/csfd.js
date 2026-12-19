@@ -33,7 +33,7 @@ import {
 } from './link-icons.js';
 import { deleteItemFromIndexedDB, getAllFromIndexedDB, getSettings, saveToIndexedDB } from './storage.js';
 import * as galleryLinks from './gallery-links.js';
-import { logActivity } from './activity-log.js';
+import { logActivity, runLogged } from './activity-log.js';
 import * as discussions from './discussions.js';
 import { createHomePanelsVisibilitySync, homePanelsListIncludes } from './home-panels.js';
 import {
@@ -152,27 +152,34 @@ export class Csfd {
     const settings = await getSettings(SETTINGSNAME);
     this.stars = settings?.stars || {};
 
-    await this.loadStarsFromIndexedDb();
-    await this.syncCurrentPageRatingWithIndexedDb();
+    await runLogged(
+      'ratings',
+      'load stored ratings',
+      () => this.loadStarsFromIndexedDb(),
+      () => `${Object.keys(this.stars).length} ratings`,
+    );
+    await runLogged('ratings', 'film page rating sync', () => this.syncCurrentPageRatingWithIndexedDb());
 
-    try {
-      if (getFeatureState(SHOW_ALL_CREATOR_TABS_KEY)) this.showAllCreatorTabs();
-      if (getFeatureState(REVERT_STAR_STYLE_KEY)) this.revertStarStyle();
-      if (getFeatureState(CLICKABLE_HEADER_BOXES_KEY)) this.clickableHeaderBoxes();
-      if (getFeatureState(RATINGS_ESTIMATE_KEY)) this.ratingsEstimate();
-      if (getFeatureState(RATINGS_FROM_FAVORITES_KEY)) await this.ratingsFromFavorites();
-      if (getFeatureState(ADD_RATINGS_DATE_KEY)) this.addRatingsDate();
-      if (getFeatureState(SELF_REPLY_IN_DISCUSSIONS_KEY, true)) this.enableSelfReplyInDiscussions();
-      this.addPostPermalinks();
-    } catch (e) {
-      // ignore silently
+    // Each feature runs on its own: one that throws is logged and the rest still run.
+    const features = [
+      ['all creator tabs', getFeatureState(SHOW_ALL_CREATOR_TABS_KEY), () => this.showAllCreatorTabs()],
+      ['revert star style', getFeatureState(REVERT_STAR_STYLE_KEY), () => this.revertStarStyle()],
+      ['clickable header boxes', getFeatureState(CLICKABLE_HEADER_BOXES_KEY), () => this.clickableHeaderBoxes()],
+      ['ratings estimate', getFeatureState(RATINGS_ESTIMATE_KEY), () => this.ratingsEstimate()],
+      ['ratings from favorites', getFeatureState(RATINGS_FROM_FAVORITES_KEY), () => this.ratingsFromFavorites()],
+      ['ratings date', getFeatureState(ADD_RATINGS_DATE_KEY), () => this.addRatingsDate()],
+      ['self-reply button', getFeatureState(SELF_REPLY_IN_DISCUSSIONS_KEY, true), () => this.enableSelfReplyInDiscussions()],
+      ['post permalinks', true, () => this.addPostPermalinks()],
+    ];
+    for (const [label, enabled, run] of features) {
+      if (enabled) await runLogged('feature', label, run);
     }
 
     // Dynamic Filter Trigger (runs immediately and whenever the list is updated)
-    this.hideSelectedUserReviews();
+    await runLogged('feature', 'hide selected reviews', () => this.hideSelectedUserReviews());
     window.addEventListener('cc-hide-selected-reviews-updated', () => {
       this.updateCachedLists(); // Update memory cache
-      this.hideSelectedUserReviews();
+      runLogged('feature', 'hide selected reviews (list changed)', () => this.hideSelectedUserReviews());
     });
 
     // Initialize Home Panels Hiding
@@ -180,7 +187,7 @@ export class Csfd {
       this.updateCachedLists(); // Update memory cache
       if (typeof this._syncVisibility === 'function') this._syncVisibility();
     });
-    this.initHomePanels();
+    await runLogged('feature', 'home panels', () => this.initHomePanels());
 
     // LIVE DOM REFRESH LISTENER (Triggered by Settings Menu)
     window.addEventListener('cc-ratings-updated', async () => {
@@ -213,6 +220,10 @@ export class Csfd {
         if (!homePanelsListIncludes(this.cachedHiddenPanelsList, storageTitle)) {
           this.cachedHiddenPanelsList.push(storageTitle);
           localStorage.setItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(this.cachedHiddenPanelsList));
+          logActivity(
+            'settings',
+            `Homepage panel hidden: "${storageTitle}" (${this.cachedHiddenPanelsList.length} hidden)`,
+          );
           window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
         }
       },
@@ -678,6 +689,8 @@ export class Csfd {
         this.stars[pageInfo.movieId] = tombstone;
         logActivity('ratings', `Rating removed on film page: ${existingRecord.name || ''} (${pageInfo.movieId})`);
         window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
+      } else {
+        logActivity('ratings', `Film page: not rated (${pageInfo.movieId})`, 'debug');
       }
       return;
     }
@@ -698,6 +711,7 @@ export class Csfd {
       (existingRecord?.computedFromText || '') === currentComputedInfo.computedFromText;
 
     if (normalizedExistingRating === pageRating && existingRecord?.id === storageId && computedUnchanged) {
+      logActivity('ratings', `Film page: rating unchanged (${pageInfo.movieId}) = ${pageRating}`, 'debug');
       return;
     }
 

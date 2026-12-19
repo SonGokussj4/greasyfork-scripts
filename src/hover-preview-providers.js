@@ -352,11 +352,15 @@ async function requestHtml(url) {
       // A challenge page cannot be bypassed by a plain fetch() either, so surface it to the caller.
       if (err?.code === CLOUDFLARE_CHALLENGE_CODE) throw err;
       // Fall back to fetch when a userscript request is unavailable.
+      logActivity('hover', `Userscript request failed, trying fetch: ${err?.message || 'error'} (${url})`, 'debug');
     }
   }
 
   const response = await fetch(url);
-  if (!response.ok) return null;
+  if (!response.ok) {
+    logActivity('hover', `Preview request failed: ${url} (HTTP ${response.status})`, 'warn');
+    return null;
+  }
 
   return response.text();
 }

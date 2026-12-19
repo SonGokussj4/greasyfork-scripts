@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.6
+
+### Added
+
+- Log aktivity zapisuje mnohem víc, aby šlo z vloženého logu poznat, kde je problém: každou načtenou stránku, kliknutí na tlačítka CC a na hvězdičky hodnocení, změny nastavení (před → po, s kontrolou, že se hodnota opravdu uložila a nic ji nevrátilo zpátky), výsledek každé funkce CC (OK / chyba), nezachycené chyby skriptu, Kontrolu hodnocení, konflikty cloud syncu, koncepty recenzí a chyby náhledů po najetí.
+- Okno logu má filtr podle závažnosti a oblasti. "Kopírovat" přidá hlavičku s verzí CC, prohlížečem a správcem skriptů. Jména uživatelů se do logu neukládají, takže se dá vložit i do diskuze.
+- Ladicí záznamy (úspěšně spuštěné funkce, otevřené náhledy) se ukládají jen se zapnutým DEV. Log drží až 2000 záznamů.
+
+### Changed
+
+- Okno logu má pevnou výšku a při přepínání filtrů neposkakuje.
+- Z patičky CC menu zmizel přepínač "stick" (menu jde dál připnout přes `Ctrl+Alt+C`).
+
 ## 0.10.5
 
 ### Fixed

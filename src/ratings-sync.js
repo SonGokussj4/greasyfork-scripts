@@ -146,10 +146,12 @@ function openConflictModal(conflicts, localData, cloudData, accessKey, currentUs
           await saveToIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, record);
         }
       }
+      logActivity('sync', `Conflict resolved: local data replaced from the cloud (${Object.keys(cloudData).length} records)`);
       window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
       onResolved('✅ Konflikt vyřešen: Data úspěšně přepsána z cloudu.');
       closeModal();
     } catch (err) {
+      logActivity('sync', `Conflict: download from the cloud failed: ${err?.message || err}`, 'error');
       btn.querySelector('span').textContent = 'Chyba stahování';
       btn.style.background = '#aa2c16';
     }
@@ -163,9 +165,11 @@ function openConflictModal(conflicts, localData, cloudData, accessKey, currentUs
     try {
       const activeSlug = currentUserSlug || Object.values(localData)[0]?.userSlug;
       await uploadToCloud(accessKey, localData, activeSlug);
+      logActivity('sync', `Conflict resolved: cloud replaced with local data (${Object.keys(localData).length} records)`);
       onResolved('✅ Konflikt vyřešen: Cloud úspěšně přepsán lokálními daty.');
       closeModal();
     } catch (err) {
+      logActivity('sync', `Conflict: upload to the cloud failed: ${err?.message || err}`, 'error');
       btn.querySelector('span').textContent = 'Chyba nahrávání';
       btn.style.background = '#222';
     }
@@ -324,6 +328,7 @@ function createSyncSetupModal(onSaveCallback, currentUserSlug) {
       const result = await performCloudSync(true);
 
       if (result.status === 'conflict') {
+        logActivity('sync', `Conflict found: ${Object.keys(result.conflicts || {}).length} differing ratings`, 'warn');
         setStatus('Zjištěny nesrovnalosti.', true);
         openConflictModal(
           result.conflicts,
