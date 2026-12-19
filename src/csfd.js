@@ -45,6 +45,8 @@ import {
   getProfileLinkElement,
   parseFilmPath,
   parseRatingFromStars,
+  ratingFromPercent,
+  ratingToStarClasses,
 } from './utils.js';
 
 const OVERVIEW_SEGMENTS_PATTERN = getCsfdPathSegmentPattern('overview');
@@ -282,8 +284,8 @@ export class Csfd {
     if (!rawRatings.length) return null;
     if (rawRatings.includes(0)) return 0;
 
-    const maxRatingPercent = Math.max(...rawRatings);
-    return Math.max(0, Math.min(5, Math.round(maxRatingPercent / 20)));
+    // data-rating is 10-100 in half-star steps (70 = 3.5 stars).
+    return ratingFromPercent(Math.max(...rawRatings));
   }
 
   getCurrentPageRatingDate() {
@@ -805,7 +807,9 @@ export class Csfd {
         return false;
       }
 
-      if (link.closest('.action-panel, .dropdown-content.control-panel')) {
+      // Controls, not titles: the film's action panel and the saga "previous / next" arrows
+      // (a star inside .series-control pushes the "next" arrow out of its fixed-size box).
+      if (link.closest('.action-panel, .dropdown-content.control-panel, .series-control')) {
         return false;
       }
 
@@ -1075,7 +1079,14 @@ export class Csfd {
       stars.classList.add('trash');
       stars.textContent = 'odpad!';
     } else {
-      stars.classList.add(`stars-${Math.min(5, Math.max(1, ratingValue))}`);
+      const classes = ratingToStarClasses(ratingValue);
+      stars.classList.add(...classes);
+      // ČSFD draws the half star from this inner span (same markup as its own ratings).
+      if (classes.includes('stars-half')) {
+        const half = document.createElement('span');
+        half.className = 'star-half';
+        stars.appendChild(half);
+      }
     }
 
     starRating.appendChild(stars);

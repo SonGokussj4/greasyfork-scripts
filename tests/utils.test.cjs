@@ -66,3 +66,52 @@ describe('film path parsing (films with and without a slug)', () => {
     expect(info.fullUrl).toBe(`${location.origin}/film/410649/`);
   });
 });
+
+describe('half-star ratings', () => {
+  const stars = (className, inner = '') => {
+    const el = document.createElement('span');
+    el.className = className;
+    el.innerHTML = inner;
+    return el;
+  };
+
+  test('parses whole, half, odpad and the unrated placeholder', () => {
+    expect(utils.parseRatingFromStars(stars('stars stars-4'))).toBe(4);
+    expect(utils.parseRatingFromStars(stars('stars stars-3 stars-half', '<span class="star-half"></span>'))).toBe(3.5);
+    expect(utils.parseRatingFromStars(stars('stars stars-0 stars-half'))).toBe(0.5);
+    expect(utils.parseRatingFromStars(stars('stars trash'))).toBe(0);
+    expect(utils.parseRatingFromStars(stars('stars stars-0-withtrash'))).toBeNaN();
+    expect(utils.parseRatingFromStars(stars('stars'))).toBeNaN();
+    expect(utils.parseRatingFromStars(null)).toBeNaN();
+  });
+
+  test('percent mapping matches ČSFD (0.5* = 10 %, 4.5* = 90 %)', () => {
+    expect([0.5, 1.5, 2.5, 3.5, 4.5, 5, 0].map(utils.ratingToPercent)).toEqual([10, 30, 50, 70, 90, 100, 0]);
+    expect([10, 70, 80, 100, 0].map(utils.ratingFromPercent)).toEqual([0.5, 3.5, 4, 5, 0]);
+  });
+
+  test('star classes and text', () => {
+    expect(utils.ratingToStarClasses(3.5)).toEqual(['stars-3', 'stars-half']);
+    expect(utils.ratingToStarClasses(4)).toEqual(['stars-4']);
+    expect(utils.ratingToStarClasses(0.5)).toEqual(['stars-0', 'stars-half']);
+    expect(utils.formatRatingStarsText(3.5)).toBe('★★★½');
+    expect(utils.formatRatingStarsText(3.5, { withEmpty: true })).toBe('★★★½☆');
+    expect(utils.formatRatingStarsText(2, { withEmpty: true })).toBe('★★☆☆☆');
+    expect(utils.formatRatingStarsText(0)).toBe('');
+  });
+
+  test('own rating stars keep the half star (episodes, favourites activity)', () => {
+    const el = Csfd.prototype.createStarElement.call({}, 3.5);
+    expect(el.querySelector('.stars').className).toBe('stars stars-3 stars-half');
+    expect(el.querySelector('.stars .star-half')).not.toBeNull();
+    expect(Csfd.prototype.createStarElement.call({}, 4).querySelector('.star-half')).toBeNull();
+  });
+
+  test('the film page widget reads 3.5 stars from data-rating 70', () => {
+    document.body.innerHTML = `<div class="my-rating"><span class="stars-rating half-stars">${[0, 10, 20, 30, 40, 50, 60, 70, 80]
+      .map((v) => `<a class="star${v > 0 && v <= 70 ? ' active' : ''}" data-rating="${v}"></a>`)
+      .join('')}</span></div>`;
+    expect(Csfd.prototype.getCurrentPageOwnRating.call({})).toBe(3.5);
+    document.body.innerHTML = '';
+  });
+});

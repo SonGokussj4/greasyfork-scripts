@@ -1,4 +1,5 @@
 import { normalizeCsfdShowType } from './config.js';
+import { formatRatingStarsText } from './utils.js';
 
 const TYPE_LABELS = Object.freeze({
   episode: 'Episode',
@@ -37,8 +38,9 @@ function formatRatingForModal(ratingValue, isDeleted) {
   if (!Number.isFinite(ratingValue)) return { text: 'odpad!', bucket: '0', isOdpad: true };
   if (ratingValue === 0) return { text: 'odpad!', bucket: '0', isOdpad: true };
 
-  const count = Math.min(5, Math.max(1, Math.round(ratingValue)));
-  return { text: '★'.repeat(count), bucket: String(count), isOdpad: false };
+  // Filter buckets are whole stars: 3.5 belongs to "3".
+  const bucket = String(Math.min(5, Math.max(1, Math.floor(ratingValue))));
+  return { text: formatRatingStarsText(ratingValue), bucket, isOdpad: false };
 }
 
 function getRatingSquareClass(ratingValue, isDeleted) {
@@ -201,7 +203,7 @@ export function createRatingsCsv(rows) {
 
   for (const row of rows) {
     let ratingNum = '';
-    if (Number.isFinite(row.ratingValue)) ratingNum = Math.round(row.ratingValue);
+    if (Number.isFinite(row.ratingValue)) ratingNum = row.ratingValue;
     else if (row.ratingBucket === '0') ratingNum = 0;
 
     lines.push(

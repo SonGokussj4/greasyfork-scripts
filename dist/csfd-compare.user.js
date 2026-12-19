@@ -1010,15 +1010,42 @@
 
   /**
    * Parse a star-rating value from a ČSFD `.stars` element.
-   * @param {Element|null} starsEl - element with class like "stars stars-4" or "stars trash"
-   * @returns {number} 0-5 rating, or NaN if unparseable
+   * ČSFD rates in half stars: "stars stars-3 stars-half" is 3.5, "stars stars-0 stars-half" is 0.5,
+   * "stars trash" is odpad (0). "stars-0-withtrash" is the empty placeholder of an unrated film.
+   * @param {Element|null} starsEl
+   * @returns {number} 0-5 in 0.5 steps, or NaN if unparseable
    */
   function parseRatingFromStars(starsEl) {
     if (!starsEl) return NaN;
-    const cls = starsEl.className || '';
-    if (cls.includes('trash')) return 0;
-    const m = cls.match(/stars-(\d)/);
-    return m ? parseInt(m[1], 10) : NaN;
+    const classes = Array.from(starsEl.classList || String(starsEl.className || '').split(/\s+/));
+    if (classes.includes('trash')) return 0;
+    const full = classes.map((name) => name.match(/^stars-([0-5])$/)?.[1]).find((value) => value !== undefined);
+    if (full === undefined) return NaN;
+    const rating = Number.parseInt(full, 10) + (classes.includes('stars-half') ? 0.5 : 0);
+    return rating > 0 && rating <= 5 ? rating : NaN;
+  }
+
+  /** Rating from a ČSFD star-widget value (data-rating 0-100 in steps of 10): 70 → 3.5, 0 → 0 (odpad). */
+  function ratingFromPercent(percent) {
+    if (!Number.isFinite(percent)) return NaN;
+    return Math.max(0, Math.min(5, Math.round(percent / 10) / 2));
+  }
+
+  /** Classes for a ".stars" element showing `rating` (1-5, half steps): 3.5 → ["stars-3", "stars-half"]. */
+  function ratingToStarClasses(rating) {
+    const clamped = Math.max(0.5, Math.min(5, Math.round(rating * 2) / 2));
+    const full = Math.floor(clamped);
+    return clamped > full ? [`stars-${full}`, 'stars-half'] : [`stars-${full}`];
+  }
+
+  /** Text stars for tables and modals: 3.5 → "★★★½", with `withEmpty` → "★★★½☆". Odpad and NaN → "". */
+  function formatRatingStarsText(rating, { withEmpty = false } = {}) {
+    if (!Number.isFinite(rating) || rating <= 0) return '';
+    const clamped = Math.max(0.5, Math.min(5, Math.round(rating * 2) / 2));
+    const full = Math.floor(clamped);
+    const half = clamped > full;
+    const empty = withEmpty ? 5 - full - (half ? 1 : 0) : 0;
+    return `${'★'.repeat(full)}${half ? '½' : ''}${'☆'.repeat(empty)}`;
   }
 
   /**
@@ -1994,8 +2021,8 @@
       if (!rawRatings.length) return null;
       if (rawRatings.includes(0)) return 0;
 
-      const maxRatingPercent = Math.max(...rawRatings);
-      return Math.max(0, Math.min(5, Math.round(maxRatingPercent / 20)));
+      // data-rating is 10-100 in half-star steps (70 = 3.5 stars).
+      return ratingFromPercent(Math.max(...rawRatings));
     }
 
     getCurrentPageRatingDate() {
@@ -2516,7 +2543,9 @@
           return false;
         }
 
-        if (link.closest('.action-panel, .dropdown-content.control-panel')) {
+        // Controls, not titles: the film's action panel and the saga "previous / next" arrows
+        // (a star inside .series-control pushes the "next" arrow out of its fixed-size box).
+        if (link.closest('.action-panel, .dropdown-content.control-panel, .series-control')) {
           return false;
         }
 
@@ -2786,7 +2815,14 @@
         stars.classList.add('trash');
         stars.textContent = 'odpad!';
       } else {
-        stars.classList.add(`stars-${Math.min(5, Math.max(1, ratingValue))}`);
+        const classes = ratingToStarClasses(ratingValue);
+        stars.classList.add(...classes);
+        // ČSFD draws the half star from this inner span (same markup as its own ratings).
+        if (classes.includes('stars-half')) {
+          const half = document.createElement('span');
+          half.className = 'star-half';
+          stars.appendChild(half);
+        }
       }
 
       starRating.appendChild(stars);
@@ -4492,9 +4528,10 @@
       if (record.rating === 0) {
         ratingDisplay = '<strong style="color: #000;">Odpad!</strong>';
       } else if (Number.isFinite(record.rating)) {
-        const r = Math.min(5, Math.max(1, Math.round(record.rating)));
-        const starsOn = '★'.repeat(r);
-        const starsOff = '★'.repeat(5 - r);
+        const starsText = formatRatingStarsText(record.rating, { withEmpty: true });
+        const filled = starsText.replace(/☆/g, '');
+        const starsOn = filled;
+        const starsOff = '★'.repeat(starsText.length - filled.length);
         ratingDisplay = `<span style="color: #b8321d; font-size: 14px; letter-spacing: 1px;">${starsOn}<span style="color: #ddd;">${starsOff}</span></span>`;
       } else {
         ratingDisplay = '<span style="color: #888;">Neznámé</span>';
@@ -5251,7 +5288,7 @@
     if (snapshot.deleted) return '<span class="cc-ratings-check-muted">smazané</span>';
     let text = '—';
     if (snapshot.rating === 0) text = 'Odpad!';
-    else if (Number.isFinite(snapshot.rating)) text = '★'.repeat(snapshot.rating) + '☆'.repeat(5 - snapshot.rating);
+    else if (Number.isFinite(snapshot.rating)) text = formatRatingStarsText(snapshot.rating, { withEmpty: true });
     const computed = snapshot.computed ? ' <span class="cc-ratings-check-muted">(spočtené)</span>' : '';
     const date = snapshot.date ? `<div class="cc-ratings-check-muted">${escapeHtml(snapshot.date)}</div>` : '';
     return `<span class="cc-ratings-check-stars">${text}</span>${computed}${date}`;
@@ -7215,8 +7252,7 @@
     if (isDeleted) return { stars: 'SMAZÁNO', isOdpad: false };
     if (!Number.isFinite(ratingValue)) return { stars: 'odpad!', isOdpad: true };
     if (ratingValue === 0) return { stars: 'odpad!', isOdpad: true };
-    const count = Math.min(5, Math.max(1, Math.round(ratingValue)));
-    return { stars: '★'.repeat(count), isOdpad: false };
+    return { stars: formatRatingStarsText(ratingValue), isOdpad: false };
   }
 
   /**
@@ -7735,7 +7771,7 @@
         csvLines.push(header.map((h) => `"${h.replace(/"/g, '""')}"`).join(','));
         state.visibleRows.forEach((row) => {
           let ratingNum = '';
-          if (Number.isFinite(row.ratingValue)) ratingNum = Math.round(row.ratingValue);
+          if (Number.isFinite(row.ratingValue)) ratingNum = row.ratingValue;
           else if (row.ratingText && row.ratingText.toLowerCase().includes('odpad')) ratingNum = 0;
 
           const fields = [
@@ -8624,13 +8660,15 @@
   }
 
   function renderReviewRating(rating) {
-    if (!Number.isInteger(rating) || rating < 0) return '';
+    if (!Number.isFinite(rating) || rating < 0) return '';
     if (rating === 0) return '<span class="cc-hover-preview-review-stars is-trash">odpad!</span>';
 
-    const clampedRating = Math.max(0, Math.min(5, rating));
+    const clampedRating = Math.max(0.5, Math.min(5, rating));
+    const text = formatRatingStarsText(clampedRating, { withEmpty: true });
+    const filled = text.replace(/☆/g, '');
     return `
-    <span class="cc-hover-preview-review-stars" aria-label="${escapeHtml(String(clampedRating))} z 5 hvězdiček">
-      <span class="is-filled">${'★'.repeat(clampedRating)}</span><span class="is-empty">${'☆'.repeat(5 - clampedRating)}</span>
+    <span class="cc-hover-preview-review-stars" aria-label="${escapeHtml(String(clampedRating).replace('.', ','))} z 5 hvězdiček">
+      <span class="is-filled">${filled}</span><span class="is-empty">${'☆'.repeat(text.length - filled.length)}</span>
     </span>
   `;
   }
@@ -12224,7 +12262,7 @@
     const star = target.closest('.stars-rating a.star[data-rating]');
     if (star) {
       const value = Number.parseInt(star.getAttribute('data-rating'), 10);
-      const rating = value === 0 ? 'odpad' : `${Math.round(value / 20)}*`;
+      const rating = value === 0 ? 'odpad' : `${ratingFromPercent(value)}*`;
       return `Clicked rating stars: ${rating} on ${location.pathname}`;
     }
     if (target.closest('a.delete-rating')) {

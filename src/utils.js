@@ -46,15 +46,47 @@ export function getProfileLinkElement() {
 
 /**
  * Parse a star-rating value from a ČSFD `.stars` element.
- * @param {Element|null} starsEl - element with class like "stars stars-4" or "stars trash"
- * @returns {number} 0-5 rating, or NaN if unparseable
+ * ČSFD rates in half stars: "stars stars-3 stars-half" is 3.5, "stars stars-0 stars-half" is 0.5,
+ * "stars trash" is odpad (0). "stars-0-withtrash" is the empty placeholder of an unrated film.
+ * @param {Element|null} starsEl
+ * @returns {number} 0-5 in 0.5 steps, or NaN if unparseable
  */
 export function parseRatingFromStars(starsEl) {
   if (!starsEl) return NaN;
-  const cls = starsEl.className || '';
-  if (cls.includes('trash')) return 0;
-  const m = cls.match(/stars-(\d)/);
-  return m ? parseInt(m[1], 10) : NaN;
+  const classes = Array.from(starsEl.classList || String(starsEl.className || '').split(/\s+/));
+  if (classes.includes('trash')) return 0;
+  const full = classes.map((name) => name.match(/^stars-([0-5])$/)?.[1]).find((value) => value !== undefined);
+  if (full === undefined) return NaN;
+  const rating = Number.parseInt(full, 10) + (classes.includes('stars-half') ? 0.5 : 0);
+  return rating > 0 && rating <= 5 ? rating : NaN;
+}
+
+/** ČSFD's percent for a rating: 0.5* = 10 %, 3.5* = 70 %, odpad = 0 %. */
+export function ratingToPercent(rating) {
+  return Number.isFinite(rating) ? Math.round(rating * 20) : NaN;
+}
+
+/** Rating from a ČSFD star-widget value (data-rating 0-100 in steps of 10): 70 → 3.5, 0 → 0 (odpad). */
+export function ratingFromPercent(percent) {
+  if (!Number.isFinite(percent)) return NaN;
+  return Math.max(0, Math.min(5, Math.round(percent / 10) / 2));
+}
+
+/** Classes for a ".stars" element showing `rating` (1-5, half steps): 3.5 → ["stars-3", "stars-half"]. */
+export function ratingToStarClasses(rating) {
+  const clamped = Math.max(0.5, Math.min(5, Math.round(rating * 2) / 2));
+  const full = Math.floor(clamped);
+  return clamped > full ? [`stars-${full}`, 'stars-half'] : [`stars-${full}`];
+}
+
+/** Text stars for tables and modals: 3.5 → "★★★½", with `withEmpty` → "★★★½☆". Odpad and NaN → "". */
+export function formatRatingStarsText(rating, { withEmpty = false } = {}) {
+  if (!Number.isFinite(rating) || rating <= 0) return '';
+  const clamped = Math.max(0.5, Math.min(5, Math.round(rating * 2) / 2));
+  const full = Math.floor(clamped);
+  const half = clamped > full;
+  const empty = withEmpty ? 5 - full - (half ? 1 : 0) : 0;
+  return `${'★'.repeat(full)}${half ? '½' : ''}${'☆'.repeat(empty)}`;
 }
 
 /**
