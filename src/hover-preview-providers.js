@@ -16,7 +16,7 @@ import {
   matchesCsfdTextVariant,
 } from './config.js';
 import { logActivity } from './activity-log.js';
-import { escapeHtml, parseRatingFromStars } from './utils.js';
+import { escapeHtml, formatRatingStarsText, parseRatingFromStars } from './utils.js';
 
 const EMPTY_IMAGE_SRC = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const CREATOR_PATHS_PATTERN = getCsfdPathAliasPattern('creator');
@@ -496,13 +496,15 @@ function getReviewRatingValue(article) {
 }
 
 function renderReviewRating(rating) {
-  if (!Number.isInteger(rating) || rating < 0) return '';
+  if (!Number.isFinite(rating) || rating < 0) return '';
   if (rating === 0) return '<span class="cc-hover-preview-review-stars is-trash">odpad!</span>';
 
-  const clampedRating = Math.max(0, Math.min(5, rating));
+  const clampedRating = Math.max(0.5, Math.min(5, rating));
+  const text = formatRatingStarsText(clampedRating, { withEmpty: true });
+  const filled = text.replace(/☆/g, '');
   return `
-    <span class="cc-hover-preview-review-stars" aria-label="${escapeHtml(String(clampedRating))} z 5 hvězdiček">
-      <span class="is-filled">${'★'.repeat(clampedRating)}</span><span class="is-empty">${'☆'.repeat(5 - clampedRating)}</span>
+    <span class="cc-hover-preview-review-stars" aria-label="${escapeHtml(String(clampedRating).replace('.', ','))} z 5 hvězdiček">
+      <span class="is-filled">${filled}</span><span class="is-empty">${'☆'.repeat(text.length - filled.length)}</span>
     </span>
   `;
 }

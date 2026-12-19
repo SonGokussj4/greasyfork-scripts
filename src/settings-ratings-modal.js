@@ -3,7 +3,7 @@ import { openRatingsCheckModal, syncRatingsCheckAlerts } from './ratings-check.j
 import { reconcileUserRatingRecords } from './ratings-records.js';
 import { getAllFromIndexedDB } from './storage.js';
 import { createDetailsModalController, formatDetailValue } from './ui-utils.js';
-import { escapeHtml } from './utils.js';
+import { escapeHtml, formatRatingStarsText } from './utils.js';
 
 // ============================================================================
 // 1. DATA PROCESSING & HELPERS (Private)
@@ -38,8 +38,7 @@ function formatRatingForModal(ratingValue, isDeleted) {
   if (isDeleted) return { stars: 'SMAZÁNO', isOdpad: false };
   if (!Number.isFinite(ratingValue)) return { stars: 'odpad!', isOdpad: true };
   if (ratingValue === 0) return { stars: 'odpad!', isOdpad: true };
-  const count = Math.min(5, Math.max(1, Math.round(ratingValue)));
-  return { stars: '★'.repeat(count), isOdpad: false };
+  return { stars: formatRatingStarsText(ratingValue), isOdpad: false };
 }
 
 /**
@@ -565,7 +564,7 @@ function getRatingsTableModal() {
       csvLines.push(header.map((h) => `"${h.replace(/"/g, '""')}"`).join(','));
       state.visibleRows.forEach((row) => {
         let ratingNum = '';
-        if (Number.isFinite(row.ratingValue)) ratingNum = Math.round(row.ratingValue);
+        if (Number.isFinite(row.ratingValue)) ratingNum = row.ratingValue;
         else if (row.ratingText && row.ratingText.toLowerCase().includes('odpad')) ratingNum = 0;
 
         const fields = [

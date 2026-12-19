@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.7
+
+### Added
+
+- Pod filmem lze skrýt vybrané záložky (Filmy a seriály → Skrýt záložky u filmu), aby se ostatní vešly bez "další".
+
+### Fixed
+
+- Půlhvězdičky se zobrazují i ukládají správně (epizody, Aktivita oblíbených, % u filmů pod 10 hodnocení). První "Načíst hodnocení" jednou projde všechny stránky.
+- Šipky pro listování filmovou sérií už nemizí.
+
 ## 0.10.6
 
 ### Added

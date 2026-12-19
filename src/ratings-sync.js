@@ -2,6 +2,7 @@ import { getOrCreateToken, downloadFromCloud, uploadToCloud } from './supabase-a
 import { getAllFromIndexedDB, saveToIndexedDB, deleteItemFromIndexedDB } from './storage.js';
 import { INDEXED_DB_NAME, RATINGS_STORE_NAME } from './config.js';
 import { logActivity } from './activity-log.js';
+import { formatRatingStarsText } from './utils.js';
 
 const SYNC_ENABLED_KEY = 'cc_sync_enabled';
 const SYNC_ACCESS_KEY = 'cc_sync_access_key';
@@ -50,9 +51,10 @@ function openConflictModal(conflicts, localData, cloudData, accessKey, currentUs
     if (record.rating === 0) {
       ratingDisplay = '<strong style="color: #000;">Odpad!</strong>';
     } else if (Number.isFinite(record.rating)) {
-      const r = Math.min(5, Math.max(1, Math.round(record.rating)));
-      const starsOn = '★'.repeat(r);
-      const starsOff = '★'.repeat(5 - r);
+      const starsText = formatRatingStarsText(record.rating, { withEmpty: true });
+      const filled = starsText.replace(/☆/g, '');
+      const starsOn = filled;
+      const starsOff = '★'.repeat(starsText.length - filled.length);
       ratingDisplay = `<span style="color: #b8321d; font-size: 14px; letter-spacing: 1px;">${starsOn}<span style="color: #ddd;">${starsOff}</span></span>`;
     } else {
       ratingDisplay = '<span style="color: #888;">Neznámé</span>';
