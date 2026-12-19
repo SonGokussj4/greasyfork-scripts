@@ -35,7 +35,8 @@ export function sanitizeMessage(message) {
     .replace(/https?:\/\/(?:www\.)?csfd\.(?:cz|sk)(\/[^\s?#]*)?\S*/gi, (_, path) => path || '/')
     .replace(/https?:\/\/\S+/gi, '[url]')
     .replace(/\/uzivatel\/\d+-[^/\s?#]+/gi, '/uzivatel/[uživatel]')
-    .replace(/(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}/g, '[redacted]')
+    // Not inside a path ("/tvurce/167335-fernando-saunders/" is a long id-like segment, not a token).
+    .replace(/(?<![/\w-])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}/g, '[redacted]')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_MESSAGE_LENGTH);
@@ -128,9 +129,15 @@ const SETTING_RECHECK_DELAY_MS = 2000;
  * value was saved, and again after a moment that nothing changed it back (in storage or
  * on the switch). Problems are logged as error / warn.
  */
+const settingChangeTokens = new Map();
+
 export function logSettingChange({ name, storageKey, before, after, element = null }) {
   logActivity('settings', `${name}: ${before} → ${after}`);
   if (!storageKey) return;
+
+  // A newer change of the same setting supersedes this one's recheck (fast on → off is not a "changed back").
+  const token = {};
+  settingChangeTokens.set(storageKey, token);
 
   const expected = String(after);
   const stored = localStorage.getItem(storageKey);
@@ -140,6 +147,8 @@ export function logSettingChange({ name, storageKey, before, after, element = nu
   }
 
   window.setTimeout(() => {
+    if (settingChangeTokens.get(storageKey) !== token) return;
+    settingChangeTokens.delete(storageKey);
     const storedLater = localStorage.getItem(storageKey);
     if (storedLater !== expected) {
       logActivity('settings', `${name}: changed back to ${storedLater} within 2 s`, 'warn');

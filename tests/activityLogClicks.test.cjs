@@ -17,6 +17,7 @@ beforeEach(() => {
       <button id="cc-load-ratings-btn" class="cc-button"><span>Načíst hodnocení</span><span class="cc-ratings-check-alert" hidden>!</span></button>
       <label class="cc-switch"><input type="checkbox" id="cc-creator-one-line"><span class="cc-switch-bg"></span></label>
       <div class="cc-info-icon" aria-label="Nápověda k filmografii"></div>
+      <span id="cc-badge-red"><a href="#warn">!</a></span>
     </li>
     <div class="my-rating"><span class="stars-rating">
       <a class="star star-60" data-rating="60" href="#x"></a><a class="star star-0" data-rating="0" href="#y"></a>
@@ -29,9 +30,11 @@ const messages = () => log.getActivityLog().map((e) => `${e.area}: ${e.msg}`);
 test('logs clicks on CC buttons and info icons', () => {
   document.querySelector('#cc-load-ratings-btn span').click();
   document.querySelector('.cc-info-icon').click();
+  document.querySelector('#cc-badge-red a').click();
   expect(messages()).toEqual([
     'click: Clicked "Načíst hodnocení" #cc-load-ratings-btn',
     'click: Clicked "Nápověda k filmografii" .cc-info-icon',
+    'click: Clicked "!" in #cc-badge-red',
   ]);
 });
 

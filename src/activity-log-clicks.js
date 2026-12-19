@@ -33,7 +33,10 @@ export function describeClickTarget(element) {
         .map((name) => `.${name}`)
         .join('')
     : '';
-  return [text ? `"${text}"` : '', id || className].filter(Boolean).join(' ') || element.tagName.toLowerCase();
+  // Without an id or a CC class of its own, name the nearest CC container ("in #cc-badge-red").
+  const container = !id && !className ? element.parentElement?.closest('[id^="cc-"]') : null;
+  const where = id || className || (container ? `in #${container.id}` : '');
+  return [text ? `"${text}"` : '', where].filter(Boolean).join(' ') || element.tagName.toLowerCase();
 }
 
 /** The log line for a click, or null when the click is not one we log. */

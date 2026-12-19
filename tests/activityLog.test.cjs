@@ -142,6 +142,9 @@ describe('levels, DEV mode and privacy', () => {
     );
     expect(log.sanitizeMessage('https://www.csfd.sk/uzivatel/1-me/prehlad/')).toBe('/uzivatel/[uživatel]/prehlad/');
     expect(log.sanitizeMessage('see https://youtube.com/watch?v=1')).toBe('see [url]');
+    expect(log.sanitizeMessage('https://www.csfd.cz/tvurce/167335-fernando-saunders/prehled/')).toBe(
+      '/tvurce/167335-fernando-saunders/prehled/',
+    );
   });
 });
 
@@ -236,6 +239,16 @@ describe('setting changes', () => {
       'Filmografie: changed back to false within 2 s',
       'X: saved true but the switch shows false',
     ]);
+  });
+
+  test('a quick second change of the same setting is not reported as "changed back"', () => {
+    localStorage.setItem('cc_dev_mode', 'true');
+    log.logSettingChange({ name: 'DEV mode', storageKey: 'cc_dev_mode', before: false, after: true });
+    jest.advanceTimersByTime(500);
+    localStorage.setItem('cc_dev_mode', 'false');
+    log.logSettingChange({ name: 'DEV mode', storageKey: 'cc_dev_mode', before: true, after: false });
+    jest.advanceTimersByTime(2500);
+    expect(log.getActivityLog().filter((e) => e.level !== 'info')).toEqual([]);
   });
 
   test('logs an error when the value was not saved at all', () => {
