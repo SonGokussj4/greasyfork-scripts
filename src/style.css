@@ -2015,10 +2015,26 @@ body.cc-menu-open .box-video {
     cursor: pointer;
 }
 
-.cc-lc-modal-help,
+.cc-lc-count,
 .cc-lc-usage {
     font-size: 11px;
     color: #666;
+}
+
+.cc-lc-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.cc-lc-toolbar .cc-ratings-table-search {
+    flex: 1;
+}
+
+.cc-lc-key small {
+    display: block;
+    color: #757575;
+    font-size: 10px;
 }
 
 .cc-lc-usage meter {
@@ -2063,7 +2079,7 @@ body.cc-menu-open .box-video {
 
 .cc-lc-table th:first-child,
 .cc-lc-table td.cc-lc-key {
-    width: 33%;
+    width: 48%;
 }
 
 .cc-lc-table th:nth-child(3) {
@@ -2172,17 +2188,8 @@ body.cc-menu-open .box-video {
     font-weight: 600;
 }
 
-.cc-lc-group-label {
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-}
-
 .cc-lc-key-child {
     padding-left: 26px !important;
-}
-
-.cc-lc-entry-row.is-group-child td {
-    background: #fff;
 }
 
 .cc-generic-detail-overlay {
@@ -4107,5 +4114,10 @@ article.article-forum:target {
 
     .cc-lc-table th:first-child {
         width: auto;
+    }
+
+    .cc-lc-table td.cc-lc-key {
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 }

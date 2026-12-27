@@ -14,7 +14,6 @@ import {
   HIDE_SELECTED_REVIEWS_KEY,
   HIDE_SELECTED_REVIEWS_LIST_KEY,
   HOVER_PREVIEW_CACHE_HOURS_KEY,
-  HOVER_PREVIEW_CACHE_GROUP_PREFIX,
   HOVER_PREVIEW_ENABLED_KEY,
   HOVER_PREVIEW_PIN_HINT_SEEN_KEY,
   HOVER_PREVIEW_SECTION_COLLAPSED_KEY,
@@ -46,6 +45,7 @@ import {
 import { initializeVersionUi, openInfoModal, openVersionInfoModal } from './settings-version.js';
 import { openActivityLogModal } from './activity-log-modal.js';
 import { logActivity, logSettingChange } from './activity-log.js';
+import { HOVER_CACHE_GROUP, formatItemCount, groupStorageEntries, isIrreplaceableKey } from './storage-groups.js';
 import { buildStorageUsageHtml, formatStorageSize, getEntrySize, getStorageUsage } from './storage-usage.js';
 import { invalidateRatingsTotalCache, refreshRatingsBadges } from './settings-badges.js';
 import { invalidateRatingsModalCache, openRatingsTableModal } from './settings-ratings-modal.js';
@@ -164,12 +164,6 @@ function formatLocalStorageValue(value, maxLength = 120) {
   return normalized.length <= maxLength ? normalized : `${normalized.slice(0, maxLength - 1)}…`;
 }
 
-function isHoverPreviewCacheKey(key) {
-  return String(key || '')
-    .toLowerCase()
-    .startsWith(HOVER_PREVIEW_CACHE_GROUP_PREFIX.toLowerCase());
-}
-
 function getLocalStorageValueDetailRows(value) {
   const rawValue = String(value ?? '');
 
@@ -180,31 +174,6 @@ function getLocalStorageValueDetailRows(value) {
   } catch (error) {}
 
   return [{ key: 'value', value: rawValue }];
-}
-
-function buildManagedLocalStorageRows(entries) {
-  const rows = [];
-  let hoverPreviewGroupAdded = false;
-  const hoverPreviewEntries = entries.filter((entry) => isHoverPreviewCacheKey(entry.key));
-
-  entries.forEach((entry) => {
-    if (isHoverPreviewCacheKey(entry.key)) {
-      if (!hoverPreviewGroupAdded) {
-        rows.push({
-          type: 'group',
-          id: 'hover-preview-cache',
-          label: 'Cache náhledů',
-          entries: hoverPreviewEntries,
-        });
-        hoverPreviewGroupAdded = true;
-      }
-      return;
-    }
-
-    rows.push({ type: 'entry', entry, grouped: false });
-  });
-
-  return rows;
 }
 
 // ==========================================
@@ -1091,9 +1060,7 @@ async function addSettingsButton() {
       defaultTitle: 'Detail',
       titleId: 'cc-generic-detail-title',
     });
-    const modalState = {
-      collapsedGroups: new Set(['hover-preview-cache']),
-    };
+    const expandedGroups = new Set();
 
     const overlay = document.createElement('div');
     overlay.className = 'cc-lc-modal-overlay';
@@ -1104,11 +1071,15 @@ async function addSettingsButton() {
           <h3>Správa LocalStorage</h3>
           <button type="button" class="cc-lc-modal-close" aria-label="Zavřít">×</button>
         </div>
-        <div class="cc-lc-modal-help">Klíče používané CSFD-Compare (cc_*, CSFD-Compare*).</div>
         <div class="cc-lc-usage"></div>
+        <div class="cc-lc-toolbar">
+          <input type="search" class="cc-ratings-table-search" placeholder="Hledat název, klíč nebo hodnotu…" aria-label="Hledat v uložených datech" />
+          <span class="cc-lc-count" aria-live="polite"></span>
+          <button type="button" class="cc-button cc-button-black cc-button-small cc-lc-expand-all"></button>
+        </div>
         <div class="cc-lc-modal-body">
           <table class="cc-lc-table">
-            <thead><tr><th>Klíč</th><th>Hodnota</th><th>Velikost</th><th>Akce</th></tr></thead>
+            <thead><tr><th>Položka</th><th>Hodnota</th><th>Velikost</th><th>Akce</th></tr></thead>
             <tbody id="cc-lc-table-body"></tbody>
           </table>
         </div>
@@ -1137,15 +1108,13 @@ async function addSettingsButton() {
     const buildSizeCellHtml = (size, largest) =>
       `<td class="cc-lc-size${size === largest ? ' is-largest' : ''}">${formatStorageSize(size)}</td>`;
 
-    const buildEntryRowHtml = (key, value, options = {}) => {
-      const isGroupedChild = options.grouped === true;
-      const rowClass = isGroupedChild ? 'cc-lc-entry-row is-group-child' : 'cc-lc-entry-row';
-      const keyClass = isGroupedChild ? 'cc-lc-key cc-lc-key-child' : 'cc-lc-key';
-
+    const buildEntryRowHtml = ({ key, value, name }, largest) => {
       return `
-        <tr class="${rowClass}">
-          <td class="${keyClass}" title="${escapeHtml(key)}">${escapeHtml(key)}</td>
-          <td class="cc-lc-value" title="${escapeHtml(String(value))}">
+        <tr>
+          <td class="cc-lc-key cc-lc-key-child" title="${escapeHtml(`${name}\n${key}`.trim())}">
+            ${name ? `${escapeHtml(name)}<small>${escapeHtml(key)}</small>` : escapeHtml(key)}
+          </td>
+          <td class="cc-lc-value" title="${escapeHtml(formatLocalStorageValue(value, 500))}">
             <div class="cc-lc-value-content">
               <span class="cc-lc-value-text">${escapeHtml(formatLocalStorageValue(value))}</span>
               <button type="button" class="cc-lc-value-info" data-key="${escapeHtml(key)}" aria-label="Zobrazit detail hodnoty">
@@ -1157,60 +1126,72 @@ async function addSettingsButton() {
               </button>
             </div>
           </td>
-          ${buildSizeCellHtml(getEntrySize({ key, value }), options.largest)}
+          ${buildSizeCellHtml(getEntrySize({ key, value }), largest)}
           <td class="cc-lc-action">
              <button type="button" class="cc-button cc-button-red cc-button-small cc-lc-delete-one" data-key="${escapeHtml(key)}">Smazat</button>
           </td>
         </tr>`;
     };
 
-    const refreshTable = () => {
-      const tableBody = overlay.querySelector('#cc-lc-table-body');
-      if (!tableBody) return;
+    const tableBody = overlay.querySelector('#cc-lc-table-body');
+    const searchInput = overlay.querySelector('.cc-ratings-table-search');
+    const expandAllBtn = overlay.querySelector('.cc-lc-expand-all');
+    const getGroupSize = (group) => group.entries.reduce((total, entry) => total + getEntrySize(entry), 0);
+
+    const renderRows = () => {
+      const search = searchInput.value.trim();
       const entries = getManagedLocalStorageEntries();
-      const rows = buildManagedLocalStorageRows(entries);
-      const getRowSize = (row) =>
-        (row.entries || [row.entry]).reduce((total, entry) => total + getEntrySize(entry), 0);
-      const largest = Math.max(...rows.map(getRowSize));
-      overlay.querySelector('.cc-lc-usage').innerHTML = buildStorageUsageHtml(getStorageUsage(entries));
+      const groups = groupStorageEntries(entries, search);
+      const shown = groups.flatMap((group) => group.entries);
+      // Highlighting the biggest of a few search hits would say nothing.
+      const largestGroup = !search && Math.max(...groups.map(getGroupSize));
+      const largestEntry = !search && Math.max(...shown.map(getEntrySize));
 
-      if (!rows.length) {
-        tableBody.innerHTML = '<tr><td colspan="4" class="cc-lc-table-empty">Žádné relevantní položky.</td></tr>';
-        return;
-      }
+      overlay.querySelector('.cc-lc-count').textContent = search
+        ? `${shown.length} z ${entries.length}`
+        : formatItemCount(entries.length);
+      expandAllBtn.style.display = search ? 'none' : '';
+      expandAllBtn.textContent = expandedGroups.size ? 'Sbalit vše' : 'Rozbalit vše';
 
-      tableBody.innerHTML = rows
-        .map((row) => {
-          if (row.type === 'entry') {
-            return buildEntryRowHtml(row.entry.key, row.entry.value, { largest });
-          }
-
-          const isCollapsed = modalState.collapsedGroups.has(row.id);
-          const toggleSymbol = isCollapsed ? '▸' : '▾';
-          const summaryLabel = `${row.entries.length} položek`;
-          const groupRowHtml = `
-            <tr class="cc-lc-group-row" data-group-id="${row.id}" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+      // A search opens the groups; deleting a whole group is offered only when all of it is shown.
+      tableBody.innerHTML =
+        groups
+          .map((group) => {
+            const label = escapeHtml(group.label);
+            const expanded = Boolean(search) || expandedGroups.has(group.label);
+            return `
+            <tr class="cc-lc-group-row" data-group="${label}">
               <td class="cc-lc-key cc-lc-group-key">
-                <button type="button" class="cc-lc-group-toggle" data-group-id="${row.id}" aria-expanded="${isCollapsed ? 'false' : 'true'}">
-                  <span class="cc-lc-group-chevron" aria-hidden="true">${toggleSymbol}</span>
-                  <span class="cc-lc-group-label">${escapeHtml(row.label)}</span>
+                <button type="button" class="cc-lc-group-toggle" aria-expanded="${expanded}">
+                  <span class="cc-lc-group-chevron" aria-hidden="true">${expanded ? '▾' : '▸'}</span>
+                  <span>${label}</span>
                 </button>
               </td>
-              <td class="cc-lc-value cc-lc-group-summary">${summaryLabel}</td>
-              ${buildSizeCellHtml(getRowSize(row), largest)}
+              <td class="cc-lc-value cc-lc-group-summary">${formatItemCount(group.entries.length)}</td>
+              ${buildSizeCellHtml(getGroupSize(group), largestGroup)}
               <td class="cc-lc-action">
-                 <button type="button" class="cc-button cc-button-red cc-button-small cc-lc-delete-group" data-group-id="${row.id}">Smazat vše</button>
+                ${search ? '' : '<button type="button" class="cc-button cc-button-red cc-button-small cc-lc-delete-group">Smazat vše</button>'}
               </td>
-            </tr>`;
-
-          if (isCollapsed) return groupRowHtml;
-
-          return `${groupRowHtml}${row.entries
-            .map((entry) => buildEntryRowHtml(entry.key, entry.value, { grouped: true }))
-            .join('')}`;
-        })
-        .join('');
+            </tr>
+            ${expanded ? group.entries.map((entry) => buildEntryRowHtml(entry, largestEntry)).join('') : ''}`;
+          })
+          .join('') ||
+        `<tr><td colspan="4" class="cc-lc-table-empty">${search ? 'Nic nenalezeno. Nezměněná nastavení se neukládají.' : 'Žádné uložené položky.'}</td></tr>`;
     };
+
+    const refreshTable = () => {
+      overlay.querySelector('.cc-lc-usage').innerHTML = buildStorageUsageHtml(
+        getStorageUsage(getManagedLocalStorageEntries()),
+      );
+      renderRows();
+    };
+
+    searchInput.addEventListener('input', renderRows);
+    expandAllBtn.addEventListener('click', () => {
+      if (expandedGroups.size) expandedGroups.clear();
+      else groupStorageEntries(getManagedLocalStorageEntries()).forEach(({ label }) => expandedGroups.add(label));
+      renderRows();
+    });
 
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) closeModal();
@@ -1225,28 +1206,34 @@ async function addSettingsButton() {
       syncAfterLocalStorageChange();
       detailsController.close();
       refreshTable();
-      showSettingsInfoToast('Relevantní LocalStorage klíče byly smazány.');
+      showSettingsInfoToast('Vše smazáno. Projeví se po obnovení stránky.');
     });
 
     overlay.querySelector('#cc-lc-table-body')?.addEventListener('click', (e) => {
-      const groupDeleteBtn = e.target.closest('.cc-lc-delete-group');
-      if (groupDeleteBtn?.dataset.groupId === 'hover-preview-cache') {
-        getManagedLocalStorageEntries()
-          .filter((entry) => isHoverPreviewCacheKey(entry.key))
-          .forEach((entry) => localStorage.removeItem(entry.key));
+      const label = e.target.closest('.cc-lc-group-row')?.dataset.group;
+      if (label && e.target.closest('.cc-lc-delete-group')) {
+        const { entries } = groupStorageEntries(getManagedLocalStorageEntries()).find((group) => group.label === label);
+        // The cache refills by itself, anything else would be lost.
+        const count = formatItemCount(entries.length);
+        if (label !== HOVER_CACHE_GROUP && !confirm(`Opravdu smazat skupinu „${label}“ (${count})?`)) return;
+        entries.forEach((entry) => localStorage.removeItem(entry.key));
+        logActivity('settings', `localStorage group deleted: ${label} (${entries.length})`);
         syncAfterLocalStorageChange();
-        detailsController.close();
         refreshTable();
-        showSettingsInfoToast('Smazány všechny cache položky náhledů.');
+        searchInput.focus({ preventScroll: true });
+        showSettingsInfoToast(`Smazáno: ${label} (${count}). Projeví se po obnovení stránky.`);
         return;
       }
 
-      const groupRow = e.target.closest('.cc-lc-group-row');
-      if (groupRow?.dataset.groupId && !e.target.closest('.cc-lc-delete-group')) {
-        const { groupId } = groupRow.dataset;
-        if (modalState.collapsedGroups.has(groupId)) modalState.collapsedGroups.delete(groupId);
-        else modalState.collapsedGroups.add(groupId);
-        refreshTable();
+      if (label) {
+        if (searchInput.value.trim()) return;
+        if (!expandedGroups.delete(label)) expandedGroups.add(label);
+        renderRows();
+        // The rows were rebuilt: keep the keyboard focus on the same group.
+        [...tableBody.querySelectorAll('.cc-lc-group-row')]
+          .find((row) => row.dataset.group === label)
+          ?.querySelector('button')
+          .focus();
         return;
       }
 
@@ -1258,25 +1245,34 @@ async function addSettingsButton() {
       }
 
       const deleteBtn = e.target.closest('.cc-lc-delete-one');
-      if (!deleteBtn || !deleteBtn.dataset.key) return;
-      localStorage.removeItem(deleteBtn.dataset.key);
-      logActivity('settings', `localStorage key deleted: ${deleteBtn.dataset.key}`);
+      // The next row slides under the cursor: the second click of a double-click must not delete it.
+      if (!deleteBtn?.dataset.key || e.detail > 1) return;
+      const { key } = deleteBtn.dataset;
+      if (isIrreplaceableKey(key) && !confirm(`Opravdu smazat ${key}? Nepůjde to vrátit.`)) return;
+      localStorage.removeItem(key);
+      logActivity('settings', `localStorage key deleted: ${key}`);
       syncAfterLocalStorageChange();
       refreshTable();
-      showSettingsInfoToast(`Smazán klíč: ${deleteBtn.dataset.key}`);
+      searchInput.focus({ preventScroll: true });
+      showSettingsInfoToast(`Smazáno: ${key}. Projeví se po obnovení stránky.`);
     });
 
     overlay.addEventListener('cc-lc-open', () => {
+      searchInput.value = '';
       refreshTable();
       overlay.hidden = false;
       requestAnimationFrame(() => {
         overlay.classList.add('is-open');
-        overlay.querySelector('.cc-lc-modal-close').focus();
+        searchInput.focus();
       });
     });
     closeOnEscape(
       () => overlay.classList.contains('is-open') && !detailsController.isOpen(),
-      closeModal,
+      () => {
+        if (!searchInput.value) return closeModal();
+        searchInput.value = '';
+        renderRows();
+      },
     );
 
     document.body.appendChild(overlay);
