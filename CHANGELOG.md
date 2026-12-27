@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.9
+
+### Added
+
+- Správa LocalStorage (režim DEV → LC) je přehlednější: skupiny, české názvy, hledání a velikosti položek.
+
+### Changed
+
+- Skript je skoro o polovinu menší.
+
+### Fixed
+
+- Plné úložiště prohlížeče už nerozbije menu, počty hodnocení ani synchronizaci. Skript si místo uvolní sám.
+- Tabulka hodnocení je použitelná i na mobilu a okna lze zavřít klávesou Escape.
+
 ## 0.10.8
 
 ### Fixed
