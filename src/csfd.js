@@ -31,7 +31,7 @@ import {
   LINK_ICON_BLOCKED_LINK_CLOSEST_SELECTORS,
   refreshConfiguredLinkIcons,
 } from './link-icons.js';
-import { deleteItemFromIndexedDB, getAllFromIndexedDB, getSettings, saveToIndexedDB } from './storage.js';
+import { deleteItemFromIndexedDB, getAllFromIndexedDB, getSettings, saveToIndexedDB, trySetItem } from './storage.js';
 import * as galleryLinks from './gallery-links.js';
 import { logActivity, runLogged } from './activity-log.js';
 import * as discussions from './discussions.js';
@@ -221,7 +221,7 @@ export class Csfd {
       onHidePanel: (storageTitle) => {
         if (!homePanelsListIncludes(this.cachedHiddenPanelsList, storageTitle)) {
           this.cachedHiddenPanelsList.push(storageTitle);
-          localStorage.setItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(this.cachedHiddenPanelsList));
+          trySetItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(this.cachedHiddenPanelsList));
           logActivity(
             'settings',
             `Homepage panel hidden: "${storageTitle}" (${this.cachedHiddenPanelsList.length} hidden)`,

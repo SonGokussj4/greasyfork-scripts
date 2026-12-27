@@ -8,7 +8,7 @@ import {
 } from './config.js';
 import { parseTotalRatingsFromDocument } from './ratings-loader.js';
 import { reconcileUserRatingRecords } from './ratings-records.js';
-import { getAllFromIndexedDB } from './storage.js';
+import { getAllFromIndexedDB, trySetItem } from './storage.js';
 import { extractUserSlug, getProfileLinkElement } from './utils.js';
 
 function getCurrentUserSlugFromProfile() {
@@ -54,11 +54,7 @@ function readCachedRatingsTotal(ratingsUrl, now = Date.now()) {
 
 function writeCachedRatingsTotal(ratingsUrl, total) {
   if (!ratingsUrl || !(total > 0)) return;
-  try {
-    localStorage.setItem(RATINGS_TOTAL_CACHE_KEY, JSON.stringify({ url: ratingsUrl, total, timestamp: Date.now() }));
-  } catch {
-    // Best effort: a full localStorage must not stop the badges from showing the counts.
-  }
+  trySetItem(RATINGS_TOTAL_CACHE_KEY, JSON.stringify({ url: ratingsUrl, total, timestamp: Date.now() }));
 }
 
 export function invalidateRatingsTotalCache() {

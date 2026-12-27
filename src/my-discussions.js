@@ -9,6 +9,7 @@ import {
   getCsfdPathAliasPattern,
 } from './config.js';
 import { logActivity } from './activity-log.js';
+import { trySetItem } from './storage.js';
 import { getFeatureState } from './utils.js';
 
 const WATCHED_PAGE_REGEX = new RegExp(String.raw`/(?:${getCsfdPathAliasPattern('discussion')})/sledovan[eé]/`, 'i');
@@ -27,11 +28,8 @@ export function readHiddenDiscussionIds() {
 }
 
 function writeHiddenDiscussionIds(ids) {
-  try {
-    localStorage.setItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY, JSON.stringify([...new Set(ids)]));
+  if (trySetItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY, JSON.stringify([...new Set(ids)]))) {
     logActivity('settings', `My discussions: ${new Set(ids).size} hidden`);
-  } catch {
-    // Storage unavailable or full: the hide simply does not persist.
   }
 }
 

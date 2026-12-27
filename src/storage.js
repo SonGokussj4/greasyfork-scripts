@@ -1,3 +1,5 @@
+import { HOVER_PREVIEW_CACHE_GROUP_PREFIX } from './config.js';
+
 // Cache for the IndexedDB instance to avoid multiple openings of the same database during the session.
 let dbInstance = null;
 
@@ -42,14 +44,34 @@ function idbRequestToPromise(request) {
   });
 }
 
-/** localStorage.setItem that returns false instead of throwing when the storage is full. */
+/** Drops the oldest quarter of the hover-preview cache. Returns false when there is nothing to drop. */
+function evictOldestPreviewCache() {
+  const entries = Object.keys(localStorage)
+    .filter((key) => key.startsWith(HOVER_PREVIEW_CACHE_GROUP_PREFIX))
+    .map((key) => {
+      let timestamp = 0;
+      try {
+        timestamp = Number(JSON.parse(localStorage.getItem(key))?.timestamp) || 0;
+      } catch {}
+      return { key, timestamp };
+    })
+    .sort((a, b) => a.timestamp - b.timestamp);
+  entries.slice(0, Math.ceil(entries.length / 4)).forEach(({ key }) => localStorage.removeItem(key));
+  return entries.length > 0;
+}
+
+/**
+ * localStorage.setItem that never throws. When the storage is full it makes room by dropping
+ * the oldest hover previews; returns false when the value still doesn't fit.
+ */
 export function trySetItem(key, value) {
-  try {
-    localStorage.setItem(key, value);
-    return true;
-  } catch {
-    return false;
-  }
+  do {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch {}
+  } while (evictOldestPreviewCache());
+  return false;
 }
 
 export async function getSettings(settingsName = 'CSFD-Compare-settings', defaultSettings = {}) {

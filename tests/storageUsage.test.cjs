@@ -32,6 +32,37 @@ test('reports a full storage and blames the hover cache only when it is big', ()
   const usage = mod.getStorageUsage([]);
 
   expect(usage.full).toBe(true);
-  expect(mod.buildStorageUsageHtml({ ...usage, total: 100, hoverCache: 90 })).toContain('Smažte cache náhledů');
-  expect(mod.buildStorageUsageHtml({ ...usage, total: 100, hoverCache: 5 })).not.toContain('Smažte cache náhledů');
+  expect(mod.buildStorageUsageHtml({ ...usage, total: 100, hoverCache: 90 })).toContain('smazáním cache náhledů');
+  expect(mod.buildStorageUsageHtml({ ...usage, total: 100, hoverCache: 5 })).not.toContain('smazáním cache náhledů');
+});
+
+describe('trySetItem', () => {
+  let trySetItem;
+  const realSetItem = Storage.prototype.setItem;
+
+  beforeAll(async () => {
+    ({ trySetItem } = await import(pathToFileURL(path.resolve(__dirname, '../src/storage.js')).href));
+  });
+
+  test('makes room by dropping the oldest previews only', () => {
+    [3, 1, 2, 4].forEach((timestamp) => localStorage.setItem(`cc_hover_cache_v1_${timestamp}`, JSON.stringify({ timestamp })));
+    localStorage.setItem('cc_setting', 'keep');
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
+      if (localStorage.length > 3) throw new DOMException('full', 'QuotaExceededError');
+      return realSetItem.call(this, key, value);
+    });
+
+    expect(trySetItem('cc_new', '1')).toBe(true);
+    expect(Object.keys(localStorage).sort()).toEqual(['cc_hover_cache_v1_3', 'cc_hover_cache_v1_4', 'cc_new', 'cc_setting']);
+  });
+
+  test('returns false when there is nothing left to drop', () => {
+    localStorage.setItem('cc_setting', 'keep');
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+
+    expect(trySetItem('cc_new', '1')).toBe(false);
+    expect(Object.keys(localStorage)).toEqual(['cc_setting']);
+  });
 });

@@ -6,7 +6,7 @@ import { INDEXED_DB_NAME, RATINGS_CHECK_REPORT_KEY, RATINGS_CHECK_UPDATED_EVENT,
 import { logActivity } from './activity-log.js';
 import { scanCsfdRatingsList } from './ratings-loader.js';
 import { reconcileUserRatingRecords, toDeletedRatingRecord } from './ratings-records.js';
-import { getAllFromIndexedDB, saveToIndexedDB } from './storage.js';
+import { getAllFromIndexedDB, saveToIndexedDB, trySetItem } from './storage.js';
 import { escapeHtml, formatRatingStarsText } from './utils.js';
 
 /** At most this many rows are kept in the stored report (the counts stay complete). */
@@ -164,10 +164,8 @@ export function loadRatingsCheckReport() {
 }
 
 function saveRatingsCheckReport(report) {
-  try {
-    localStorage.setItem(RATINGS_CHECK_REPORT_KEY, JSON.stringify(report));
-  } catch (error) {
-    console.warn('[CC] Could not save the ratings check report:', error);
+  if (!trySetItem(RATINGS_CHECK_REPORT_KEY, JSON.stringify(report))) {
+    console.warn('[CC] Could not save the ratings check report: storage is full');
   }
   dispatchCheckUpdated();
 }

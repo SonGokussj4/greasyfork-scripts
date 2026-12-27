@@ -16,6 +16,7 @@ import {
   parseCurrentVersionFromText,
   resolveMarkdownUrl,
 } from './settings-changelog.js';
+import { trySetItem } from './storage.js';
 import { escapeHtml } from './utils.js';
 
 // Re-exported so existing importers and tests keep one entry point.
@@ -62,7 +63,7 @@ function maybeWarnAboutLegacyWhatsNewMigrationRemoval() {
   console.warn(
     `[${SCRIPTNAME}] Version ${VERSION} is >= 1.0.0. Review and remove legacy whats-new migration code in settings-version.js if it is no longer needed.`,
   );
-  localStorage.setItem(MIGRATION_REMINDER_SHOWN_KEY, VERSION);
+  trySetItem(MIGRATION_REMINDER_SHOWN_KEY, VERSION);
 }
 
 function migrateLegacyWhatsNewStorage() {
@@ -78,7 +79,7 @@ function migrateLegacyWhatsNewStorage() {
   if (!currentValue) {
     const migratedValue = previousKeyValue || legacyShownValue || legacyInstalledValue;
     if (migratedValue) {
-      localStorage.setItem(WHATS_NEW_VERSION_KEY, migratedValue);
+      trySetItem(WHATS_NEW_VERSION_KEY, migratedValue);
     }
   }
 
@@ -97,7 +98,7 @@ function getSeenWhatsNewItems() {
 }
 
 function setSeenWhatsNewItems(keys) {
-  localStorage.setItem(WHATS_NEW_SEEN_ITEMS_KEY, JSON.stringify(keys));
+  trySetItem(WHATS_NEW_SEEN_ITEMS_KEY, JSON.stringify(keys));
 }
 
 function setWhatsNewStoredVersion(version) {
@@ -107,7 +108,7 @@ function setWhatsNewStoredVersion(version) {
     return;
   }
 
-  localStorage.setItem(WHATS_NEW_VERSION_KEY, normalizeVersionLabel(normalized));
+  trySetItem(WHATS_NEW_VERSION_KEY, normalizeVersionLabel(normalized));
 }
 
 function getCachedUpdateInfo() {
@@ -128,7 +129,7 @@ function getCachedUpdateInfo() {
 }
 
 function setCachedUpdateInfo(latestVersion) {
-  localStorage.setItem(
+  trySetItem(
     UPDATE_CHECK_CACHE_KEY,
     JSON.stringify({
       latestVersion,
@@ -170,7 +171,7 @@ function getCachedVersionDetails() {
 }
 
 function setCachedVersionDetails(details) {
-  localStorage.setItem(
+  trySetItem(
     VERSION_DETAILS_CACHE_KEY,
     JSON.stringify({
       ...details,
@@ -237,7 +238,7 @@ function getCachedChangelogData() {
 }
 
 function setCachedChangelogData(changelogData) {
-  localStorage.setItem(
+  trySetItem(
     CHANGELOG_CACHE_KEY,
     JSON.stringify({
       ...changelogData,
@@ -709,6 +710,11 @@ async function maybeShowUpdatedVersionModal(menuRootElement) {
 
   const previousShownVersion = getWhatsNewStoredVersion();
   if (!shouldShowWhatsNewModal(previousShownVersion, currentVersion)) {
+    return;
+  }
+
+  // If "shown" can't be stored (full storage), the popup would come back on every page.
+  if (!trySetItem(WHATS_NEW_VERSION_KEY, localStorage.getItem(WHATS_NEW_VERSION_KEY) ?? ' '.repeat(12))) {
     return;
   }
 

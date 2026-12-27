@@ -7,6 +7,7 @@
  * are only stored while DEV mode is on, so normal use doesn't flood the log.
  */
 import { ACTIVITY_LOG_KEY, SCRIPTNAME, VERSION } from './config.js';
+import { trySetItem } from './storage.js';
 
 export const ACTIVITY_LOG_MAX_ENTRIES = 2000;
 export const ACTIVITY_LOG_LEVELS = Object.freeze(['debug', 'info', 'warn', 'error']);
@@ -52,11 +53,7 @@ function readEntries() {
 }
 
 function writeEntries(entries) {
-  try {
-    localStorage.setItem(ACTIVITY_LOG_KEY, JSON.stringify(entries.slice(-ACTIVITY_LOG_MAX_ENTRIES)));
-  } catch {
-    // Storage unavailable or full: logging must never break the script.
-  }
+  trySetItem(ACTIVITY_LOG_KEY, JSON.stringify(entries.slice(-ACTIVITY_LOG_MAX_ENTRIES)));
 }
 
 /** Appends one entry. level: 'debug' | 'info' | 'warn' | 'error'; debug is kept only in DEV mode. */

@@ -16,6 +16,7 @@ import {
   getCsfdPathSegmentPattern,
 } from './config.js';
 import { logActivity } from './activity-log.js';
+import { trySetItem } from './storage.js';
 import { getFeatureState } from './utils.js';
 import {
   buildDraftStorageKey,
@@ -114,11 +115,7 @@ function createController() {
       updatedAt: Date.now(),
       languages,
     };
-    try {
-      localStorage.setItem(key, JSON.stringify(record));
-    } catch (err) {
-      console.error('[CC] Failed to persist review draft:', err);
-    }
+    if (!trySetItem(key, JSON.stringify(record))) console.error('[CC] Failed to persist review draft: storage is full');
     return record;
   }
 

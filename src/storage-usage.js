@@ -39,8 +39,8 @@ export function getStorageUsage(managedEntries) {
 
 /** Meter and summary line above the LocalStorage table. */
 export function buildStorageUsageHtml({ total, other, hoverCache, full }) {
-  const advice = hoverCache > total / 5 ? ' Smažte cache náhledů (cc_hover_cache*).' : '';
+  const advice = hoverCache > total / 5 ? 'Místo uvolníte smazáním cache náhledů.' : 'Nastavení se nemusí ukládat.';
   return `<meter max="${STORAGE_LIMIT}" low="${STORAGE_LIMIT * 0.7}" high="${STORAGE_LIMIT * 0.9}" optimum="0" value="${full ? STORAGE_LIMIT : total}"></meter>
     Obsazeno ${formatStorageSize(total)} z cca 5 MB (z toho ostatní data ČSFD ${formatStorageSize(other)})
-    ${full ? `<b class="cc-lc-full">Úložiště je plné, nastavení se nemusí ukládat.${advice}</b>` : ''}`;
+    ${full ? `<b class="cc-lc-full">Úložiště je plné. ${advice}</b>` : ''}`;
 }

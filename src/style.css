@@ -1880,6 +1880,7 @@ body.cc-menu-open .box-video {
 }
 
 .cc-sync-modal-overlay.visible {
+    transition: opacity 0.18s ease;
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
@@ -1975,6 +1976,7 @@ body.cc-menu-open .box-video {
 }
 
 .cc-lc-modal-overlay.is-open {
+    transition: opacity 0.16s ease;
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
@@ -4086,4 +4088,24 @@ article.article-forum:target {
 
 .cc-ratings-check-actions .cc-button[hidden] {
     display: none;
+}
+
+@media (max-width: 520px) {
+    .cc-ratings-table-head {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .cc-ratings-table {
+        min-width: 640px;
+    }
+
+    .cc-lc-table th:nth-child(2),
+    .cc-lc-value {
+        display: none;
+    }
+
+    .cc-lc-table th:first-child {
+        width: auto;
+    }
 }
