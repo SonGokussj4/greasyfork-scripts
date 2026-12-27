@@ -3,11 +3,12 @@ const { pathToFileURL } = require('url');
 
 let fetchTotalRatingsForCurrentUser;
 let invalidateRatingsTotalCache;
+let refreshRatingsBadges;
 
 const RATINGS_PAGE_HTML = '<div id="snippet--ratings"><h2>Hodnocení (2 448)</h2></div>';
 
 beforeAll(async () => {
-  ({ fetchTotalRatingsForCurrentUser, invalidateRatingsTotalCache } = await import(
+  ({ fetchTotalRatingsForCurrentUser, invalidateRatingsTotalCache, refreshRatingsBadges } = await import(
     pathToFileURL(path.resolve(__dirname, '../src/settings-badges.js')).href
   ));
 });
@@ -48,5 +49,61 @@ describe('ratings total cache', () => {
 
     await fetchTotalRatingsForCurrentUser();
     expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('badges when something fails', () => {
+  const SLUG = '78145-songokussj';
+  const asyncRequest = (result) => {
+    const request = { result };
+    setTimeout(() => request.onsuccess());
+    return request;
+  };
+
+  async function renderBadges() {
+    const root = document.createElement('div');
+    root.innerHTML = '<span id="cc-badge-red">0 / 0</span><span id="cc-badge-black">0</span>';
+    await refreshRatingsBadges(root, {
+      isUserLoggedIn: () => true,
+      getCurrentUserSlug: () => SLUG,
+      getMostFrequentUserSlug: () => undefined,
+    });
+    return [root.querySelector('#cc-badge-red').textContent, root.querySelector('#cc-badge-black').textContent];
+  }
+
+  beforeEach(() => {
+    const records = [
+      { id: `${SLUG}:1`, userSlug: SLUG, movieId: 1, rating: 4 },
+      { id: `${SLUG}:2`, userSlug: SLUG, movieId: 2, rating: 3 },
+      { id: `${SLUG}:3`, userSlug: SLUG, movieId: 3, rating: 3, computed: true },
+    ];
+    const db = {
+      objectStoreNames: { contains: () => true },
+      transaction: () => ({ objectStore: () => ({ getAll: () => asyncRequest(records) }) }),
+    };
+    global.indexedDB = { open: () => asyncRequest(db) };
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete global.indexedDB;
+  });
+
+  test('a full localStorage does not hide the counts', async () => {
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('exceeded the quota', 'QuotaExceededError');
+    });
+
+    expect(await renderBadges()).toEqual(['2 / 2448', '1']);
+    expect(setItem).toHaveBeenCalled();
+  });
+
+  test('a failed ČSFD request still shows the stored counts', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+
+    expect(await renderBadges()).toEqual(['2 / 2', '1']);
   });
 });

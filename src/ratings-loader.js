@@ -15,7 +15,7 @@ import {
   toDeletedRatingRecord,
 } from './ratings-records.js';
 import { logActivity } from './activity-log.js';
-import { deleteItemFromIndexedDB, getAllFromIndexedDB, saveToIndexedDB } from './storage.js';
+import { deleteItemFromIndexedDB, getAllFromIndexedDB, saveToIndexedDB, trySetItem } from './storage.js';
 import { delay, extractUserSlug, getProfileLinkElement, parseFilmPath, parseRatingFromStars } from './utils.js';
 
 const ALL_RATINGS_FETCH_DELAY_MIN_MS = 50;
@@ -435,7 +435,7 @@ function getPersistedComputedLoaderState() {
 }
 
 function setPersistedComputedLoaderState(state) {
-  localStorage.setItem(
+  trySetItem(
     COMPUTED_LOADER_STATE_STORAGE_KEY,
     JSON.stringify({
       ...state,
@@ -1099,7 +1099,7 @@ export function initializeRatingsLoader(rootElement) {
         total: result.totalPages,
       });
       logActivity('ratings', `Loading ratings finished: ${describeSweepResult(result)}`);
-      if (result.endReason === 'completed') localStorage.setItem(HALF_STAR_RESWEEP_DONE_KEY, 'true');
+      if (result.endReason === 'completed') trySetItem(HALF_STAR_RESWEEP_DONE_KEY, 'true');
       window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
     } catch (error) {
       logActivity('ratings', `Loading ratings failed: ${error.message}`, 'error');

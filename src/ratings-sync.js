@@ -1,7 +1,8 @@
 import { getOrCreateToken, downloadFromCloud, uploadToCloud } from './supabase-api.js';
-import { getAllFromIndexedDB, saveToIndexedDB, deleteItemFromIndexedDB } from './storage.js';
+import { getAllFromIndexedDB, saveToIndexedDB, deleteItemFromIndexedDB, trySetItem } from './storage.js';
 import { INDEXED_DB_NAME, RATINGS_STORE_NAME } from './config.js';
 import { logActivity } from './activity-log.js';
+import { closeOnEscape } from './ui-utils.js';
 import { formatRatingStarsText } from './utils.js';
 
 const SYNC_ENABLED_KEY = 'cc_sync_enabled';
@@ -17,8 +18,8 @@ function getSyncSetupState() {
 }
 
 function saveSyncSetupState({ enabled, accessKey }) {
-  localStorage.setItem(SYNC_ENABLED_KEY, String(Boolean(enabled)));
-  localStorage.setItem(SYNC_ACCESS_KEY, (accessKey || '').trim());
+  const enabledSaved = trySetItem(SYNC_ENABLED_KEY, String(Boolean(enabled)));
+  return trySetItem(SYNC_ACCESS_KEY, (accessKey || '').trim()) && enabledSaved;
 }
 
 function removeSyncModal() {
@@ -220,7 +221,7 @@ function createSyncSetupModal(onSaveCallback, currentUserSlug) {
             Získat Token
           </button>
         </div>
-        <div id="cc-sync-error" style="color: #aa2c16; font-size: 11px; margin-top: 4px; display: none;">Došlo k chybě při komunikaci se serverem.</div>
+        <div id="cc-sync-error" style="color: #aa2c16; font-size: 11px; margin-top: 4px; display: none;"></div>
 
         <div id="cc-smart-sync-section" style="margin-top: 16px; transition: opacity 0.2s ease;">
           <button type="button" id="cc-smart-sync-btn" class="cc-button cc-button-red" style="width: 100%; padding: 8px; font-size: 13px; font-weight: bold; display: flex; justify-content: center; align-items: center; gap: 8px;">
@@ -240,7 +241,10 @@ function createSyncSetupModal(onSaveCallback, currentUserSlug) {
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
 
-  requestAnimationFrame(() => overlay.classList.add('visible'));
+  requestAnimationFrame(() => {
+    overlay.classList.add('visible');
+    modal.querySelector('.cc-sync-close').focus();
+  });
 
   const closeModal = () => {
     overlay.classList.remove('visible');
@@ -267,6 +271,11 @@ function createSyncSetupModal(onSaveCallback, currentUserSlug) {
     smartSyncStatus.style.color = isError ? '#aa2c16' : '#184e21';
   };
 
+  const setError = (msg) => {
+    errorText.textContent = msg;
+    errorText.style.display = msg ? 'block' : 'none';
+  };
+
   // --- Toggle & Auto-Save Logic ---
   const handleInputChange = () => {
     const isChecked = enabledInput.checked;
@@ -282,10 +291,11 @@ function createSyncSetupModal(onSaveCallback, currentUserSlug) {
     smartSyncBtn.parentElement.style.opacity = sectionsEnabled ? '1' : '0.3';
     smartSyncBtn.parentElement.style.pointerEvents = sectionsEnabled ? 'auto' : 'none';
 
-    saveSyncSetupState({
+    const saved = saveSyncSetupState({
       enabled: Boolean(enabledInput.checked),
       accessKey: keyInput.value || '',
     });
+    setError(saved ? '' : 'Nastavení se neuložilo, úložiště prohlížeče je plné.');
     if (onSaveCallback) onSaveCallback();
   };
 
@@ -300,7 +310,7 @@ function createSyncSetupModal(onSaveCallback, currentUserSlug) {
 
       generateBtn.disabled = true;
       generateBtn.textContent = 'Načítám...';
-      errorText.style.display = 'none';
+      setError('');
 
       const token = await getOrCreateToken(currentUserSlug);
 
@@ -311,7 +321,7 @@ function createSyncSetupModal(onSaveCallback, currentUserSlug) {
         generateBtn.textContent = 'Hotovo ✓';
         handleInputChange();
       } else {
-        errorText.style.display = 'block';
+        setError('Došlo k chybě při komunikaci se serverem.');
         generateBtn.disabled = false;
         generateBtn.textContent = 'Zkusit znovu';
       }
@@ -381,6 +391,10 @@ export function initializeRatingsSync(rootElement, getCurrentUserSlug) {
 
   syncButton.dataset.ccSyncBound = 'true';
   updateSyncButtonLabel(syncButton);
+
+  // The conflict window opens over the setup one: close the last. The ratings check has its own handler.
+  const getTopModal = () => [...document.querySelectorAll('.cc-sync-modal-overlay.visible:not(.cc-ratings-check-overlay)')].at(-1);
+  closeOnEscape(getTopModal, () => getTopModal().querySelector('.cc-sync-close').click());
 
   syncButton.addEventListener('click', () => {
     const userSlug = getCurrentUserSlug();

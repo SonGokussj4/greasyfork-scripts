@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, relative, resolve } from 'node:path';
 
@@ -97,6 +97,22 @@ function encodeFileAsDataUrl(filePath) {
   return `data:${mimeType};base64,${fileContent.toString('base64')}`;
 }
 
+/** Images already on GitHub load from there; embedding them would double the script's size. */
+function isOnGithub(assetPath) {
+  const ref = `origin/${changelogBranchName}`;
+  try {
+    execFileSync('git', ['rev-parse', '--verify', '--quiet', ref], { cwd: repoRoot, stdio: 'ignore' });
+  } catch {
+    return true; // No remote branch to compare with (e.g. a shallow clone).
+  }
+  try {
+    execFileSync('git', ['cat-file', '-e', `${ref}:${assetPath}`], { cwd: repoRoot, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function collectBundledChangelogAssets(markdown) {
   const assetMap = {};
 
@@ -107,7 +123,7 @@ function collectBundledChangelogAssets(markdown) {
     }
 
     const resolvedAssetPath = resolve(repoRoot, assetPath);
-    if (!isInsideRepoRoot(resolvedAssetPath) || !existsSync(resolvedAssetPath)) {
+    if (!isInsideRepoRoot(resolvedAssetPath) || !existsSync(resolvedAssetPath) || isOnGithub(assetPath)) {
       continue;
     }
 

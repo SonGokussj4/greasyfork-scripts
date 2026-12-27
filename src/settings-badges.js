@@ -8,7 +8,7 @@ import {
 } from './config.js';
 import { parseTotalRatingsFromDocument } from './ratings-loader.js';
 import { reconcileUserRatingRecords } from './ratings-records.js';
-import { getAllFromIndexedDB } from './storage.js';
+import { getAllFromIndexedDB, trySetItem } from './storage.js';
 import { extractUserSlug, getProfileLinkElement } from './utils.js';
 
 function getCurrentUserSlugFromProfile() {
@@ -54,7 +54,7 @@ function readCachedRatingsTotal(ratingsUrl, now = Date.now()) {
 
 function writeCachedRatingsTotal(ratingsUrl, total) {
   if (!ratingsUrl || !(total > 0)) return;
-  localStorage.setItem(RATINGS_TOTAL_CACHE_KEY, JSON.stringify({ url: ratingsUrl, total, timestamp: Date.now() }));
+  trySetItem(RATINGS_TOTAL_CACHE_KEY, JSON.stringify({ url: ratingsUrl, total, timestamp: Date.now() }));
 }
 
 export function invalidateRatingsTotalCache() {
@@ -173,7 +173,11 @@ export async function refreshRatingsBadges(rootElement, options) {
   );
   const computedCount = userRecords.filter((record) => record.computed === true).length;
   const directRatingsCount = userRecords.length - computedCount;
-  const fetchedTotalRatings = await fetchTotalRatingsForCurrentUser();
+  // Without the ČSFD total (e.g. offline) still show how many ratings are stored.
+  const fetchedTotalRatings = await fetchTotalRatingsForCurrentUser().catch((err) => {
+    console.warn('[CC] Failed to load the ČSFD ratings total:', err);
+    return 0;
+  });
   const totalRatings = fetchedTotalRatings > 0 ? fetchedTotalRatings : directRatingsCount;
 
   redBadge.textContent = `${directRatingsCount} / ${totalRatings}`;

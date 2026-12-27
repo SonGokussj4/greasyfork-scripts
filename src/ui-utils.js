@@ -1,3 +1,16 @@
+/** Closes a modal on Escape. Runs before other Escape handlers, so only the topmost window closes. */
+export function closeOnEscape(isOpen, close) {
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape' || !isOpen()) return;
+      event.stopPropagation();
+      close();
+    },
+    true,
+  );
+}
+
 // Utility to enable/disable controls by IDs based on login state
 export function setControlsDisabledByLoginState(isLoggedIn, controlIds) {
   controlIds.forEach((id) => {

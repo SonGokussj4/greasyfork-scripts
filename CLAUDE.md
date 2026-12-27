@@ -56,6 +56,8 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/config.js` | All constants, localStorage keys, locale-aware helpers (`getCsfdPathSegment`, `matchesCsfdTextVariant`, etc.) |
 | `src/settings-config.js` | Data-driven `MENU_CONFIG` — the source of truth for settings-menu categories, toggles and groups (rendered by `settings.js`) |
 | `src/storage.js` | IndexedDB singleton wrapper + `localStorage` settings helpers |
+| `src/storage-usage.js` | Sizes, usage meter and full-storage warning for the "Správa LocalStorage" modal |
+| `src/storage-groups.js` | Groups, Czech names and search for the keys in that modal; menu switches come from `MENU_CONFIG`, other new `cc_*` keys need an entry in `KNOWN_KEYS` |
 | `src/ratings-loader.js` | One newest-first sweep over the user's ČSFD ratings pages (50–500 ms jitter per page): stops by itself when the local count equals the ČSFD total, Stop keeps what was loaded, only a sweep that reaches the last page marks ratings missing on ČSFD as deleted. Also the resumable computed-ratings loader. |
 | `src/ratings-check.js` | "Kontrola" in the ratings table: full read-only sweep of the ČSFD ratings list compared with IndexedDB, report kept in `localStorage` until cleared, "Opravit" writes the fixable differences, "!" alerts on the table and menu buttons |
 | `src/activity-log.js` | Local activity log (levels debug/info/warn/error, debug only with DEV on, 2000 entries, user names and non-ČSFD URLs stripped), `runLogged()` wrapper that logs a feature step as OK/failed, uncaught-error capture, setting-change logging with a 2 s "changed back?" recheck |
@@ -88,6 +90,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 
 ### Gotchas
 
+- Write to `localStorage` with `trySetItem()` from `src/storage.js` (in `settings.js` use `saveSetting()`, which also tells the user). A plain `setItem` throws when the storage is full and takes the rest of the feature down with it.
 - When building a `RegExp` from a template literal, use `String.raw` — in a plain template literal `\d` cooks to `d` and the regex silently never matches. This bug shipped four times before being caught; prefer the precompiled module-level regex constants in `csfd.js` as the pattern to follow.
 
 ### Locale
