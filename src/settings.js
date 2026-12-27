@@ -2,7 +2,7 @@ import htmlContent from './settings-button-content.html';
 import { initializeRatingsLoader } from './ratings-loader.js';
 import { initializeRatingsSync, performCloudSync } from './ratings-sync.js';
 import { clearRatingsCheckReport, initializeRatingsCheckAlerts } from './ratings-check.js';
-import { deleteAllDataFromIndexedDB } from './storage.js';
+import { deleteAllDataFromIndexedDB, trySetItem } from './storage.js';
 import {
   ADD_RATINGS_DATE_KEY,
   CLICKABLE_HEADER_BOXES_KEY,
@@ -46,6 +46,7 @@ import {
 import { initializeVersionUi, openInfoModal, openVersionInfoModal } from './settings-version.js';
 import { openActivityLogModal } from './activity-log-modal.js';
 import { logActivity, logSettingChange } from './activity-log.js';
+import { buildStorageUsageHtml, formatStorageSize, getEntrySize, getStorageUsage } from './storage-usage.js';
 import { invalidateRatingsTotalCache, refreshRatingsBadges } from './settings-badges.js';
 import { invalidateRatingsModalCache, openRatingsTableModal } from './settings-ratings-modal.js';
 import { initializeSettingsMenuHover } from './settings-hover.js';
@@ -120,7 +121,7 @@ function showSettingsInfoToast(message) {
       left: '50%',
       top: '70px',
       transform: 'translateX(-50%)',
-      zIndex: '10020',
+      zIndex: '10060',
       padding: '8px 12px',
       borderRadius: '8px',
       background: 'rgba(40, 40, 40, 0.94)',
@@ -611,6 +612,14 @@ async function addSettingsButton() {
     dynamicContainer.innerHTML = generatedHtml;
   }
 
+  // A full storage can't save anything: say so and open the window where it can be freed.
+  const saveSetting = (key, value) => {
+    if (trySetItem(key, value)) return true;
+    showSettingsInfoToast('Nastavení se neuložilo, úložiště je plné.');
+    ensureLocalStorageModal().dispatchEvent(new CustomEvent('cc-lc-open'));
+    return false;
+  };
+
   const togglesTracker = [];
   function bindToggle(selector, storageKey, defaultValue, eventName, toastOn, toastOff, callback = null) {
     const element = queryMenu(selector);
@@ -622,7 +631,10 @@ async function addSettingsButton() {
     const settingName = findMenuSettingLabel(selector.replace(/^#/, '')) || storageKey;
     element.addEventListener('change', () => {
       const before = localStorage.getItem(storageKey) ?? `${defaultValue} (default)`;
-      localStorage.setItem(storageKey, String(element.checked));
+      if (!saveSetting(storageKey, String(element.checked))) {
+        element.checked = !element.checked;
+        return;
+      }
       logSettingChange({ name: settingName, storageKey, before, after: element.checked, element });
       // skipSync: true so redraw triggers won't mistakenly try to push cloud updates constantly
       if (eventName)
@@ -656,7 +668,6 @@ async function addSettingsButton() {
       if (group) group.classList.toggle('is-collapsed', collapsed);
       toggle.setAttribute('aria-expanded', String(!collapsed));
       body.hidden = collapsed;
-      localStorage.setItem(storageKey, String(collapsed));
     };
 
     setCollapsed(getBoolSetting(storageKey, true));
@@ -666,6 +677,7 @@ async function addSettingsButton() {
 
       const currently = group?.classList.contains('is-collapsed');
       setCollapsed(!currently);
+      trySetItem(storageKey, String(!currently));
     });
   }
 
@@ -897,7 +909,7 @@ async function addSettingsButton() {
   if (devBtn) {
     devBtn.addEventListener('click', () => {
       const isDev = localStorage.getItem('cc_dev_mode') === 'true';
-      localStorage.setItem('cc_dev_mode', String(!isDev));
+      if (!saveSetting('cc_dev_mode', String(!isDev))) return;
       logSettingChange({ name: 'DEV mode', storageKey: 'cc_dev_mode', before: isDev, after: !isDev });
       updateDevState();
       showSettingsInfoToast(`Vývojářský režim: ${!isDev ? 'ZAPNUT' : 'VYPNUT'}`);
@@ -1086,9 +1098,10 @@ async function addSettingsButton() {
           <button type="button" class="cc-lc-modal-close" aria-label="Zavřít">×</button>
         </div>
         <div class="cc-lc-modal-help">Klíče používané CSFD-Compare (cc_*, CSFD-Compare*).</div>
+        <div class="cc-lc-usage"></div>
         <div class="cc-lc-modal-body">
           <table class="cc-lc-table">
-            <thead><tr><th>Klíč</th><th>Hodnota</th><th>Akce</th></tr></thead>
+            <thead><tr><th>Klíč</th><th>Hodnota</th><th>Velikost</th><th>Akce</th></tr></thead>
             <tbody id="cc-lc-table-body"></tbody>
           </table>
         </div>
@@ -1114,6 +1127,9 @@ async function addSettingsButton() {
       );
     };
 
+    const buildSizeCellHtml = (size, largest) =>
+      `<td class="cc-lc-size${size === largest ? ' is-largest' : ''}">${formatStorageSize(size)}</td>`;
+
     const buildEntryRowHtml = (key, value, options = {}) => {
       const isGroupedChild = options.grouped === true;
       const rowClass = isGroupedChild ? 'cc-lc-entry-row is-group-child' : 'cc-lc-entry-row';
@@ -1134,6 +1150,7 @@ async function addSettingsButton() {
               </button>
             </div>
           </td>
+          ${buildSizeCellHtml(getEntrySize({ key, value }), options.largest)}
           <td class="cc-lc-action">
              <button type="button" class="cc-button cc-button-red cc-button-small cc-lc-delete-one" data-key="${escapeHtml(key)}">Smazat</button>
           </td>
@@ -1145,16 +1162,20 @@ async function addSettingsButton() {
       if (!tableBody) return;
       const entries = getManagedLocalStorageEntries();
       const rows = buildManagedLocalStorageRows(entries);
+      const getRowSize = (row) =>
+        (row.entries || [row.entry]).reduce((total, entry) => total + getEntrySize(entry), 0);
+      const largest = Math.max(...rows.map(getRowSize));
+      overlay.querySelector('.cc-lc-usage').innerHTML = buildStorageUsageHtml(getStorageUsage(entries));
 
       if (!rows.length) {
-        tableBody.innerHTML = '<tr><td colspan="3" class="cc-lc-table-empty">Žádné relevantní položky.</td></tr>';
+        tableBody.innerHTML = '<tr><td colspan="4" class="cc-lc-table-empty">Žádné relevantní položky.</td></tr>';
         return;
       }
 
       tableBody.innerHTML = rows
         .map((row) => {
           if (row.type === 'entry') {
-            return buildEntryRowHtml(row.entry.key, row.entry.value, { grouped: false });
+            return buildEntryRowHtml(row.entry.key, row.entry.value, { largest });
           }
 
           const isCollapsed = modalState.collapsedGroups.has(row.id);
@@ -1169,6 +1190,7 @@ async function addSettingsButton() {
                 </button>
               </td>
               <td class="cc-lc-value cc-lc-group-summary">${summaryLabel}</td>
+              ${buildSizeCellHtml(getRowSize(row), largest)}
               <td class="cc-lc-action">
                  <button type="button" class="cc-button cc-button-red cc-button-small cc-lc-delete-group" data-group-id="${row.id}">Smazat vše</button>
               </td>
@@ -1375,7 +1397,7 @@ async function addSettingsButton() {
 
   if (Date.now() - lastAutoSync > SYNC_COOLDOWN_MS) {
     console.log('☁️ [CC Sync] Running startup background sync...');
-    localStorage.setItem('cc_last_startup_sync', String(Date.now()));
+    trySetItem('cc_last_startup_sync', String(Date.now()));
     setTimeout(() => {
       performCloudSync();
     }, 2500);

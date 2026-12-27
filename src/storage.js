@@ -42,9 +42,19 @@ function idbRequestToPromise(request) {
   });
 }
 
+/** localStorage.setItem that returns false instead of throwing when the storage is full. */
+export function trySetItem(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function getSettings(settingsName = 'CSFD-Compare-settings', defaultSettings = {}) {
   if (!localStorage.getItem(settingsName)) {
-    localStorage.setItem(settingsName, JSON.stringify(defaultSettings));
+    trySetItem(settingsName, JSON.stringify(defaultSettings));
     return defaultSettings;
   } else {
     return JSON.parse(localStorage.getItem(settingsName));
