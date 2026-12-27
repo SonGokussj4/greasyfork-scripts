@@ -1229,7 +1229,8 @@ async function addSettingsButton() {
         if (searchInput.value.trim()) return;
         if (!expandedGroups.delete(label)) expandedGroups.add(label);
         renderRows();
-        // The rows were rebuilt: keep the keyboard focus on the same group.
+        // The rows were rebuilt: keep the keyboard focus on the same group (a mouse click has detail > 0).
+        if (e.detail > 0) return;
         [...tableBody.querySelectorAll('.cc-lc-group-row')]
           .find((row) => row.dataset.group === label)
           ?.querySelector('button')

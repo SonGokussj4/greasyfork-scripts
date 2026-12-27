@@ -2142,6 +2142,7 @@ body.cc-menu-open .box-video {
 .cc-lc-group-row {
     background: linear-gradient(180deg, #fcfcfc 0%, #f3f3f3 100%);
     cursor: pointer;
+    user-select: none;
 }
 
 .cc-lc-group-row td {
