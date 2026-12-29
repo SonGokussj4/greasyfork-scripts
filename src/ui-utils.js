@@ -135,14 +135,21 @@ export function createDetailsModalController({
   const detailsTitle = detailsOverlay.querySelector(`#${titleId}`);
   const closeDetailsBtn = detailsOverlay.querySelector('.cc-rating-detail-close');
 
+  let opener = null;
   const open = (title, rows = []) => {
     detailsTitle.textContent = title || defaultTitle;
     detailsBody.innerHTML = '';
     appendDetailsRows(detailsBody, rows);
     detailsOverlay.classList.add('is-open');
+    opener = document.activeElement;
+    closeDetailsBtn.focus();
   };
 
-  const close = () => detailsOverlay.classList.remove('is-open');
+  const close = () => {
+    if (!detailsOverlay.classList.contains('is-open')) return;
+    detailsOverlay.classList.remove('is-open');
+    opener?.focus();
+  };
 
   // Use an AbortController to manage event listeners and ensure they are cleaned up when the modal is destroyed
   const abortController = new AbortController();

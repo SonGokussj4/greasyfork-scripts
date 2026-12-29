@@ -1490,6 +1490,10 @@ body.cc-version-info-open {
     cursor: pointer;
 }
 
+.cc-ratings-table-modal:focus {
+    outline: 0;
+}
+
 .cc-ratings-table-modal :is(button, input, a):focus-visible {
     outline: 2px solid var(--cc-color-blue);
     outline-offset: 1px;
@@ -1523,6 +1527,7 @@ body.cc-version-info-open {
     font-size: 13px;
     font-weight: 400;
     color: #595959;
+    white-space: nowrap;
 }
 
 .cc-ratings-scope-toggle button:hover {
@@ -1657,7 +1662,7 @@ body.cc-version-info-open {
     top: calc(100% + 5px);
     right: 0;
     min-width: 180px;
-    max-height: min(440px, 60vh);
+    box-sizing: border-box;
     overflow: auto;
     padding: 7px;
     border: 1px solid #cfcfcf;
@@ -1954,6 +1959,7 @@ body.cc-version-info-open {
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
+    box-sizing: border-box;
     width: 22px;
     height: 22px;
     padding: 0;
@@ -2034,10 +2040,11 @@ body.cc-version-info-open {
     background: #000;
 }
 
+/* Left-aligned, so the text is in view on a phone too. */
 .cc-ratings-table .cc-ratings-table-empty {
-    text-align: center;
-    color: #7a7a7a;
-    padding: 18px 16px;
+    padding: 18px;
+    border: 0;
+    color: #666;
 }
 
 body.cc-ratings-modal-open {
@@ -4270,17 +4277,26 @@ article.article-forum:target {
     }
 
     .cc-ratings-table-head {
+        position: relative;
         flex-wrap: wrap;
         padding: 8px 12px;
     }
 
     .cc-ratings-table-head h3 {
-        margin-right: auto;
+        flex: 1 0 calc(100% - 44px);
+        line-height: 32px;
+    }
+
+    .cc-ratings-table-close {
+        position: absolute;
+        top: 8px;
+        right: 12px;
     }
 
     .cc-ratings-scope-toggle {
         order: 1;
         flex-basis: 100%;
+        gap: 14px;
     }
 
     .cc-rt-toolbar {
@@ -4337,7 +4353,29 @@ article.article-forum:target {
     }
 }
 
+/* Phones: stars and date matter more than type and year, which the filters and the detail have. */
 @media (max-width: 520px) {
+    .cc-ratings-table {
+        min-width: 450px;
+    }
+
+    .cc-ratings-table :is(th, td):is(:nth-child(2), :nth-child(3)) {
+        display: none;
+    }
+
+    .cc-ratings-table th:nth-child(1) {
+        width: auto;
+    }
+
+    .cc-ratings-table th:is(:nth-child(4), :nth-child(5)) {
+        width: 108px;
+    }
+
+    .cc-ratings-table th,
+    .cc-ratings-table td {
+        padding: 6px 8px 6px 12px;
+    }
+
     .cc-lc-table th:nth-child(2),
     .cc-lc-value {
         display: none;
@@ -4350,5 +4388,30 @@ article.article-forum:target {
     .cc-lc-table td.cc-lc-key {
         white-space: normal;
         overflow-wrap: anywhere;
+    }
+}
+
+@media (pointer: coarse) {
+    .cc-ratings-table-link-icon,
+    .cc-ratings-table-details-btn {
+        width: 32px;
+        height: 32px;
+    }
+
+    .cc-rt-chip,
+    .cc-rt-clear,
+    .cc-ratings-table th button {
+        min-height: 32px;
+    }
+
+    .cc-rt-menu label,
+    .cc-rt-quick button {
+        min-height: 36px;
+    }
+
+    /* iOS zooms the page into fields with smaller text. */
+    .cc-ratings-table-modal .cc-rt-search-input,
+    .cc-ratings-table-modal .cc-rt-range input {
+        font-size: 16px;
     }
 }

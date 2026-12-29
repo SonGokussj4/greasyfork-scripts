@@ -34,8 +34,8 @@ function normalizeModalType(rawType) {
 
 function formatRatingForModal(ratingValue, isDeleted) {
   if (isDeleted) return { text: 'SMAZÁNO', bucket: 'unknown', isOdpad: false };
-  if (!Number.isFinite(ratingValue)) return { text: 'odpad!', bucket: '0', isOdpad: true };
-  if (ratingValue === 0) return { text: 'odpad!', bucket: '0', isOdpad: true };
+  if (!Number.isFinite(ratingValue)) return { text: 'Odpad!', bucket: '0', isOdpad: true };
+  if (ratingValue === 0) return { text: 'Odpad!', bucket: '0', isOdpad: true };
 
   // Filter buckets are ČSFD's half-star steps: "3.5".
   const bucket = String(Math.min(5, Math.max(0.5, Math.round(ratingValue * 2) / 2)));

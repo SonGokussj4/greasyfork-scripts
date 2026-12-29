@@ -20,6 +20,7 @@ const RECORDS = [
 ];
 
 beforeAll(async () => {
+  window.matchMedia = () => ({ matches: true });
   ({ openRatingsTableView } = await load('settings-ratings-modal-view.js'));
   ({ toModalRows } = await load('settings-ratings-modal-data.js'));
 });

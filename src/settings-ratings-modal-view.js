@@ -161,7 +161,7 @@ function createRatingsTableModal() {
   overlay.id = 'cc-ratings-table-modal-overlay';
   overlay.className = 'cc-ratings-table-overlay';
   overlay.innerHTML = `
-    <div class="cc-ratings-table-modal" role="dialog" aria-modal="true" aria-labelledby="cc-ratings-table-title">
+    <div class="cc-ratings-table-modal" role="dialog" aria-modal="true" aria-labelledby="cc-ratings-table-title" tabindex="-1">
       <div class="cc-ratings-table-head">
         <h3 id="cc-ratings-table-title"></h3>
         <div class="cc-ratings-scope-toggle">
@@ -185,8 +185,8 @@ function createRatingsTableModal() {
         ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml('type="date" min="2000-01-01"', 'Stačí vyplnit jen jednu stranu.', 'Celý rok jedním klikem'))}
       </div>
       <div class="cc-rt-status">
-        <div class="cc-rt-chips"></div>
         <span class="cc-rt-summary" aria-live="polite"></span>
+        <div class="cc-rt-chips"></div>
         <span class="cc-rt-histogram" aria-hidden="true"></span>
       </div>
       <div class="cc-ratings-table-wrap">
@@ -332,9 +332,9 @@ function getRatingsTableModal() {
     tbody.innerHTML = '';
     if (rows.length) renderMoreRows();
     else {
-      tbody.innerHTML = `<tr><td colspan="5" class="cc-ratings-table-empty">${
+      tbody.innerHTML = `<tr><td colspan="3" class="cc-ratings-table-empty"><span>${
         isFiltered ? 'Nic neodpovídá hledání a filtrům.' : 'Žádná hodnocení'
-      }</td></tr>`;
+      }</span></td></tr>`;
     }
     tableWrap.scrollTop = 0;
 
@@ -397,6 +397,10 @@ function getRatingsTableModal() {
     for (const { button, menu } of Object.values(dropdowns)) {
       menu.hidden = !(dropdown?.menu === menu && menu.hidden);
       button.setAttribute('aria-expanded', !menu.hidden);
+      if (menu.hidden) continue;
+      // The window cuts off what does not fit, so the menu has to end (and scroll) inside it.
+      const space = tableWrap.getBoundingClientRect().bottom - menu.getBoundingClientRect().top - 8;
+      menu.style.maxHeight = `${Math.max(120, Math.min(440, space))}px`;
     }
   };
 
@@ -407,6 +411,11 @@ function getRatingsTableModal() {
 
   for (const [name, dropdown] of Object.entries(dropdowns)) {
     dropdown.button.addEventListener('click', () => toggleDropdown(dropdown));
+    dropdown.root.addEventListener('focusout', ({ relatedTarget }) => {
+      // Pressing a label or an empty place in the menu moves the focus to the window itself: not leaving.
+      const hasLeft = relatedTarget && !relatedTarget.contains(dropdown.root) && !dropdown.root.contains(relatedTarget);
+      if (hasLeft && !dropdown.menu.hidden) toggleDropdown(null);
+    });
 
     if (name === 'year' || name === 'date') {
       dropdown.menu.addEventListener('input', ({ target }) => {
@@ -495,11 +504,25 @@ function getRatingsTableModal() {
   overlay.querySelector('.cc-ratings-check-btn').addEventListener('click', () => openRatingsCheckModal());
   syncRatingsCheckAlerts(overlay);
 
+  /** Tab goes round inside the topmost window instead of leaving to the page behind it. */
+  const keepFocusInside = (event) => {
+    const layer = detailsController.isOpen() ? detailsController.overlay : overlay;
+    const focusable = [...layer.querySelectorAll('button, input, a[href]')].filter((el) => !el.disabled && el.offsetParent);
+    const [first, last] = [focusable[0], focusable.at(-1)];
+    const active = document.activeElement;
+    const isLeaving = active === (event.shiftKey ? first : last) || !layer.contains(active);
+    if (!isLeaving) return;
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  };
+
+  let opener = null;
   const close = () => {
     clearTimeout(typingTimeout);
     overlay.classList.remove('is-open');
     detailsController.close();
     document.body.classList.remove('cc-ratings-modal-open');
+    opener?.focus();
   };
 
   overlay.querySelector('.cc-ratings-table-close').addEventListener('click', close);
@@ -513,13 +536,17 @@ function getRatingsTableModal() {
     else if (!event.target.closest('.cc-rt-drop') && event.target.isConnected) toggleDropdown(null);
   });
 
-  // Escape closes only the topmost layer: detail, open filter menu, typed search, then the table.
+  // Tab stays inside. Escape closes only the topmost layer: detail, open filter menu, typed search, then the table.
   document.addEventListener(
     'keydown',
     (event) => {
-      if (event.key !== 'Escape' || !overlay.classList.contains('is-open')) return;
+      if (!['Escape', 'Tab'].includes(event.key) || !overlay.classList.contains('is-open')) return;
       // The ratings check opens over the table and closes itself.
       if (document.querySelector('.cc-ratings-check-overlay.visible')) return;
+      if (event.key === 'Tab') {
+        keepFocusInside(event);
+        return;
+      }
       event.stopPropagation();
       // Chrome would also clear the search field on its own.
       event.preventDefault();
@@ -537,6 +564,8 @@ function getRatingsTableModal() {
   );
 
   overlay.openWithData = ({ rows, modalTitle, initialScope }) => {
+    // Only a keyboard user needs the focus back; after a mouse click it would hold the settings menu open.
+    opener = document.activeElement?.matches(':focus-visible') ? document.activeElement : null;
     overlay.querySelector('.cc-ratings-scope-dev-btn').hidden = localStorage.getItem('cc_dev_mode') !== 'true';
     overlay.querySelector('#cc-ratings-table-title').textContent = modalTitle;
     clearFilters();
@@ -548,7 +577,9 @@ function getRatingsTableModal() {
 
     overlay.classList.add('is-open');
     document.body.classList.add('cc-ratings-modal-open');
-    searchInput.focus();
+    // On a phone the focused field would open the keyboard over half of the table.
+    const hasMouse = matchMedia('(pointer: fine)').matches;
+    (hasMouse ? searchInput : overlay.querySelector('.cc-ratings-table-modal')).focus();
   };
 
   document.body.append(overlay, detailsController.overlay);

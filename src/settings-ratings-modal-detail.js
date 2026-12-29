@@ -72,7 +72,7 @@ function buildGroupedDetailItems(row) {
       { key: 'Typ', value: row?.typeDisplay || record.type || '' },
       { key: 'Rok', value: Number.isFinite(row?.yearValue) ? row.yearValue : record.year },
       { key: 'Hodnocení', value: row?.ratingText || formatRecordValue(record.rating) },
-      { key: 'Datum hodnocení', value: row?.date || record.date || '' },
+      { key: 'Ohodnoceno', value: row?.date || record.date || '' },
       { key: 'Stav', value: createStatusValue(row, record) },
     ]),
     createDetailGroup('Odkazy a vazby', [
@@ -89,8 +89,8 @@ function buildGroupedDetailItems(row) {
         ])
       : null,
     createDetailGroup('Technické údaje', [
-      { key: 'Record ID', value: record.id },
-      { key: 'Movie ID', value: record.movieId },
+      { key: 'ID záznamu', value: record.id },
+      { key: 'ID filmu', value: record.movieId },
       { key: 'Uživatel', value: record.userSlug },
       { key: 'Poslední změna', value: record.lastUpdate },
     ]),
