@@ -24,7 +24,7 @@ function formatRecordValue(value) {
 }
 
 function compactRows(rows) {
-  return rows.filter((row) => row.value !== '' && row.value !== 'undefined' && row.value !== 'null');
+  return rows.filter(({ value }) => value != null && !['', 'undefined', 'null', 'NaN'].includes(String(value)));
 }
 
 function createDetailGroup(label, rows) {
@@ -63,6 +63,7 @@ function buildGroupedDetailItems(row) {
     'id',
     'userSlug',
     'lastUpdate',
+    'seriesToken',
   ]);
 
   const groups = [
@@ -81,11 +82,12 @@ function buildGroupedDetailItems(row) {
       { key: 'Nadřazené ID', value: record.parentId },
       { key: 'Token série/epizody', value: record.seriesToken },
     ]),
-    createDetailGroup('Spočtené hodnocení', [
-      { key: 'Spočtené', value: record.computed },
-      { key: 'Počet položek', value: record.computedCount },
-      { key: 'Zdroj výpočtu', value: record.computedFromText },
-    ]),
+    record.computed === true
+      ? createDetailGroup('Spočtené hodnocení', [
+          { key: 'Počet položek', value: record.computedCount },
+          { key: 'Zdroj výpočtu', value: record.computedFromText },
+        ])
+      : null,
     createDetailGroup('Technické údaje', [
       { key: 'Record ID', value: record.id },
       { key: 'Movie ID', value: record.movieId },

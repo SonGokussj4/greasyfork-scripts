@@ -1,28 +1,42 @@
 import {
-  RATINGS_TABLE_RATING_FILTERS,
   RATINGS_TABLE_RENDER_CHUNK_SIZE,
   RATINGS_TABLE_SCROLL_PREFETCH_PX,
   RATINGS_TABLE_SEARCH_DEBOUNCE_MS,
-  RATINGS_TABLE_TYPE_FILTERS,
+  RATINGS_TABLE_SEARCH_FIELDS_KEY,
 } from './config.js';
 import { openRatingsCheckModal, syncRatingsCheckAlerts } from './ratings-check.js';
 import { createRatingDetailsController } from './settings-ratings-modal-detail.js';
-import {
-  createRatingsCsv,
-  filterRowsByRating,
-  filterRowsByScope,
-  filterRowsBySearch,
-  filterRowsByType,
-  getRatingsSummary,
-  sortRows,
-} from './settings-ratings-modal-data.js';
-import { escapeHtml } from './utils.js';
+import { createRatingsCsv, filterRatingsRows, sortRows } from './settings-ratings-modal-data.js';
+import { trySetItem } from './storage.js';
+import { escapeHtml, formatRatingStarsText } from './utils.js';
 
-const SORT_INDICATORS = Object.freeze({
-  idle: '↕',
-  asc: '▲',
-  desc: '▼',
-});
+const SORT_INDICATORS = Object.freeze({ idle: '↕', asc: '▲', desc: '▼' });
+
+const COLUMNS = [
+  ['name', 'Název'],
+  ['type', 'Typ'],
+  ['year', 'Rok'],
+  ['rating', 'Hodnocení'],
+  ['date', 'Ohodnoceno'],
+];
+
+const SEARCH_FIELDS = [
+  ['name', 'Název'],
+  ['local', 'Český / slovenský název'],
+  ['parent', 'Název seriálu'],
+];
+
+const TYPE_OPTIONS = [
+  ['movie', 'Film'],
+  ['series', 'Seriál'],
+  ['season', 'Série'],
+  ['episode', 'Epizoda'],
+];
+
+const RATING_OPTIONS = [
+  ...[5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map((rating) => [String(rating), formatRatingStarsText(rating)]),
+  ['0', 'Odpad!'],
+];
 
 const DETAILS_ICON = `
   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -38,63 +52,66 @@ const LINK_ICON = `
   </svg>
 `;
 
-function buildCheckboxFilterHtml(options) {
-  return options.map(
-    (option) =>
-      `<label><input type="checkbox" value="${escapeHtml(option.value)}"${
-        option.value === 'all' ? ' checked' : ''
-      } /> ${escapeHtml(option.label)}</label>`,
-  ).join('');
-}
-
-function formatVisibleCount(visible, total) {
-  if (visible === total) return `${visible} položek`;
-  return `${visible} z ${total} položek`;
-}
-
-function buildStatsHtml(summary) {
-  const chips = [
-    ['Přímo', summary.direct],
-    ['Spočtené', summary.computed],
-    ['Smazané', summary.deleted],
-    ['Filmy', summary.types.movie],
-    ['Seriály', summary.types.series],
-    ['Série', summary.types.season],
-    ['Epizody', summary.types.episode],
-  ];
-
-  return chips
-    .filter(([, count]) => count > 0)
-    .map(([label, count]) => `<span class="cc-ratings-table-stat"><b>${count}</b> ${escapeHtml(label)}</span>`)
+function buildCheckboxesHtml(options) {
+  return options
+    .map(([value, label]) => `<label><input type="checkbox" value="${value}" /><span>${label}</span><i></i></label>`)
     .join('');
 }
 
+function buildRangeHtml(inputAttributes, hint, quickTitle) {
+  return `
+    <div class="cc-rt-range">
+      <input ${inputAttributes} data-end="from" aria-label="Od" /><span>až</span><input ${inputAttributes} data-end="to" aria-label="Do" />
+    </div>
+    <p>${hint}</p>
+    <p>${quickTitle}</p>
+    <div class="cc-rt-quick"></div>`;
+}
+
+function buildDropdownHtml(name, label, menuHtml) {
+  return `
+    <div class="cc-rt-drop" data-drop="${name}">
+      <button type="button" class="cc-rt-btn" aria-expanded="false"><span>${label}</span></button>
+      <div class="cc-rt-menu" role="group" aria-label="${label}" hidden>${menuHtml}</div>
+    </div>`;
+}
+
 function buildRowHtml(row, rowIndex) {
-  const detailsButton = `<button type="button" class="cc-ratings-table-details-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit detail">${DETAILS_ICON}</button>`;
-  const iconLink = row.url
-    ? `<a class="cc-ratings-table-link-icon cc-script-link-btn" href="${escapeHtml(row.url)}" target="_blank" rel="noopener noreferrer" aria-label="Otevřít na ČSFD">${LINK_ICON}</a>`
-    : '';
-  const escapedName = escapeHtml(row.name || 'Bez názvu');
-  const nameLink = row.url
-    ? `<a class="cc-ratings-table-name-link" href="${escapeHtml(row.url)}" target="_blank" rel="noopener noreferrer">${escapedName}</a>`
-    : `<span class="cc-ratings-table-name-link">${escapedName}</span>`;
+  const name = escapeHtml(row.name || 'Bez názvu');
+  const link = (className, content, attributes = '') =>
+    `<a class="${className}" href="${escapeHtml(row.url)}" target="_blank" rel="noopener noreferrer"${attributes}>${content}</a>`;
+  const computedClass = row.isComputed ? 'is-computed' : '';
 
   return `
     <tr>
       <td>
         <div class="cc-ratings-table-name-row">
-          <span class="cc-ratings-square ${escapeHtml(row.ratingSquareClass)} ${row.isComputed ? 'is-computed' : ''}" aria-hidden="true"></span>
-          ${nameLink}
-          ${detailsButton}
-          ${iconLink}
+          <span class="cc-ratings-square ${row.ratingSquareClass} ${computedClass}" aria-hidden="true"></span>
+          ${row.url ? link('cc-ratings-table-name-link', name) : `<span class="cc-ratings-table-name-link">${name}</span>`}
+          <button type="button" class="cc-ratings-table-details-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit detail" title="Zobrazit detail">${DETAILS_ICON}</button>
+          ${row.url ? link('cc-ratings-table-link-icon cc-script-link-btn', LINK_ICON, ' aria-label="Otevřít na ČSFD" title="Otevřít na ČSFD"') : ''}
         </div>
       </td>
       <td class="cc-ratings-table-type">${escapeHtml(row.typeDisplay)}</td>
       <td class="cc-ratings-table-year">${Number.isFinite(row.yearValue) ? row.yearValue : '—'}</td>
-      <td class="cc-ratings-table-rating ${row.ratingIsOdpad ? 'is-odpad' : ''} ${row.isComputed ? 'is-computed' : ''}">${escapeHtml(row.ratingText)}</td>
+      <td class="cc-ratings-table-rating ${row.ratingIsOdpad ? 'is-odpad' : ''} ${computedClass}">${escapeHtml(row.ratingText)}</td>
       <td class="cc-ratings-table-date">${escapeHtml(row.date || '—')}</td>
-    </tr>
-  `;
+    </tr>`;
+}
+
+/** Small bar chart of the shown ratings, odpad on the left and five stars on the right. */
+function buildHistogramHtml(rows) {
+  const counts = {};
+  for (const row of rows) counts[row.ratingBucket] = (counts[row.ratingBucket] || 0) + 1;
+  const max = Math.max(...Object.values(counts));
+  return [...RATING_OPTIONS]
+    .reverse()
+    .map(([value, label]) => {
+      const count = counts[value] || 0;
+      const height = count ? Math.max(8, Math.round((count / max) * 100)) : 0;
+      return `<span title="${label}: ${count}"><i style="height:${height}%"></i></span>`;
+    })
+    .join('');
 }
 
 function downloadCsv(rows) {
@@ -110,6 +127,33 @@ function downloadCsv(rows) {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }
 
+/** "2024-03-05" from a date input → 20240305; a year still being typed (0002) counts as empty. */
+function parseDateInput(value) {
+  const number = Number(value.replaceAll('-', ''));
+  return number >= 19000101 ? number : 0;
+}
+
+function formatDate(value) {
+  return `${value % 100}. ${Math.floor(value / 100) % 100}. ${Math.floor(value / 10000)}`;
+}
+
+/** Label of a from-to range: "od 2010", "do 2020", "2010–2020", or just "2024" for a whole year. */
+function formatRange(from, to, format = String) {
+  if (from && to) {
+    const [min, max] = from > to ? [to, from] : [from, to];
+    if (min === max) return format(min);
+    if (max - min === 1130 && min % 10000 === 101) return String(Math.floor(min / 10000));
+    return `${format(min)} – ${format(max)}`;
+  }
+  return from ? `od ${format(from)}` : `do ${format(to)}`;
+}
+
+function loadSearchFields() {
+  const saved = (localStorage.getItem(RATINGS_TABLE_SEARCH_FIELDS_KEY) || '').split(',');
+  const fields = SEARCH_FIELDS.map(([value]) => value).filter((value) => saved.includes(value));
+  return new Set(fields.length ? fields : SEARCH_FIELDS.map(([value]) => value));
+}
+
 function createRatingsTableModal() {
   const overlay = document.createElement('div');
   overlay.id = 'cc-ratings-table-modal-overlay';
@@ -117,290 +161,340 @@ function createRatingsTableModal() {
   overlay.innerHTML = `
     <div class="cc-ratings-table-modal" role="dialog" aria-modal="true" aria-labelledby="cc-ratings-table-title">
       <div class="cc-ratings-table-head">
-        <h3 id="cc-ratings-table-title" class="cc-ratings-table-title">Přehled hodnocení</h3>
+        <h3 id="cc-ratings-table-title"></h3>
         <div class="cc-ratings-scope-toggle">
           <button type="button" data-scope="all">Všechny</button>
           <button type="button" data-scope="direct">Přímo hodnocené</button>
           <button type="button" data-scope="computed">Spočtené</button>
+          <button type="button" data-scope="deleted" class="cc-ratings-scope-dev-btn" title="Hodnocení, která už na ČSFD nejsou. Skript si je jen označil jako smazaná.">Smazané</button>
         </div>
-        <div class="cc-ratings-table-head-actions">
-          <button type="button" class="cc-ratings-scope-dev-btn" data-scope="deleted" title="Hodnocení, která už na ČSFD nejsou. Skript si je jen označil jako smazaná.">Smazané</button>
-          <button type="button" class="cc-ratings-check-btn" title="Porovná uložená hodnocení se seznamem na ČSFD a ukáže, kde je rozdíl.">Kontrola<span class="cc-ratings-check-alert" hidden>!</span></button>
-          <button type="button" class="cc-ratings-table-close" aria-label="Zavřít">×</button>
-        </div>
+        <button type="button" class="cc-rt-btn cc-ratings-check-btn" title="Porovná uložená hodnocení se seznamem na ČSFD a ukáže, kde je rozdíl.">Kontrola<span class="cc-ratings-check-alert" hidden>!</span></button>
+        <button type="button" class="cc-rt-btn cc-ratings-table-export" title="Stáhne zobrazené řádky jako CSV">Export</button>
+        <button type="button" class="cc-ratings-table-close" aria-label="Zavřít">×</button>
       </div>
-      <div class="cc-ratings-table-toolbar">
-        <input type="search" class="cc-ratings-table-search" placeholder="Filtrovat podle názvu, URL, roku, data…" />
-        <div class="cc-toolbar-right">
-          <div class="cc-ratings-type-multiselect" data-open="false">
-            <button type="button" class="cc-ratings-type-toggle" aria-expanded="false">Všechny typy</button>
-            <div class="cc-ratings-type-menu" hidden>${buildCheckboxFilterHtml(RATINGS_TABLE_TYPE_FILTERS)}</div>
-          </div>
-          <div class="cc-ratings-rating-multiselect" data-open="false">
-            <button type="button" class="cc-ratings-rating-toggle" aria-expanded="false">Všechna hodnocení</button>
-            <div class="cc-ratings-rating-menu" hidden>${buildCheckboxFilterHtml(RATINGS_TABLE_RATING_FILTERS)}</div>
-          </div>
-          <button type="button" class="cc-ratings-table-reset" disabled>Reset</button>
-          <span class="cc-ratings-table-summary">0 položek</span>
-          <button type="button" class="cc-button cc-button-red cc-button-iconed cc-ratings-table-export">Export CSV</button>
+      <div class="cc-rt-toolbar">
+        <div class="cc-rt-search">
+          <input type="search" class="cc-rt-search-input" placeholder="Hledat název…" aria-label="Hledat v hodnoceních" title="Hledá všechna napsaná slova, diakritika nevadí. Regulární výraz zapište jako /výraz/." />
+          ${buildDropdownHtml('fields', 'Kde hledat', buildCheckboxesHtml(SEARCH_FIELDS))}
         </div>
+        ${buildDropdownHtml('types', 'Typ', buildCheckboxesHtml(TYPE_OPTIONS))}
+        ${buildDropdownHtml('ratings', 'Hodnocení', buildCheckboxesHtml(RATING_OPTIONS))}
+        ${buildDropdownHtml('year', 'Rok filmu', buildRangeHtml('type="number" min="1870" max="2100" placeholder="rok"', 'Jen „od“ = novější, jen „do“ = starší.', 'Celé desetiletí'))}
+        ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml('type="date" min="2000-01-01"', 'Stačí vyplnit jen jednu stranu.', 'Celý rok jedním klikem'))}
       </div>
-      <div class="cc-ratings-table-stats" aria-live="polite"></div>
+      <div class="cc-rt-status">
+        <div class="cc-rt-chips"></div>
+        <span class="cc-rt-summary" aria-live="polite"></span>
+        <span class="cc-rt-histogram" aria-hidden="true"></span>
+      </div>
       <div class="cc-ratings-table-wrap">
-        <table class="cc-ratings-table" aria-live="polite">
-          <thead>
-            <tr>
-              <th><button type="button" data-sort-key="name"><span class="cc-sort-label">Název</span><span class="cc-sort-indicator" aria-hidden="true">${SORT_INDICATORS.idle}</span></button></th>
-              <th><button type="button" data-sort-key="type"><span class="cc-sort-label">Typ</span><span class="cc-sort-indicator" aria-hidden="true">${SORT_INDICATORS.idle}</span></button></th>
-              <th><button type="button" data-sort-key="year"><span class="cc-sort-label">Rok</span><span class="cc-sort-indicator" aria-hidden="true">${SORT_INDICATORS.idle}</span></button></th>
-              <th><button type="button" data-sort-key="rating"><span class="cc-sort-label">Hodnocení</span><span class="cc-sort-indicator" aria-hidden="true">${SORT_INDICATORS.idle}</span></button></th>
-              <th><button type="button" data-sort-key="date"><span class="cc-sort-label">Datum hodnocení</span><span class="cc-sort-indicator" aria-hidden="true">${SORT_INDICATORS.idle}</span></button></th>
-            </tr>
-          </thead>
+        <table class="cc-ratings-table">
+          <thead><tr>${COLUMNS.map(
+            ([key, label]) =>
+              `<th><button type="button" data-sort-key="${key}">${label}<span class="cc-sort-indicator" aria-hidden="true"></span></button></th>`,
+          ).join('')}</tr></thead>
           <tbody></tbody>
         </table>
       </div>
-      <div class="cc-ratings-table-foot">
-        <span class="cc-ratings-table-render-status">0 zobrazeno</span>
-      </div>
     </div>
   `;
-
   return overlay;
 }
 
-export function getRatingsTableModal() {
+function getRatingsTableModal() {
   let overlay = document.querySelector('#cc-ratings-table-modal-overlay');
   if (overlay) return overlay;
 
   overlay = createRatingsTableModal();
-
-  const closeBtn = overlay.querySelector('.cc-ratings-table-close');
-  const searchInput = overlay.querySelector('.cc-ratings-table-search');
-  const typeMulti = overlay.querySelector('.cc-ratings-type-multiselect');
-  const typeToggle = overlay.querySelector('.cc-ratings-type-toggle');
-  const typeMenu = overlay.querySelector('.cc-ratings-type-menu');
-  const typeCheckboxes = Array.from(overlay.querySelectorAll('.cc-ratings-type-menu input[type="checkbox"]'));
-  const ratingMulti = overlay.querySelector('.cc-ratings-rating-multiselect');
-  const ratingToggle = overlay.querySelector('.cc-ratings-rating-toggle');
-  const ratingMenu = overlay.querySelector('.cc-ratings-rating-menu');
-  const ratingCheckboxes = Array.from(overlay.querySelectorAll('.cc-ratings-rating-menu input[type="checkbox"]'));
-  const resetBtn = overlay.querySelector('.cc-ratings-table-reset');
-  const summary = overlay.querySelector('.cc-ratings-table-summary');
-  const stats = overlay.querySelector('.cc-ratings-table-stats');
-  const renderStatus = overlay.querySelector('.cc-ratings-table-render-status');
+  const searchInput = overlay.querySelector('.cc-rt-search-input');
   const exportBtn = overlay.querySelector('.cc-ratings-table-export');
+  const chips = overlay.querySelector('.cc-rt-chips');
+  const summary = overlay.querySelector('.cc-rt-summary');
+  const histogram = overlay.querySelector('.cc-rt-histogram');
   const tbody = overlay.querySelector('tbody');
-  const title = overlay.querySelector('#cc-ratings-table-title');
-  const sortButtons = Array.from(overlay.querySelectorAll('th button[data-sort-key]'));
   const tableWrap = overlay.querySelector('.cc-ratings-table-wrap');
+  const sortButtons = [...overlay.querySelectorAll('th button')];
+  const scopeButtons = [...overlay.querySelectorAll('[data-scope]')];
+  const dropdowns = Object.fromEntries(
+    [...overlay.querySelectorAll('.cc-rt-drop')].map((root) => [
+      root.dataset.drop,
+      { root, button: root.querySelector('button'), menu: root.querySelector('.cc-rt-menu') },
+    ]),
+  );
   const detailsController = createRatingDetailsController();
 
-  const state = {
-    rows: [],
-    visibleRows: [],
-    search: '',
-    typeFilters: new Set(['all']),
-    ratingFilters: new Set(['all']),
-    sortKey: 'name',
-    sortDir: 'asc',
-    scopeFilter: 'all',
-    renderedCount: 0,
-  };
+  const state = { rows: [], visibleRows: [], renderedCount: 0, sortKey: 'name', sortDir: 'asc', scope: 'all' };
+  const clearFilters = () =>
+    Object.assign(state, {
+      search: '',
+      types: new Set(),
+      ratings: new Set(),
+      yearFrom: 0,
+      yearTo: 0,
+      dateFrom: 0,
+      dateTo: 0,
+    });
+  clearFilters();
 
-  const updateRenderStatus = () => {
-    renderStatus.textContent =
-      state.visibleRows.length === 0
-        ? '0 zobrazeno'
-        : `${state.renderedCount} z ${state.visibleRows.length} zobrazeno`;
-  };
-
-  const renderRows = (startIndex, endIndex, mode) => {
-    const html = state.visibleRows
-      .slice(startIndex, endIndex)
-      .map((row, index) => buildRowHtml(row, startIndex + index))
-      .join('');
-
-    if (mode === 'replace') tbody.innerHTML = html;
-    else tbody.insertAdjacentHTML('beforeend', html);
-
-    state.renderedCount = endIndex;
-    updateRenderStatus();
-  };
-
-  const renderInitialRows = () => {
-    if (state.visibleRows.length === 0) {
-      state.renderedCount = 0;
-      tbody.innerHTML = '<tr><td colspan="5" class="cc-ratings-table-empty">Žádná data</td></tr>';
-      updateRenderStatus();
-      return;
-    }
-
-    renderRows(0, Math.min(RATINGS_TABLE_RENDER_CHUNK_SIZE, state.visibleRows.length), 'replace');
-  };
+  // ---------------------------------------------------------------- rendering
 
   const renderMoreRows = () => {
-    if (state.renderedCount >= state.visibleRows.length) return;
-    renderRows(
-      state.renderedCount,
-      Math.min(state.renderedCount + RATINGS_TABLE_RENDER_CHUNK_SIZE, state.visibleRows.length),
-      'append',
+    const start = state.renderedCount;
+    const rows = state.visibleRows.slice(start, start + RATINGS_TABLE_RENDER_CHUNK_SIZE);
+    tbody.insertAdjacentHTML('beforeend', rows.map((row, index) => buildRowHtml(row, start + index)).join(''));
+    state.renderedCount += rows.length;
+  };
+
+  const getActiveFilters = () => [
+    ...TYPE_OPTIONS.filter(([value]) => state.types.has(value)).map(([value, label]) => ['types', value, label]),
+    ...RATING_OPTIONS.filter(([value]) => state.ratings.has(value)).map(([value, label]) => ['ratings', value, label]),
+    ...(state.yearFrom || state.yearTo
+      ? [['year', '', `Rok filmu ${formatRange(state.yearFrom, state.yearTo)}`]]
+      : []),
+    ...(state.dateFrom || state.dateTo
+      ? [['date', '', `Ohodnoceno ${formatRange(state.dateFrom, state.dateTo, formatDate)}`]]
+      : []),
+  ];
+
+  const syncCheckboxes = (name, selected, counts) => {
+    for (const input of dropdowns[name].menu.querySelectorAll('input')) {
+      input.checked = selected.has(input.value);
+      if (counts) input.parentElement.querySelector('i').textContent = counts[input.value] || 0;
+    }
+  };
+
+  const syncQuickButtons = (name, counts, toRange) => {
+    const [from, to] = [state[`${name}From`], state[`${name}To`]];
+    dropdowns[name].menu.querySelector('.cc-rt-quick').innerHTML = Object.keys(counts)
+      .reverse()
+      .map((key) => {
+        const [start, end] = toRange(Number(key));
+        const active = from === start && to === end;
+        const label = name === 'year' ? `${start}–${end}` : key;
+        return `<button type="button" class="${active ? 'is-active' : ''}" aria-pressed="${active}" data-from="${start}" data-to="${end}">${label}<i>${counts[key]}</i></button>`;
+      })
+      .join('');
+  };
+
+  /** Shows the state in the menus; the inputs are left alone while the user types in them. */
+  const syncMenus = (result) => {
+    syncCheckboxes('fields', state.fields);
+    syncCheckboxes('types', state.types, result.typeCounts);
+    syncCheckboxes('ratings', state.ratings, result.ratingCounts);
+    syncQuickButtons('year', result.decadeCounts, (decade) => [decade, decade + 9]);
+    syncQuickButtons('date', result.ratedYearCounts, (year) => [year * 10000 + 101, year * 10000 + 1231]);
+
+    const setButton = (name, label, value) => {
+      const { button } = dropdowns[name];
+      button.firstElementChild.textContent = value ? `${label}: ${value}` : label;
+      button.classList.toggle('is-active', Boolean(value));
+    };
+    setButton('types', 'Typ', state.types.size);
+    setButton('ratings', 'Hodnocení', state.ratings.size);
+    setButton('year', 'Rok filmu', state.yearFrom || state.yearTo ? formatRange(state.yearFrom, state.yearTo) : '');
+    setButton(
+      'date',
+      'Ohodnoceno',
+      state.dateFrom || state.dateTo ? formatRange(state.dateFrom, state.dateTo, formatDate) : '',
     );
   };
 
-  let isScrollFrameQueued = false;
-  tableWrap.addEventListener('scroll', () => {
-    if (isScrollFrameQueued) return;
-    window.requestAnimationFrame(() => {
-      if (tableWrap.scrollTop + tableWrap.clientHeight >= tableWrap.scrollHeight - RATINGS_TABLE_SCROLL_PREFETCH_PX) {
-        renderMoreRows();
+  const syncRangeInputs = () => {
+    for (const name of ['year', 'date']) {
+      for (const input of dropdowns[name].menu.querySelectorAll('input')) {
+        const value = state[`${name}${input.dataset.end === 'from' ? 'From' : 'To'}`];
+        input.value = !value ? '' : name === 'year' ? value : String(value).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3');
       }
-      isScrollFrameQueued = false;
-    });
-    isScrollFrameQueued = true;
-  });
-
-  const hasActiveFilters = () =>
-    state.search.trim() !== '' ||
-    !state.typeFilters.has('all') ||
-    !state.ratingFilters.has('all') ||
-    state.scopeFilter !== 'all';
-
-  const updateToggleText = (toggle, filters, options, allLabel) => {
-    if (filters.has('all') || filters.size === 0) {
-      toggle.textContent = allLabel;
-      return;
-    }
-
-    toggle.textContent = options
-      .filter((option) => filters.has(option.value))
-      .map((option) => option.label)
-      .join(', ');
-  };
-
-  const syncCheckboxes = (checkboxes, filters, toggle, options, allLabel) => {
-    for (const input of checkboxes) {
-      input.checked = filters.has(input.value);
-    }
-    updateToggleText(toggle, filters, options, allLabel);
-  };
-
-  const syncTypeCheckboxes = () => {
-    syncCheckboxes(typeCheckboxes, state.typeFilters, typeToggle, RATINGS_TABLE_TYPE_FILTERS, 'Všechny typy');
-  };
-
-  const syncRatingCheckboxes = () => {
-    syncCheckboxes(ratingCheckboxes, state.ratingFilters, ratingToggle, RATINGS_TABLE_RATING_FILTERS, 'Všechna hodnocení');
-  };
-
-  const updateSortButtons = () => {
-    for (const button of sortButtons) {
-      const key = button.dataset.sortKey;
-      const active = key === state.sortKey;
-      button.classList.toggle('is-active', active);
-      button.setAttribute('aria-sort', active ? (state.sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
-      const indicator = button.querySelector('.cc-sort-indicator');
-      if (indicator) indicator.textContent = active ? SORT_INDICATORS[state.sortDir] : SORT_INDICATORS.idle;
     }
   };
 
   const render = () => {
-    const scopeFiltered = filterRowsByScope(state.rows, state.scopeFilter);
-    const typeFiltered = filterRowsByType(scopeFiltered, state.typeFilters);
-    const ratingFiltered = filterRowsByRating(typeFiltered, state.ratingFilters);
-    const filtered = filterRowsBySearch(ratingFiltered, state.search);
+    const result = filterRatingsRows(state.rows, { ...state, fields: [...state.fields] });
+    const { rows, scopeCount, average } = result;
+    const activeFilters = getActiveFilters();
+    const isFiltered = activeFilters.length > 0 || state.search.trim() !== '';
 
-    state.visibleRows = sortRows(filtered, state.sortKey, state.sortDir);
-    summary.textContent = formatVisibleCount(state.visibleRows.length, scopeFiltered.length);
-    stats.innerHTML = buildStatsHtml(getRatingsSummary(state.visibleRows));
-    resetBtn.disabled = !hasActiveFilters();
-    exportBtn.disabled = state.visibleRows.length === 0;
-
+    state.visibleRows = rows;
+    state.renderedCount = 0;
+    tbody.innerHTML = '';
+    if (rows.length) renderMoreRows();
+    else {
+      tbody.innerHTML = `<tr><td colspan="5" class="cc-ratings-table-empty">${
+        isFiltered ? 'Nic neodpovídá hledání a filtrům.' : 'Žádná hodnocení'
+      }</td></tr>`;
+    }
     tableWrap.scrollTop = 0;
-    renderInitialRows();
-    updateSortButtons();
+
+    chips.innerHTML =
+      (result.isSearchInvalid ? '<span class="cc-rt-error">Neplatný regulární výraz</span>' : '') +
+      activeFilters
+        .map(
+          ([name, value, label]) =>
+            `<button type="button" class="cc-rt-chip" data-filter="${name}" data-value="${value}" aria-label="Zrušit filtr ${label}">${label}<b aria-hidden="true">×</b></button>`,
+        )
+        .join('') +
+      (isFiltered ? '<button type="button" class="cc-rt-clear">Zrušit filtry</button>' : '');
+    summary.innerHTML =
+      (rows.length === scopeCount
+        ? `<b>${scopeCount}</b> položek`
+        : `<b>${rows.length}</b> z ${scopeCount}`) +
+      (Number.isFinite(average) ? ` · průměr <b>${average.toFixed(1).replace('.', ',')}</b>` : '');
+    histogram.innerHTML = Number.isFinite(average) ? buildHistogramHtml(rows) : '';
+    exportBtn.disabled = rows.length === 0;
+
+    syncMenus(result);
+    scopeButtons.forEach((button) => {
+      const isActive = button.dataset.scope === state.scope;
+      button.classList.toggle('is-active', isActive);
+      button.setAttribute('aria-pressed', isActive);
+    });
+    sortButtons.forEach((button) => {
+      const isActive = button.dataset.sortKey === state.sortKey;
+      button.classList.toggle('is-active', isActive);
+      button.lastElementChild.textContent = SORT_INDICATORS[isActive ? state.sortDir : 'idle'];
+      button.parentElement.setAttribute(
+        'aria-sort',
+        isActive ? (state.sortDir === 'asc' ? 'ascending' : 'descending') : 'none',
+      );
+    });
   };
 
-  const scopeBtns = Array.from(overlay.querySelectorAll('.cc-ratings-scope-toggle button'));
-  const devBtn = overlay.querySelector('.cc-ratings-scope-dev-btn');
-  const allScopeBtns = [...scopeBtns, devBtn].filter(Boolean);
+  // Filtering keeps the order, so the rows are sorted only when the sorting changes.
+  const sortAndRender = () => {
+    state.rows = sortRows(state.rows, state.sortKey, state.sortDir);
+    render();
+  };
 
-  for (const btn of allScopeBtns) {
-    btn.addEventListener('click', () => {
-      state.scopeFilter = btn.dataset.scope || 'all';
-      allScopeBtns.forEach((scopeBtn) => scopeBtn.classList.toggle('is-active', scopeBtn === btn));
+  // ---------------------------------------------------------------- filters
+
+  let typingTimeout;
+  const renderAfterTyping = () => {
+    clearTimeout(typingTimeout);
+    typingTimeout = setTimeout(render, RATINGS_TABLE_SEARCH_DEBOUNCE_MS);
+  };
+
+  const clearSearch = () => {
+    state.search = '';
+    searchInput.value = '';
+  };
+
+  const getOpenDropdown = () => Object.values(dropdowns).find(({ menu }) => !menu.hidden);
+
+  const toggleDropdown = (dropdown) => {
+    for (const { button, menu } of Object.values(dropdowns)) {
+      menu.hidden = !(dropdown?.menu === menu && menu.hidden);
+      button.setAttribute('aria-expanded', !menu.hidden);
+    }
+  };
+
+  searchInput.addEventListener('input', () => {
+    state.search = searchInput.value;
+    renderAfterTyping();
+  });
+
+  for (const [name, dropdown] of Object.entries(dropdowns)) {
+    dropdown.button.addEventListener('click', () => toggleDropdown(dropdown));
+
+    if (name === 'year' || name === 'date') {
+      dropdown.menu.addEventListener('input', ({ target }) => {
+        const isYear = name === 'year';
+        const year = Number(target.value);
+        state[`${name}${target.dataset.end === 'from' ? 'From' : 'To'}`] = isYear
+          ? (year >= 1000 && year) || 0
+          : parseDateInput(target.value);
+        renderAfterTyping();
+      });
+      dropdown.menu.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-from]');
+        if (!button) return;
+        const isActive = button.classList.contains('is-active');
+        state[`${name}From`] = isActive ? 0 : Number(button.dataset.from);
+        state[`${name}To`] = isActive ? 0 : Number(button.dataset.to);
+        syncRangeInputs();
+        render();
+        // The buttons were rebuilt: keep the keyboard focus on the same one.
+        dropdown.menu.querySelector(`[data-from="${button.dataset.from}"]`)?.focus();
+      });
+      continue;
+    }
+
+    dropdown.menu.addEventListener('change', ({ target }) => {
+      if (target.checked) state[name].add(target.value);
+      else state[name].delete(target.value);
+      if (name === 'fields') {
+        // At least one field has to stay.
+        if (state.fields.size === 0) state.fields.add(target.value);
+        trySetItem(RATINGS_TABLE_SEARCH_FIELDS_KEY, [...state.fields].join(','));
+      }
       render();
     });
   }
 
-  const closeTypeMenu = () => {
-    typeMulti.dataset.open = 'false';
-    typeMenu.hidden = true;
-    typeToggle.setAttribute('aria-expanded', 'false');
-  };
-
-  const closeRatingMenu = () => {
-    ratingMulti.dataset.open = 'false';
-    ratingMenu.hidden = true;
-    ratingToggle.setAttribute('aria-expanded', 'false');
-  };
-
-  const closeFilterMenus = () => {
-    closeTypeMenu();
-    closeRatingMenu();
-  };
-
-  const resetFilters = () => {
-    state.search = '';
-    state.typeFilters = new Set(['all']);
-    state.ratingFilters = new Set(['all']);
-    state.scopeFilter = 'all';
-    searchInput.value = '';
-    allScopeBtns.forEach((btn) => btn.classList.toggle('is-active', btn.dataset.scope === 'all'));
-    syncTypeCheckboxes();
-    syncRatingCheckboxes();
-    closeFilterMenus();
+  chips.addEventListener('click', (event) => {
+    const chip = event.target.closest('.cc-rt-chip');
+    if (chip) {
+      const { filter, value } = chip.dataset;
+      if (value) state[filter].delete(value);
+      else state[`${filter}From`] = state[`${filter}To`] = 0;
+    } else if (event.target.closest('.cc-rt-clear')) {
+      clearFilters();
+      clearSearch();
+    } else return;
+    syncRangeInputs();
     render();
-  };
+    (chips.querySelector('.cc-rt-chip') || searchInput).focus();
+  });
 
-  overlay.openWithData = ({ rows, modalTitle, initialScope = 'all' }) => {
-    const isDev = globalThis.localStorage?.getItem('cc_dev_mode') === 'true';
-    devBtn.style.display = isDev ? 'flex' : 'none';
+  scopeButtons.forEach((button) =>
+    button.addEventListener('click', () => {
+      state.scope = button.dataset.scope;
+      render();
+    }),
+  );
 
-    state.rows = rows;
-    state.visibleRows = [];
-    state.search = '';
-    state.typeFilters = new Set(['all']);
-    state.ratingFilters = new Set(['all']);
-    state.sortKey = 'name';
-    state.sortDir = 'asc';
-    state.scopeFilter = initialScope;
-    state.renderedCount = 0;
+  sortButtons.forEach((button) =>
+    button.addEventListener('click', () => {
+      const { sortKey } = button.dataset;
+      state.sortDir = state.sortKey === sortKey && state.sortDir === 'asc' ? 'desc' : 'asc';
+      state.sortKey = sortKey;
+      sortAndRender();
+    }),
+  );
 
-    title.textContent = modalTitle;
-    searchInput.value = '';
-    allScopeBtns.forEach((btn) => btn.classList.toggle('is-active', btn.dataset.scope === initialScope));
-    syncTypeCheckboxes();
-    syncRatingCheckboxes();
-    closeFilterMenus();
-    render();
+  // ---------------------------------------------------------------- table and window
 
-    overlay.classList.add('is-open');
-    document.body.classList.add('cc-ratings-modal-open');
-    searchInput.focus();
-  };
+  let isScrollFrameQueued = false;
+  tableWrap.addEventListener('scroll', () => {
+    if (isScrollFrameQueued) return;
+    isScrollFrameQueued = true;
+    requestAnimationFrame(() => {
+      isScrollFrameQueued = false;
+      const isNearEnd =
+        tableWrap.scrollTop + tableWrap.clientHeight >= tableWrap.scrollHeight - RATINGS_TABLE_SCROLL_PREFETCH_PX;
+      if (isNearEnd && state.renderedCount < state.visibleRows.length) renderMoreRows();
+    });
+  });
 
-  overlay.closeModal = () => {
+  tbody.addEventListener('click', (event) => {
+    const row = state.visibleRows[event.target.closest('.cc-ratings-table-details-btn')?.dataset.rowIndex];
+    if (row) detailsController.open(row);
+  });
+
+  exportBtn.addEventListener('click', () => downloadCsv(state.visibleRows));
+  overlay.querySelector('.cc-ratings-check-btn').addEventListener('click', () => openRatingsCheckModal());
+  syncRatingsCheckAlerts(overlay);
+
+  const close = () => {
+    clearTimeout(typingTimeout);
     overlay.classList.remove('is-open');
     detailsController.close();
     document.body.classList.remove('cc-ratings-modal-open');
   };
 
-  closeBtn.addEventListener('click', () => overlay.closeModal());
-  overlay.querySelector('.cc-ratings-check-btn').addEventListener('click', () => openRatingsCheckModal());
-  syncRatingsCheckAlerts(overlay);
+  overlay.querySelector('.cc-ratings-table-close').addEventListener('click', close);
   overlay.addEventListener('click', (event) => {
-    if (event.target === overlay) overlay.closeModal();
+    if (event.target === overlay) close();
+    else if (!event.target.closest('.cc-rt-drop') && event.target.isConnected) toggleDropdown(null);
   });
 
   // Escape closes only the topmost layer: detail, open filter menu, typed search, then the table.
@@ -411,99 +505,37 @@ export function getRatingsTableModal() {
       // The ratings check opens over the table and closes itself.
       if (document.querySelector('.cc-ratings-check-overlay.visible')) return;
       event.stopPropagation();
+      // Chrome would also clear the search field on its own.
+      event.preventDefault();
+      const openDropdown = getOpenDropdown();
       if (detailsController.isOpen()) detailsController.close();
-      else if (typeMulti.dataset.open === 'true' || ratingMulti.dataset.open === 'true') closeFilterMenus();
-      else if (event.target === searchInput && searchInput.value !== '') {
-        state.search = '';
-        searchInput.value = '';
+      else if (openDropdown) {
+        toggleDropdown(null);
+        openDropdown.button.focus();
+      } else if (event.target === searchInput && searchInput.value) {
+        clearSearch();
         render();
-      } else overlay.closeModal();
+      } else close();
     },
     true,
   );
 
-  tbody.addEventListener('click', (event) => {
-    const detailsButton = event.target.closest('.cc-ratings-table-details-btn');
-    if (!detailsButton) return;
-    const rowIndex = Number.parseInt(detailsButton.getAttribute('data-row-index') || '-1', 10);
-    if (!Number.isFinite(rowIndex) || rowIndex < 0 || rowIndex >= state.visibleRows.length) return;
-    detailsController.open(state.visibleRows[rowIndex]);
-  });
+  overlay.openWithData = ({ rows, modalTitle, initialScope }) => {
+    overlay.querySelector('.cc-ratings-scope-dev-btn').hidden = localStorage.getItem('cc_dev_mode') !== 'true';
+    overlay.querySelector('#cc-ratings-table-title').textContent = modalTitle;
+    clearFilters();
+    clearSearch();
+    syncRangeInputs();
+    toggleDropdown(null);
+    Object.assign(state, { rows, sortKey: 'name', sortDir: 'asc', scope: initialScope, fields: loadSearchFields() });
+    sortAndRender();
 
-  let searchTimeout;
-  searchInput.addEventListener('input', () => {
-    clearTimeout(searchTimeout);
-    searchTimeout = setTimeout(() => {
-      state.search = searchInput.value;
-      render();
-    }, RATINGS_TABLE_SEARCH_DEBOUNCE_MS);
-  });
-
-  exportBtn.addEventListener('click', () => {
-    if (state.visibleRows.length > 0) downloadCsv(state.visibleRows);
-  });
-
-  resetBtn.addEventListener('click', resetFilters);
-
-  const toggleMenu = (multi, menu, toggle) => {
-    const nextOpen = multi.dataset.open !== 'true';
-    closeFilterMenus();
-    multi.dataset.open = nextOpen ? 'true' : 'false';
-    menu.hidden = !nextOpen;
-    toggle.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    overlay.classList.add('is-open');
+    document.body.classList.add('cc-ratings-modal-open');
+    searchInput.focus();
   };
 
-  typeToggle.addEventListener('click', () => toggleMenu(typeMulti, typeMenu, typeToggle));
-  ratingToggle.addEventListener('click', () => toggleMenu(ratingMulti, ratingMenu, ratingToggle));
-
-  typeMenu.addEventListener('click', (event) => event.stopPropagation());
-  ratingMenu.addEventListener('click', (event) => event.stopPropagation());
-
-  const bindCheckboxFilters = (checkboxes, stateKey, sync) => {
-    for (const input of checkboxes) {
-      input.addEventListener('change', () => {
-        if (input.value === 'all' && input.checked) {
-          state[stateKey] = new Set(['all']);
-        } else if (input.value !== 'all') {
-          state[stateKey].delete('all');
-          if (input.checked) state[stateKey].add(input.value);
-          else state[stateKey].delete(input.value);
-          if (state[stateKey].size === 0) state[stateKey] = new Set(['all']);
-        } else if (!input.checked && state[stateKey].size === 1 && state[stateKey].has('all')) {
-          state[stateKey] = new Set(['all']);
-        }
-
-        sync();
-        render();
-      });
-    }
-  };
-
-  bindCheckboxFilters(typeCheckboxes, 'typeFilters', syncTypeCheckboxes);
-  bindCheckboxFilters(ratingCheckboxes, 'ratingFilters', syncRatingCheckboxes);
-
-  document.addEventListener('click', (event) => {
-    if (!overlay.classList.contains('is-open')) return;
-    if (!typeMulti.contains(event.target) && !ratingMulti.contains(event.target)) closeFilterMenus();
-  });
-
-  for (const button of sortButtons) {
-    button.addEventListener('click', () => {
-      const key = button.dataset.sortKey;
-      if (!key) return;
-      if (state.sortKey === key) state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
-      else {
-        state.sortKey = key;
-        state.sortDir = 'asc';
-      }
-      render();
-    });
-  }
-
-  syncTypeCheckboxes();
-  syncRatingCheckboxes();
-  document.body.appendChild(overlay);
-  document.body.appendChild(detailsController.overlay);
+  document.body.append(overlay, detailsController.overlay);
   return overlay;
 }
 

@@ -31,6 +31,7 @@ import {
   LINK_ICONS_ENABLED_KEY,
   LINK_ICONS_UPDATED_EVENT,
   LINK_ICONS_POSITION_KEY,
+  RATINGS_TABLE_SEARCH_FIELDS_KEY,
   RATINGS_CHECK_REPORT_KEY,
   RATINGS_ESTIMATE_KEY,
   RATINGS_FROM_FAVORITES_KEY,
@@ -973,6 +974,7 @@ async function addSettingsButton() {
     localStorage.removeItem(FILM_TABS_SECTION_COLLAPSED_KEY);
     localStorage.removeItem(HIDE_SELECTED_REVIEWS_LIST_KEY);
     localStorage.removeItem(LINK_ICONS_POSITION_KEY);
+    localStorage.removeItem(RATINGS_TABLE_SEARCH_FIELDS_KEY);
     if (localStorage.getItem(RATINGS_CHECK_REPORT_KEY) !== null) clearRatingsCheckReport();
     localStorage.removeItem(SHOW_RATINGS_IN_DIARIES_KEY);
     localStorage.removeItem(SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY);
