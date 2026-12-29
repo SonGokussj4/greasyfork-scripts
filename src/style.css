@@ -4271,6 +4271,13 @@ article.article-forum:target {
     display: none;
 }
 
+/* Keeps room for the search field; the chips show the full values. */
+@media (max-width: 1000px) {
+    .cc-rt-drop > .cc-rt-btn > span {
+        max-width: 100px;
+    }
+}
+
 @media (max-width: 760px) {
     .cc-ratings-table-overlay {
         padding: 8px;

@@ -60,6 +60,7 @@ describe('settings ratings modal data helpers', () => {
     expect(names(rows, { search: 'spider-man' })).toEqual(['Pilot']);
     expect(names(rows, { search: 'spider-man', fields: ['name', 'local'] })).toEqual([]);
     expect(names(rows, { search: '9499' })).toEqual([]);
+    expect(names(rows, { search: 'e.k.' })).toEqual([]);
     expect(names(rows, { search: 'Šíleně: smutná – princezna?' })).toEqual(['The Incredibly Sad Princess']);
   });
 

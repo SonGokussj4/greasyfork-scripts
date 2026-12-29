@@ -154,7 +154,8 @@ function compileSearch(search, fields) {
       required.every(({ word, plain }) =>
         fields.some((field) => {
           const value = row.searchText[field];
-          return value.includes(word) || (plain !== '' && value.includes(plain));
+          // Only from the start of a word: "E.T." must not match "the thing".
+          return value.includes(word) || (plain !== '' && ` ${value}`.includes(` ${plain}`));
         }),
       ),
     isInvalid: false,

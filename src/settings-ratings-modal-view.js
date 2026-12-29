@@ -510,7 +510,7 @@ function getRatingsTableModal() {
     const focusable = [...layer.querySelectorAll('button, input, a[href]')].filter((el) => !el.disabled && el.offsetParent);
     const [first, last] = [focusable[0], focusable.at(-1)];
     const active = document.activeElement;
-    const isLeaving = active === (event.shiftKey ? first : last) || !layer.contains(active);
+    const isLeaving = active === (event.shiftKey ? first : last) || active.matches('[role="dialog"]') || !layer.contains(active);
     if (!isLeaving) return;
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
