@@ -1679,7 +1679,10 @@ body.cc-version-info-open {
     background: #f4f4f4;
 }
 
-.cc-rt-menu input[type="checkbox"] {
+.cc-ratings-table-modal .cc-rt-menu input[type="checkbox"] {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
     accent-color: var(--cc-color-red);
 }
 
@@ -1863,6 +1866,7 @@ body.cc-version-info-open {
 
 .cc-ratings-table th,
 .cc-ratings-table td {
+    box-sizing: border-box;
     border-bottom: 1px solid #efefef;
     padding: 7px 18px;
     font-size: 13px;
@@ -1909,7 +1913,7 @@ body.cc-version-info-open {
 }
 
 .cc-ratings-table th:nth-child(1) {
-    width: 46%;
+    width: 47%;
 }
 
 .cc-ratings-table th:nth-child(2) {
@@ -1917,7 +1921,7 @@ body.cc-version-info-open {
 }
 
 .cc-ratings-table th:nth-child(3) {
-    width: 10%;
+    width: 9%;
 }
 
 .cc-ratings-table-name-row {
