@@ -105,3 +105,27 @@ test('changed ratings show up in the open table and the filters stay', () => {
   expect(shownNames()).toEqual(['<b>Arcane</b>', 'New']);
   expect(chipLabels()).toEqual(['★★★×']);
 });
+
+test('one click chooses a year, a second one a range of years, the next one starts again', () => {
+  const click = (key) => $(`[data-drop="date"] button[data-key="${key}"]`).click();
+  const active = () => [...document.querySelectorAll('[data-drop="date"] .cc-rt-quick .is-active')].map((el) => el.dataset.key);
+  const records = [2015, 2016, 2017, 2018].map((year) => ({
+    movieId: year, name: `Film ${year}`, url: `${year}-film`, type: 'film', year, rating: 3, date: `05.06.${year}`,
+  }));
+  openRatingsTableView({ rows: toModalRows(records), modalTitle: 'Tabulka hodnocení' });
+  click(2018);
+  expect(shownNames()).toEqual(['Film 2018']);
+  click(2016);
+  expect(shownNames()).toEqual(['Film 2016', 'Film 2017', 'Film 2018']);
+  expect(active()).toEqual(['2018', '2017', '2016']);
+  expect(chipLabels()).toEqual(['Ohodnoceno 2016 – 2018×']);
+  expect($('[data-drop="date"] input[data-end="from"]').value).toBe('01/01/2016');
+  click(2017);
+  expect(active()).toEqual(['2017']);
+  click(2017);
+  expect(shownNames()).toHaveLength(4);
+
+  // Two decades of film years work the same way.
+  $('[data-drop="year"] button[data-key="2010"]').click();
+  expect(chipLabels()).toEqual(['Rok filmu 2010 – 2019×']);
+});

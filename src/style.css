@@ -1649,9 +1649,15 @@ body.cc-version-info-open {
 }
 
 .cc-ratings-table-modal .cc-rt-search-input:focus {
-    border-color: var(--cc-color-blue);
+    border-color: #d3d3d3;
     outline: 0;
-    box-shadow: 0 0 0 1px var(--cc-color-blue);
+}
+
+/* The field and "Kde hledat" look like one control, so the focus frame goes round both. */
+.cc-ratings-table-modal .cc-rt-search:has(.cc-rt-search-input:focus) {
+    border-radius: 6px;
+    outline: 2px solid var(--cc-color-blue);
+    outline-offset: -1px;
 }
 
 .cc-ratings-table-modal .cc-rt-search .cc-rt-btn {

@@ -140,16 +140,22 @@ function formatDate(value) {
   return String(value).replace(/(\d{4})(\d\d)(\d\d)/, '$3/$2/$1');
 }
 
-/** Label of a from-to range: "od 2010", "do 2020", "2010–2020", or just "2024" for a whole year. */
+/** Label of a from-to range: "od 2010", "do 2020", "2010–2020", or just "2024" or "2015 – 2018" for whole years. */
 function formatRange(from, to, format = String) {
   if (from && to) {
     const [min, max] = from > to ? [to, from] : [from, to];
     if (min === max) return format(min);
-    if (max - min === 1130 && min % 10000 === 101) return String(Math.floor(min / 10000));
+    if (min % 10000 === 101 && max % 10000 === 1231) {
+      const [first, last] = [Math.floor(min / 10000), Math.floor(max / 10000)];
+      return first === last ? String(first) : `${first} – ${last}`;
+    }
     return `${format(min)} – ${format(max)}`;
   }
   return from ? `od ${format(from)}` : `do ${format(to)}`;
 }
+
+const isDecade = (from, to) => from > 0 && from % 10 === 0 && to - from === 9;
+const isWholeYear = (from, to) => from % 10000 === 101 && to - from === 1130;
 
 function loadSearchFields() {
   const saved = (localStorage.getItem(RATINGS_TABLE_SEARCH_FIELDS_KEY) || '').split(',');
@@ -182,8 +188,8 @@ function createRatingsTableModal() {
         </div>
         ${buildDropdownHtml('types', 'Typ', buildCheckboxesHtml(TYPE_OPTIONS))}
         ${buildDropdownHtml('ratings', 'Hodnocení', buildCheckboxesHtml(RATING_OPTIONS))}
-        ${buildDropdownHtml('year', 'Rok filmu', buildRangeHtml(YEAR_INPUT, 'Jen „od“ = novější, jen „do“ = starší.', 'Celé desetiletí'))}
-        ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml(DATE_INPUT, 'Stačí vyplnit jen jednu stranu, třeba 24/12/2025.', 'Celý rok jedním klikem'))}
+        ${buildDropdownHtml('year', 'Rok filmu', buildRangeHtml(YEAR_INPUT, 'Jen „od“ = novější, jen „do“ = starší.', 'Celé desetiletí jedním klikem, víc dvěma (od a do)'))}
+        ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml(DATE_INPUT, 'Stačí vyplnit jen jednu stranu, třeba 24/12/2025.', 'Celý rok jedním klikem, víc let dvěma (od a do)'))}
       </div>
       <div class="cc-rt-status">
         <span class="cc-rt-summary" aria-live="polite"></span>
@@ -279,9 +285,11 @@ function getRatingsTableModal() {
         })
         .join('');
     }
+    const [from, to] = [state[`${name}From`], state[`${name}To`]];
+    const [min, max] = from && to && from > to ? [to, from] : [from, to || Infinity];
     for (const button of container.children) {
-      const { key, from, to } = button.dataset;
-      const isActive = state[`${name}From`] === Number(from) && state[`${name}To`] === Number(to);
+      const { key } = button.dataset;
+      const isActive = Boolean(from || to) && Number(button.dataset.from) >= min && Number(button.dataset.to) <= max;
       button.classList.toggle('is-active', isActive);
       button.setAttribute('aria-pressed', isActive);
       button.lastElementChild.textContent = counts[key];
@@ -455,9 +463,13 @@ function getRatingsTableModal() {
       dropdown.menu.addEventListener('click', (event) => {
         const button = event.target.closest('[data-from]');
         if (!button) return;
-        const isActive = button.classList.contains('is-active');
-        state[`${name}From`] = isActive ? 0 : Number(button.dataset.from);
-        state[`${name}To`] = isActive ? 0 : Number(button.dataset.to);
+        const [from, to] = [Number(button.dataset.from), Number(button.dataset.to)];
+        const [oldFrom, oldTo] = [state[`${name}From`], state[`${name}To`]];
+        const isOneChosen = name === 'year' ? isDecade(oldFrom, oldTo) : isWholeYear(oldFrom, oldTo);
+        // The first click chooses one, the second makes a range up to the clicked one, the next starts again.
+        let range = [from, to];
+        if (isOneChosen) range = from === oldFrom ? [0, 0] : [Math.min(from, oldFrom), Math.max(to, oldTo)];
+        [state[`${name}From`], state[`${name}To`]] = range;
         syncRangeInputs();
         render();
       });
