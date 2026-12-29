@@ -1515,12 +1515,14 @@ body.cc-version-info-open {
     margin-left: auto;
 }
 
-.cc-ratings-type-multiselect {
+.cc-ratings-type-multiselect,
+.cc-ratings-rating-multiselect {
     position: relative;
     flex: 0 0 auto;
 }
 
-.cc-ratings-type-toggle {
+.cc-ratings-type-toggle,
+.cc-ratings-rating-toggle {
     border: 1px solid #d8d8d8;
     border-radius: 8px;
     height: 34px;
@@ -1541,7 +1543,8 @@ body.cc-version-info-open {
     text-transform: none !important;
 }
 
-.cc-ratings-type-toggle::after {
+.cc-ratings-type-toggle::after,
+.cc-ratings-rating-toggle::after {
     content: '▼';
     position: absolute;
     right: 10px;
@@ -1551,7 +1554,8 @@ body.cc-version-info-open {
     color: #777;
 }
 
-.cc-ratings-type-menu {
+.cc-ratings-type-menu,
+.cc-ratings-rating-menu {
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
@@ -1566,7 +1570,8 @@ body.cc-version-info-open {
     padding: 6px;
 }
 
-.cc-ratings-type-menu label {
+.cc-ratings-type-menu label,
+.cc-ratings-rating-menu label {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -1576,7 +1581,8 @@ body.cc-version-info-open {
     font-size: 12px;
 }
 
-.cc-ratings-type-menu label:hover {
+.cc-ratings-type-menu label:hover,
+.cc-ratings-rating-menu label:hover {
     background: #f5f5f5;
 }
 
@@ -3909,6 +3915,32 @@ article.article-forum:target {
     article.article-forum:target {
         animation: none;
     }
+}
+
+.cc-ratings-scope-dev-btn {
+    border: 1px dashed #ccc;
+    border-radius: 6px;
+    background: transparent;
+    color: #777;
+    font-size: 12px;
+    padding: 5px 10px;
+    cursor: pointer;
+}
+
+.cc-ratings-scope-dev-btn:hover,
+.cc-ratings-scope-dev-btn.is-active {
+    border-color: var(--cc-color-red);
+    color: var(--cc-color-red);
+}
+
+.cc-ratings-scope-dev-btn.is-active {
+    border-style: solid;
+}
+
+.cc-ratings-table-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
 }
 
 /* Ratings check (Tabulka hodnocení → Kontrola) */

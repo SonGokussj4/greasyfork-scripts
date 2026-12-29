@@ -2,10 +2,10 @@ import { normalizeCsfdShowType } from './config.js';
 import { formatRatingStarsText } from './utils.js';
 
 const TYPE_LABELS = Object.freeze({
-  episode: 'Episode',
-  series: 'Series',
-  season: 'Season',
-  movie: 'Movie',
+  episode: 'Epizoda',
+  series: 'Seriál',
+  season: 'Série',
+  movie: 'Film',
 });
 
 const csCollator = new Intl.Collator('cs', { sensitivity: 'base' });
@@ -38,8 +38,8 @@ function formatRatingForModal(ratingValue, isDeleted) {
   if (!Number.isFinite(ratingValue)) return { text: 'odpad!', bucket: '0', isOdpad: true };
   if (ratingValue === 0) return { text: 'odpad!', bucket: '0', isOdpad: true };
 
-  // Filter buckets are whole stars: 3.5 belongs to "3".
-  const bucket = String(Math.min(5, Math.max(1, Math.floor(ratingValue))));
+  // Filter buckets are ČSFD's half-star steps: "3.5".
+  const bucket = String(Math.min(5, Math.max(0.5, Math.round(ratingValue * 2) / 2)));
   return { text: formatRatingStarsText(ratingValue), bucket, isOdpad: false };
 }
 
@@ -188,7 +188,7 @@ export function getRatingsSummary(rows) {
       computed: 0,
       deleted: 0,
       types: { movie: 0, series: 0, season: 0, episode: 0 },
-      ratings: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0, 0: 0, unknown: 0 },
+      ratings: {},
     },
   );
 }

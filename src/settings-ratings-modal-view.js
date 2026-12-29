@@ -5,6 +5,7 @@ import {
   RATINGS_TABLE_SEARCH_DEBOUNCE_MS,
   RATINGS_TABLE_TYPE_FILTERS,
 } from './config.js';
+import { openRatingsCheckModal, syncRatingsCheckAlerts } from './ratings-check.js';
 import { createRatingDetailsController } from './settings-ratings-modal-detail.js';
 import {
   createRatingsCsv,
@@ -28,6 +29,12 @@ const DETAILS_ICON = `
     <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2" />
     <path d="M12 11.5V15.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
     <circle cx="12" cy="8.2" r="1" fill="currentColor" />
+  </svg>
+`;
+
+const LINK_ICON = `
+  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <path d="M9 8H6.5C5.1 8 4 9.1 4 10.5V17.5C4 18.9 5.1 20 6.5 20H13.5C14.9 20 16 18.9 16 17.5V15M10 14L20 4M14 4H20V10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 `;
 
@@ -64,6 +71,9 @@ function buildStatsHtml(summary) {
 
 function buildRowHtml(row, rowIndex) {
   const detailsButton = `<button type="button" class="cc-ratings-table-details-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit detail">${DETAILS_ICON}</button>`;
+  const iconLink = row.url
+    ? `<a class="cc-ratings-table-link-icon cc-script-link-btn" href="${escapeHtml(row.url)}" target="_blank" rel="noopener noreferrer" aria-label="Otevřít na ČSFD">${LINK_ICON}</a>`
+    : '';
   const escapedName = escapeHtml(row.name || 'Bez názvu');
   const nameLink = row.url
     ? `<a class="cc-ratings-table-name-link" href="${escapeHtml(row.url)}" target="_blank" rel="noopener noreferrer">${escapedName}</a>`
@@ -76,6 +86,7 @@ function buildRowHtml(row, rowIndex) {
           <span class="cc-ratings-square ${escapeHtml(row.ratingSquareClass)} ${row.isComputed ? 'is-computed' : ''}" aria-hidden="true"></span>
           ${nameLink}
           ${detailsButton}
+          ${iconLink}
         </div>
       </td>
       <td class="cc-ratings-table-type">${escapeHtml(row.typeDisplay)}</td>
@@ -113,7 +124,8 @@ function createRatingsTableModal() {
           <button type="button" data-scope="computed">Spočtené</button>
         </div>
         <div class="cc-ratings-table-head-actions">
-          <button type="button" class="cc-ratings-scope-dev-btn" data-scope="deleted">Smazané</button>
+          <button type="button" class="cc-ratings-scope-dev-btn" data-scope="deleted" title="Hodnocení, která už na ČSFD nejsou. Skript si je jen označil jako smazaná.">Smazané</button>
+          <button type="button" class="cc-ratings-check-btn" title="Porovná uložená hodnocení se seznamem na ČSFD a ukáže, kde je rozdíl.">Kontrola<span class="cc-ratings-check-alert" hidden>!</span></button>
           <button type="button" class="cc-ratings-table-close" aria-label="Zavřít">×</button>
         </div>
       </div>
@@ -121,11 +133,11 @@ function createRatingsTableModal() {
         <input type="search" class="cc-ratings-table-search" placeholder="Filtrovat podle názvu, URL, roku, data…" />
         <div class="cc-toolbar-right">
           <div class="cc-ratings-type-multiselect" data-open="false">
-            <button type="button" class="cc-ratings-type-toggle" aria-expanded="false">All types</button>
+            <button type="button" class="cc-ratings-type-toggle" aria-expanded="false">Všechny typy</button>
             <div class="cc-ratings-type-menu" hidden>${buildCheckboxFilterHtml(RATINGS_TABLE_TYPE_FILTERS)}</div>
           </div>
           <div class="cc-ratings-rating-multiselect" data-open="false">
-            <button type="button" class="cc-ratings-rating-toggle" aria-expanded="false">All ratings</button>
+            <button type="button" class="cc-ratings-rating-toggle" aria-expanded="false">Všechna hodnocení</button>
             <div class="cc-ratings-rating-menu" hidden>${buildCheckboxFilterHtml(RATINGS_TABLE_RATING_FILTERS)}</div>
           </div>
           <button type="button" class="cc-ratings-table-reset" disabled>Reset</button>
@@ -274,11 +286,11 @@ export function getRatingsTableModal() {
   };
 
   const syncTypeCheckboxes = () => {
-    syncCheckboxes(typeCheckboxes, state.typeFilters, typeToggle, RATINGS_TABLE_TYPE_FILTERS, 'All types');
+    syncCheckboxes(typeCheckboxes, state.typeFilters, typeToggle, RATINGS_TABLE_TYPE_FILTERS, 'Všechny typy');
   };
 
   const syncRatingCheckboxes = () => {
-    syncCheckboxes(ratingCheckboxes, state.ratingFilters, ratingToggle, RATINGS_TABLE_RATING_FILTERS, 'All ratings');
+    syncCheckboxes(ratingCheckboxes, state.ratingFilters, ratingToggle, RATINGS_TABLE_RATING_FILTERS, 'Všechna hodnocení');
   };
 
   const updateSortButtons = () => {
@@ -385,18 +397,30 @@ export function getRatingsTableModal() {
   };
 
   closeBtn.addEventListener('click', () => overlay.closeModal());
+  overlay.querySelector('.cc-ratings-check-btn').addEventListener('click', () => openRatingsCheckModal());
+  syncRatingsCheckAlerts(overlay);
   overlay.addEventListener('click', (event) => {
     if (event.target === overlay) overlay.closeModal();
   });
 
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    if (detailsController.isOpen()) {
-      detailsController.close();
-      return;
-    }
-    if (overlay.classList.contains('is-open')) overlay.closeModal();
-  });
+  // Escape closes only the topmost layer: detail, open filter menu, typed search, then the table.
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape' || !overlay.classList.contains('is-open')) return;
+      // The ratings check opens over the table and closes itself.
+      if (document.querySelector('.cc-ratings-check-overlay.visible')) return;
+      event.stopPropagation();
+      if (detailsController.isOpen()) detailsController.close();
+      else if (typeMulti.dataset.open === 'true' || ratingMulti.dataset.open === 'true') closeFilterMenus();
+      else if (event.target === searchInput && searchInput.value !== '') {
+        state.search = '';
+        searchInput.value = '';
+        render();
+      } else overlay.closeModal();
+    },
+    true,
+  );
 
   tbody.addEventListener('click', (event) => {
     const detailsButton = event.target.closest('.cc-ratings-table-details-btn');
@@ -413,14 +437,6 @@ export function getRatingsTableModal() {
       state.search = searchInput.value;
       render();
     }, RATINGS_TABLE_SEARCH_DEBOUNCE_MS);
-  });
-
-  searchInput.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || searchInput.value === '') return;
-    event.stopPropagation();
-    state.search = '';
-    searchInput.value = '';
-    render();
   });
 
   exportBtn.addEventListener('click', () => {

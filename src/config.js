@@ -90,6 +90,26 @@ export const PROFILE_LINK_SELECTOR =
  */
 export const USER_SLUG_REGEX = /\/uzivatel\/(\d+-[^/?#]+)/i;
 
+// Ratings table ("Tabulka hodnocení")
+export const RATINGS_TABLE_RENDER_CHUNK_SIZE = 100;
+export const RATINGS_TABLE_SCROLL_PREFETCH_PX = 400;
+export const RATINGS_TABLE_SEARCH_DEBOUNCE_MS = 200;
+export const RATINGS_TABLE_TYPE_FILTERS = Object.freeze([
+  { value: 'all', label: 'Vše' },
+  { value: 'movie', label: 'Film' },
+  { value: 'series', label: 'Seriál' },
+  { value: 'season', label: 'Série' },
+  { value: 'episode', label: 'Epizoda' },
+]);
+export const RATINGS_TABLE_RATING_FILTERS = Object.freeze([
+  { value: 'all', label: 'Vše' },
+  ...[5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map((rating) => ({
+    value: String(rating),
+    label: `${'★'.repeat(Math.floor(rating))}${rating % 1 ? '½' : ''}`,
+  })),
+  { value: '0', label: 'Odpad' },
+]);
+
 export const CSFD_SITE_CONFIG = Object.freeze({
   cz: Object.freeze({
     pathSegments: Object.freeze({
