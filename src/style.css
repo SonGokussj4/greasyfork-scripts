@@ -1844,7 +1844,9 @@ body.cc-version-info-open {
 .cc-ratings-table-modal .cc-rt-quick button {
     display: flex;
     justify-content: space-between;
-    align-items: center;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: baseline;
     padding: 3px 8px;
     border: 1px solid #d3d3d3;
     border-radius: 5px;
@@ -4523,13 +4525,19 @@ article.article-forum:target {
     }
 }
 
-/* Phones: stars and date matter more than type and year, which the filters and the detail have. */
+/* Phones: name, stars and date fit without scrolling sideways; the filters and the detail have type and year. */
 @media (max-width: 520px) {
-    .cc-ratings-table-modal .cc-ratings-table {
-        min-width: 450px;
+    .cc-ratings-table-modal .cc-ratings-scope-toggle button {
+        padding: 6px 3px;
+        font-size: 12px;
     }
 
-    .cc-ratings-table-modal .cc-ratings-table :is(th, td):is(:nth-child(2), :nth-child(3)) {
+    .cc-ratings-table-modal .cc-ratings-table {
+        min-width: 0;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table :is(th, td):is(:nth-child(2), :nth-child(3)),
+    .cc-ratings-table-modal .cc-ratings-table th button:not(.is-active) .cc-sort-indicator {
         display: none;
     }
 
@@ -4537,13 +4545,38 @@ article.article-forum:target {
         width: auto;
     }
 
-    .cc-ratings-table-modal .cc-ratings-table th:is(:nth-child(4), :nth-child(5)) {
-        width: 108px;
+    .cc-ratings-table-modal .cc-ratings-table th:nth-child(4) {
+        width: 82px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table th:nth-child(5) {
+        width: 92px;
     }
 
     .cc-ratings-table-modal .cc-ratings-table th,
     .cc-ratings-table-modal .cc-ratings-table td {
-        padding: 6px 8px 6px 12px;
+        padding-inline: 5px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table :is(th, td):first-child {
+        padding-left: 12px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table th button {
+        gap: 2px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-name-row {
+        gap: 5px;
+    }
+
+    /* The stars have the same colour; the name needs the space. */
+    .cc-ratings-table-modal .cc-ratings-square {
+        display: none;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-rating:not(.is-odpad) {
+        letter-spacing: 0;
     }
 
     .cc-lc-table th:nth-child(2),
@@ -4561,6 +4594,31 @@ article.article-forum:target {
     }
 }
 
+/* A phone on its side: the window head and the filters take one line each. */
+@media (min-width: 560px) and (max-width: 760px) and (max-height: 480px) {
+    .cc-ratings-table-modal .cc-ratings-table-head {
+        flex-wrap: nowrap;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-head h3 {
+        display: none;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-close {
+        position: static;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-scope-toggle {
+        order: 0;
+        flex-basis: auto;
+        margin: 0 auto 0 0;
+    }
+
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop {
+        flex-basis: 0;
+    }
+}
+
 /* On a low screen the rows need the space; the rating menu has the same counts. */
 @media (max-height: 620px) {
     .cc-ratings-table-modal .cc-rt-histogram {
@@ -4575,8 +4633,8 @@ article.article-forum:target {
 @media (pointer: coarse) {
     .cc-ratings-table-modal .cc-ratings-table-link-icon,
     .cc-ratings-table-modal .cc-ratings-table-details-btn {
-        width: 32px;
-        height: 32px;
+        width: 28px;
+        height: 28px;
     }
 
     .cc-ratings-table-modal .cc-rt-chip,
