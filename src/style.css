@@ -1442,7 +1442,7 @@ body.cc-version-info-open {
     justify-content: center;
     background: rgba(0, 0, 0, 0.45);
     z-index: 10010;
-    padding: 16px 24px;
+    padding: clamp(16px, 2.5vh, 40px) 24px;
 }
 
 .cc-ratings-table-overlay.is-open {
@@ -1761,6 +1761,10 @@ body.cc-version-info-open {
     padding: 13px;
 }
 
+.cc-ratings-table-modal .cc-rt-drop[data-drop="date"] .cc-rt-menu {
+    width: 380px;
+}
+
 .cc-ratings-table-modal .cc-rt-menu p {
     margin: 9px 0 6px;
     color: #666;
@@ -1828,12 +1832,19 @@ body.cc-version-info-open {
 }
 
 .cc-ratings-table-modal .cc-rt-quick {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
     gap: 6px;
 }
 
+.cc-ratings-table-modal [data-drop="date"] .cc-rt-quick {
+    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+}
+
 .cc-ratings-table-modal .cc-rt-quick button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     padding: 3px 8px;
     border: 1px solid #d3d3d3;
     border-radius: 5px;
@@ -1923,51 +1934,48 @@ body.cc-version-info-open {
 
 .cc-ratings-table-modal .cc-rt-histogram {
     display: flex;
-}
-
-.cc-ratings-table-modal .cc-rt-histogram button {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 30px;
-    border-radius: 4px;
     color: #707070;
     font-size: 10px;
     line-height: 12px;
     font-variant-numeric: tabular-nums;
 }
 
-.cc-ratings-table-modal .cc-rt-histogram button:hover:enabled {
-    background: #f0f0f0;
-    color: #111;
+.cc-ratings-table-modal .cc-rt-histogram button {
+    position: relative;
+    flex: 0 0 13px;
+    height: 48px;
+    padding-top: 12px;
 }
 
 .cc-ratings-table-modal .cc-rt-histogram button:disabled {
-    color: #b0b0b0;
     cursor: default;
 }
 
-.cc-ratings-table-modal .cc-rt-histogram button.is-active {
-    color: var(--cc-color-red);
-    font-weight: 700;
+/* The count is wider than the bar, so only the pointed one is shown. */
+.cc-ratings-table-modal .cc-rt-histogram b {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #111;
+    font-size: 11px;
+    visibility: hidden;
 }
 
-.cc-ratings-table-modal .cc-rt-histogram b {
-    height: 12px;
-    font-weight: inherit;
+.cc-ratings-table-modal .cc-rt-histogram button:hover b {
+    visibility: visible;
 }
 
 .cc-ratings-table-modal .cc-rt-histogram span {
     display: flex;
     align-items: flex-end;
-    justify-content: center;
-    width: 100%;
-    height: 20px;
+    height: 24px;
+    padding: 0 1px;
     border-bottom: 1px solid #ddd;
 }
 
 .cc-ratings-table-modal .cc-rt-histogram i {
-    width: 16px;
+    width: 100%;
     border-radius: 2px 2px 0 0;
     background: #b8321d;
 }
@@ -1976,8 +1984,19 @@ body.cc-version-info-open {
     background: #000;
 }
 
-.cc-ratings-table-modal .cc-rt-histogram.is-filtered button:not(.is-active) i {
+.cc-ratings-table-modal .cc-rt-histogram.is-filtered button:not(.is-active, :hover) i {
     opacity: 0.3;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram small {
+    display: block;
+    height: 12px;
+    font-size: inherit;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram .is-active small {
+    color: var(--cc-color-red);
+    font-weight: 700;
 }
 
 .cc-ratings-table-modal .cc-ratings-table-wrap {
@@ -4475,13 +4494,23 @@ article.article-forum:target {
         display: none;
     }
 
-    .cc-ratings-table-modal .cc-rt-chips,
-    .cc-ratings-table-modal .cc-rt-histogram {
+    .cc-ratings-table-modal .cc-rt-chips {
+        order: 1;
         flex-basis: 100%;
     }
 
-    .cc-ratings-table-modal .cc-rt-histogram button {
+    .cc-ratings-table-modal .cc-rt-summary {
+        min-width: 0;
+    }
+
+    /* Beside the summary, as wide as fits: wider bars are easier to tap. */
+    .cc-ratings-table-modal .cc-rt-histogram {
         flex: 1;
+        justify-content: flex-end;
+    }
+
+    .cc-ratings-table-modal .cc-rt-histogram button {
+        flex: 0 1 24px;
     }
 
     .cc-ratings-table-modal .cc-ratings-table {

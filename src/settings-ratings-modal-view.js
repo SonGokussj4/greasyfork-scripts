@@ -111,12 +111,12 @@ function buildRowHtml(row, rowIndex) {
     </tr>`;
 }
 
-/** "0", "½★", "1★" … under the bars. */
+/** Whole stars are numbered under the bars, the halves are between them. */
 const HISTOGRAM_HTML = [...RATING_OPTIONS]
   .reverse()
   .map(([value]) => {
-    const label = value === '0' ? '0' : `${value.replace(/^0/, '').replace('.5', '½')}★`;
-    return `<button type="button" tabindex="-1" data-rating="${value}"><b></b><span><i></i></span>${label}</button>`;
+    const label = value.includes('.') ? '' : value;
+    return `<button type="button" tabindex="-1" data-rating="${value}"><b></b><span><i></i></span><small>${label}</small></button>`;
   })
   .join('');
 
