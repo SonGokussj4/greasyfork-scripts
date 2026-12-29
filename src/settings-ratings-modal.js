@@ -2,7 +2,7 @@ import { runLogged } from './activity-log.js';
 import { INDEXED_DB_NAME, RATINGS_STORE_NAME } from './config.js';
 import { reconcileUserRatingRecords } from './ratings-records.js';
 import { toModalRows } from './settings-ratings-modal-data.js';
-import { openRatingsTableView } from './settings-ratings-modal-view.js';
+import { isRatingsTableOpen, openRatingsTableView, updateRatingsTableRows } from './settings-ratings-modal-view.js';
 import { getAllFromIndexedDB } from './storage.js';
 
 const ratingsModalCache = {
@@ -45,6 +45,16 @@ export function invalidateRatingsModalCache() {
   ratingsModalCache.allRows = null;
 }
 
+let shownUserSlug = '';
+
+/** Ratings in IndexedDB changed: an open table shows them right away. */
+export async function refreshRatingsTable() {
+  invalidateRatingsModalCache();
+  if (!isRatingsTableOpen()) return;
+  const rows = await getCachedAllRows(shownUserSlug);
+  if (isRatingsTableOpen()) updateRatingsTableRows(rows);
+}
+
 export async function openRatingsTableModal(rootElement, scope, callbacks) {
   const getCurrentUserSlug = callbacks?.getCurrentUserSlug;
   const getMostFrequentUserSlug = callbacks?.getMostFrequentUserSlug;
@@ -55,6 +65,7 @@ export async function openRatingsTableModal(rootElement, scope, callbacks) {
     userSlug = getMostFrequentUserSlug?.(records);
   }
   if (!userSlug) return;
+  shownUserSlug = userSlug;
 
   const rows = await getCachedAllRows(userSlug);
   runLogged(

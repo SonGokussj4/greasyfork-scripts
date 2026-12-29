@@ -11,6 +11,7 @@ const shownNames = () => [...document.querySelectorAll('tbody .cc-ratings-table-
 const chipLabels = () => [...document.querySelectorAll('.cc-rt-chip')].map((el) => el.textContent);
 
 let openRatingsTableView;
+let updateRatingsTableRows;
 let toModalRows;
 
 const RECORDS = [
@@ -21,7 +22,7 @@ const RECORDS = [
 
 beforeAll(async () => {
   window.matchMedia = () => ({ matches: true });
-  ({ openRatingsTableView } = await load('settings-ratings-modal-view.js'));
+  ({ openRatingsTableView, updateRatingsTableRows } = await load('settings-ratings-modal-view.js'));
   ({ toModalRows } = await load('settings-ratings-modal-data.js'));
 });
 
@@ -96,4 +97,11 @@ test('a date is typed as dd/mm/yyyy or picked in the calendar', () => {
   expect(text.validity.valid).toBe(true);
   expect(shownNames()).toEqual(['Dune: Part Two', 'Pilot']);
   jest.useRealTimers();
+});
+
+test('changed ratings show up in the open table and the filters stay', () => {
+  $('.cc-rt-histogram [data-rating="3"]').click();
+  updateRatingsTableRows(toModalRows([...RECORDS, { movieId: 4, name: 'New', url: '4-new', type: 'film', rating: 3, date: '01.01.2025' }]));
+  expect(shownNames()).toEqual(['<b>Arcane</b>', 'New']);
+  expect(chipLabels()).toEqual(['★★★×']);
 });

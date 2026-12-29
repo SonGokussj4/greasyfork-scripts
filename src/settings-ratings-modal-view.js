@@ -13,6 +13,8 @@ import { escapeHtml, formatRatingStarsText } from './utils.js';
 
 const SORT_INDICATORS = Object.freeze({ idle: '↕', asc: '▲', desc: '▼' });
 
+const OPEN_CHECK_WINDOW = '.cc-ratings-check-overlay.visible';
+
 const COLUMNS = [
   ['name', 'Název'],
   ['type', 'Typ'],
@@ -181,7 +183,7 @@ function createRatingsTableModal() {
         ${buildDropdownHtml('types', 'Typ', buildCheckboxesHtml(TYPE_OPTIONS))}
         ${buildDropdownHtml('ratings', 'Hodnocení', buildCheckboxesHtml(RATING_OPTIONS))}
         ${buildDropdownHtml('year', 'Rok filmu', buildRangeHtml(YEAR_INPUT, 'Jen „od“ = novější, jen „do“ = starší.', 'Celé desetiletí'))}
-        ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml(DATE_INPUT, 'Stačí vyplnit jen jednu stranu.', 'Celý rok jedním klikem'))}
+        ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml(DATE_INPUT, 'Stačí vyplnit jen jednu stranu, třeba 24/12/2025.', 'Celý rok jedním klikem'))}
       </div>
       <div class="cc-rt-status">
         <span class="cc-rt-summary" aria-live="polite"></span>
@@ -537,7 +539,8 @@ function getRatingsTableModal() {
 
   /** Tab goes round inside the topmost window instead of leaving to the page behind it. */
   const keepFocusInside = (event) => {
-    const layer = detailsController.isOpen() ? detailsController.overlay : overlay;
+    const layer =
+      document.querySelector(OPEN_CHECK_WINDOW) || (detailsController.isOpen() ? detailsController.overlay : overlay);
     const focusable = [...layer.querySelectorAll('button, input, a[href]')].filter((el) => !el.disabled && el.offsetParent);
     const [first, last] = [focusable[0], focusable.at(-1)];
     const active = document.activeElement;
@@ -572,12 +575,12 @@ function getRatingsTableModal() {
     'keydown',
     (event) => {
       if (!['Escape', 'Tab'].includes(event.key) || !overlay.classList.contains('is-open')) return;
-      // The ratings check opens over the table and closes itself.
-      if (document.querySelector('.cc-ratings-check-overlay.visible')) return;
       if (event.key === 'Tab') {
         keepFocusInside(event);
         return;
       }
+      // The ratings check opens over the table and closes itself.
+      if (document.querySelector(OPEN_CHECK_WINDOW)) return;
       event.stopPropagation();
       // Chrome would also clear the search field on its own.
       event.preventDefault();
@@ -593,6 +596,12 @@ function getRatingsTableModal() {
     },
     true,
   );
+
+  /** New data under an open table: the filters and the sorting stay. */
+  overlay.updateRows = (rows) => {
+    state.rows = rows;
+    sortAndRender();
+  };
 
   overlay.openWithData = ({ rows, modalTitle, initialScope }) => {
     // Only a keyboard user needs the focus back; after a mouse click it would hold the settings menu open.
@@ -619,4 +628,12 @@ function getRatingsTableModal() {
 
 export function openRatingsTableView({ rows, modalTitle, initialScope = 'all' }) {
   getRatingsTableModal().openWithData({ rows, modalTitle, initialScope });
+}
+
+export function isRatingsTableOpen() {
+  return Boolean(document.querySelector('#cc-ratings-table-modal-overlay.is-open'));
+}
+
+export function updateRatingsTableRows(rows) {
+  getRatingsTableModal().updateRows(rows);
 }

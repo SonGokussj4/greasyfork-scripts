@@ -49,7 +49,7 @@ import { logActivity, logSettingChange } from './activity-log.js';
 import { HOVER_CACHE_GROUP, formatItemCount, groupStorageEntries, isIrreplaceableKey } from './storage-groups.js';
 import { buildStorageUsageHtml, formatStorageSize, getEntrySize, getStorageUsage } from './storage-usage.js';
 import { invalidateRatingsTotalCache, refreshRatingsBadges } from './settings-badges.js';
-import { invalidateRatingsModalCache, openRatingsTableModal } from './settings-ratings-modal.js';
+import { invalidateRatingsModalCache, openRatingsTableModal, refreshRatingsTable } from './settings-ratings-modal.js';
 import { initializeSettingsMenuHover } from './settings-hover.js';
 import { buildStructuredDetailItems, closeOnEscape, createDetailsModalController } from './ui-utils.js';
 import { escapeHtml, extractUserSlug, getFeatureState, getProfileLinkElement } from './utils.js';
@@ -1392,7 +1392,7 @@ async function addSettingsButton() {
 
   let autoSyncTimeout;
   window.addEventListener('cc-ratings-updated', (e) => {
-    invalidateRatingsModalCache();
+    refreshRatingsTable().catch((err) => console.error('[CC] Failed to refresh the ratings table:', err));
     invalidateRatingsTotalCache();
     refreshBadgesSafely();
 
