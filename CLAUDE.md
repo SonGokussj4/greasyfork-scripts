@@ -93,6 +93,8 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 - Write to `localStorage` with `trySetItem()` from `src/storage.js` (in `settings.js` use `saveSetting()`, which also tells the user). A plain `setItem` throws when the storage is full and takes the rest of the feature down with it.
 - When building a `RegExp` from a template literal, use `String.raw` — in a plain template literal `\d` cooks to `d` and the regex silently never matches. This bug shipped four times before being caught; prefer the precompiled module-level regex constants in `csfd.js` as the pattern to follow.
 
+- ČSFD's stylesheet styles bare elements (`button`: 22 px high, uppercase, red on `:hover`/`:focus`; `input`: `min-width: 200px`; `table td`: borders). Text and layout of our windows look fine without it and break with it, so check them with the real `styles.min.css` (linked from the fixtures) loaded.
+
 ### Locale
 
 Both csfd.**cz** and csfd.**sk** are supported. Path segments and UI labels differ between locales. Always use `getCsfdPathSegment()`, `getCsfdPathSegmentPattern()`, and related helpers from `src/config.js` instead of hardcoding Czech strings. The `CSFD_SITE_CONFIG` object in `config.js` is the canonical locale map.

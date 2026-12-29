@@ -1442,7 +1442,7 @@ body.cc-version-info-open {
     justify-content: center;
     background: rgba(0, 0, 0, 0.45);
     z-index: 10010;
-    padding: 24px;
+    padding: 16px 24px;
 }
 
 .cc-ratings-table-overlay.is-open {
@@ -1464,7 +1464,7 @@ body.cc-version-info-open {
 
 .cc-ratings-table-modal {
     width: min(1080px, 100%);
-    height: min(860px, 100%);
+    height: 100%;
     background: #fff;
     border-radius: 10px;
     box-shadow: 0 16px 42px rgba(0, 0, 0, 0.28);
@@ -1476,18 +1476,22 @@ body.cc-version-info-open {
     line-height: 1.4;
 }
 
-/* ČSFD styles bare buttons and inputs; start from a clean slate here. */
-.cc-ratings-table-modal button,
-.cc-ratings-table-modal input {
+/* ČSFD styles bare elements, e.g. button:hover is red with white text. This selector is stronger than those
+   rules and as strong as the ones below, so every rule for the window has to start with .cc-ratings-table-modal. */
+.cc-ratings-table-overlay .cc-ratings-table-modal :where(button, input, label, tr, th, td) {
     box-sizing: border-box;
-    margin: 0 !important;
-    font-family: inherit;
+    min-width: 0;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
     letter-spacing: normal;
-    text-transform: none !important;
-}
-
-.cc-ratings-table-modal button {
-    cursor: pointer;
+    text-transform: none;
+    opacity: 1;
+    transition: none;
 }
 
 .cc-ratings-table-modal:focus {
@@ -1499,61 +1503,66 @@ body.cc-version-info-open {
     outline-offset: 1px;
 }
 
-.cc-ratings-table-head {
+.cc-ratings-table-modal .cc-ratings-table-head {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 18px;
+    padding: 8px 18px;
     border-bottom: 1px solid #e6e6e6;
 }
 
-.cc-ratings-table-head h3 {
+.cc-ratings-table-modal .cc-ratings-table-head h3 {
     margin: 0 12px 0 0;
     font-size: 16px;
-}
-
-.cc-ratings-scope-toggle {
-    display: flex;
-    gap: 18px;
-    margin-right: auto;
-}
-
-.cc-ratings-scope-toggle button {
-    border: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    background: none;
-    padding: 6px 0;
-    font-size: 13px;
-    font-weight: 400;
-    color: #595959;
     white-space: nowrap;
 }
 
-.cc-ratings-scope-toggle button:hover {
+.cc-ratings-table-modal .cc-ratings-scope-toggle {
+    display: flex;
+    gap: 2px;
+    margin: 0 auto;
+    padding: 3px;
+    border-radius: 8px;
+    background: #eef0f2;
+}
+
+.cc-ratings-table-modal .cc-ratings-scope-toggle button {
+    padding: 4px 14px;
+    border-radius: 6px;
+    color: #595959;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.cc-ratings-table-modal .cc-ratings-scope-toggle button:hover {
     color: #111;
 }
 
-.cc-ratings-scope-toggle button.is-active {
-    border-color: var(--cc-color-red);
-    color: var(--cc-color-red);
-    font-weight: 700;
+.cc-ratings-table-modal .cc-ratings-scope-toggle button.is-active {
+    background: #fff;
+    color: #222;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
 }
 
-.cc-ratings-scope-toggle button[data-scope="computed"].is-active {
-    border-color: #000;
-    color: #000;
+.cc-ratings-table-modal .cc-ratings-scope-toggle button[data-scope="direct"].is-active {
+    background: var(--cc-color-red);
+    color: #fff;
 }
 
-.cc-ratings-scope-toggle .cc-ratings-scope-dev-btn {
+.cc-ratings-table-modal .cc-ratings-scope-toggle button[data-scope="computed"].is-active {
+    background: #000;
+    color: #fff;
+}
+
+.cc-ratings-table-modal .cc-ratings-scope-toggle .cc-ratings-scope-dev-btn {
     font-style: italic;
 }
 
-.cc-ratings-scope-toggle [hidden] {
+.cc-ratings-table-modal .cc-ratings-scope-toggle [hidden] {
     display: none;
 }
 
-.cc-ratings-table-close {
+.cc-ratings-table-modal .cc-ratings-table-close {
     border: 0;
     border-radius: 6px;
     background: none;
@@ -1565,12 +1574,12 @@ body.cc-version-info-open {
     padding: 0;
 }
 
-.cc-ratings-table-close:hover {
+.cc-ratings-table-modal .cc-ratings-table-close:hover {
     background: #f1f1f1;
     color: #222;
 }
 
-.cc-rt-btn {
+.cc-ratings-table-modal .cc-rt-btn {
     display: inline-flex;
     align-items: center;
     gap: 7px;
@@ -1585,31 +1594,42 @@ body.cc-version-info-open {
     white-space: nowrap;
 }
 
-.cc-rt-btn:hover {
-    border-color: #999;
-}
-
-.cc-rt-btn:disabled {
+.cc-ratings-table-modal .cc-rt-btn:disabled {
     opacity: 0.5;
     cursor: default;
 }
 
-.cc-rt-btn.is-active {
+.cc-ratings-table-modal .cc-rt-btn.is-active {
     border-color: var(--cc-color-red);
     background: #fdf4f2;
     color: var(--cc-color-red);
     font-weight: 600;
 }
 
-.cc-rt-toolbar {
+.cc-ratings-table-modal .cc-rt-btn[aria-expanded="true"] {
+    border-color: var(--cc-color-red);
+    background: var(--cc-color-red);
+    color: #fff;
+}
+
+/* A tapped button would stay red on a touch screen. */
+@media (hover: hover) {
+    .cc-ratings-table-modal .cc-rt-btn:hover:enabled {
+        border-color: var(--cc-color-red);
+        background: var(--cc-color-red);
+        color: #fff;
+    }
+}
+
+.cc-ratings-table-modal .cc-rt-toolbar {
     position: relative;
     z-index: 3;
     display: flex;
     gap: 8px;
-    padding: 12px 18px 8px;
+    padding: 10px 18px 6px;
 }
 
-.cc-rt-search {
+.cc-ratings-table-modal .cc-rt-search {
     flex: 1;
     min-width: 0;
     display: flex;
@@ -1634,30 +1654,49 @@ body.cc-version-info-open {
     box-shadow: 0 0 0 1px var(--cc-color-blue);
 }
 
-.cc-rt-search .cc-rt-btn {
+.cc-ratings-table-modal .cc-rt-search .cc-rt-btn {
     border-radius: 0 6px 6px 0;
-    color: #595959;
 }
 
-.cc-rt-drop {
+.cc-ratings-table-modal .cc-rt-drop {
     position: relative;
 }
 
-.cc-rt-drop > .cc-rt-btn > span {
-    max-width: 190px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+/* Fixed widths with room for a count, so nothing moves when a filter is set. */
+.cc-ratings-table-modal .cc-rt-drop[data-drop="fields"] {
+    flex: 0 0 122px;
 }
 
-.cc-rt-drop > .cc-rt-btn::after {
+.cc-ratings-table-modal .cc-rt-drop[data-drop="types"] {
+    flex: 0 0 82px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="ratings"] {
+    flex: 0 0 134px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="year"] {
+    flex: 0 0 104px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="date"] {
+    flex: 0 0 122px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop > .cc-rt-btn {
+    width: 100%;
+    justify-content: space-between;
+}
+
+.cc-ratings-table-modal .cc-rt-drop > .cc-rt-btn::after {
     content: '▾';
 }
 
-.cc-rt-drop > .cc-rt-btn[aria-expanded="true"]::after {
+.cc-ratings-table-modal .cc-rt-drop > .cc-rt-btn[aria-expanded="true"]::after {
     content: '▴';
 }
 
-.cc-rt-menu {
+.cc-ratings-table-modal .cc-rt-menu {
     position: absolute;
     top: calc(100% + 5px);
     right: 0;
@@ -1671,11 +1710,11 @@ body.cc-version-info-open {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
 }
 
-.cc-rt-menu[hidden] {
+.cc-ratings-table-modal .cc-rt-menu[hidden] {
     display: none;
 }
 
-.cc-rt-menu label {
+.cc-ratings-table-modal .cc-rt-menu label {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1686,18 +1725,19 @@ body.cc-version-info-open {
     white-space: nowrap;
 }
 
-.cc-rt-menu label:hover {
+.cc-ratings-table-modal .cc-rt-menu label:hover {
     background: #f4f4f4;
 }
 
 .cc-ratings-table-modal .cc-rt-menu input[type="checkbox"] {
     flex: 0 0 auto;
+    top: 0;
     width: 14px;
     height: 14px;
     accent-color: var(--cc-color-red);
 }
 
-.cc-rt-menu i {
+.cc-ratings-table-modal .cc-rt-menu i {
     margin-left: auto;
     padding-left: 12px;
     color: #707070;
@@ -1706,36 +1746,43 @@ body.cc-version-info-open {
     font-variant-numeric: tabular-nums;
 }
 
-.cc-rt-drop[data-drop="ratings"] label span {
+.cc-ratings-table-modal .cc-rt-drop[data-drop="ratings"] label span {
     color: #b8321d;
     letter-spacing: 1px;
 }
 
-.cc-rt-drop[data-drop="ratings"] label:last-child span {
+.cc-ratings-table-modal .cc-rt-drop[data-drop="ratings"] label:last-child span {
     color: #000;
     letter-spacing: 0;
 }
 
-.cc-rt-drop:is([data-drop="year"], [data-drop="date"]) .cc-rt-menu {
+.cc-ratings-table-modal .cc-rt-drop:is([data-drop="year"], [data-drop="date"]) .cc-rt-menu {
     width: 320px;
     padding: 13px;
 }
 
-.cc-rt-menu p {
+.cc-ratings-table-modal .cc-rt-menu p {
     margin: 9px 0 6px;
     color: #666;
     font-size: 12px;
 }
 
-.cc-rt-range {
+.cc-ratings-table-modal .cc-rt-range {
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
-.cc-ratings-table-modal .cc-rt-range input {
+.cc-ratings-table-modal .cc-rt-range > * {
     flex: 1;
-    width: 0;
+}
+
+.cc-ratings-table-modal .cc-rt-range > span:not([class]) {
+    flex: none;
+}
+
+.cc-ratings-table-modal .cc-rt-range input {
+    width: 100%;
     height: 32px;
     padding: 0 8px;
     border: 1px solid #d3d3d3;
@@ -1745,13 +1792,48 @@ body.cc-version-info-open {
     font-size: 13px;
 }
 
-.cc-rt-quick {
+.cc-ratings-table-modal .cc-rt-range input:invalid:not(:focus) {
+    border-color: var(--cc-color-red);
+    background: #fdf4f2;
+}
+
+.cc-ratings-table-modal .cc-rt-date {
+    position: relative;
+}
+
+.cc-ratings-table-modal .cc-rt-date svg {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    color: #666;
+    pointer-events: none;
+}
+
+/* The browser's own date field would use the browser's date format, so only its calendar is used. */
+.cc-ratings-table-modal .cc-rt-date input[type="date"] {
+    position: absolute;
+    right: 0;
+    width: 32px;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.cc-ratings-table-modal .cc-rt-date input[type="date"]::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    cursor: pointer;
+}
+
+.cc-ratings-table-modal .cc-rt-quick {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
 }
 
-.cc-rt-quick button {
+.cc-ratings-table-modal .cc-rt-quick button {
     padding: 3px 8px;
     border: 1px solid #d3d3d3;
     border-radius: 5px;
@@ -1761,30 +1843,30 @@ body.cc-version-info-open {
     font-weight: 400;
 }
 
-.cc-rt-quick button:hover {
+.cc-ratings-table-modal .cc-rt-quick button:hover {
     border-color: #999;
 }
 
-.cc-rt-quick i {
+.cc-ratings-table-modal .cc-rt-quick i {
     padding-left: 6px;
 }
 
-.cc-rt-quick button.is-active,
-.cc-rt-quick button.is-active i {
+.cc-ratings-table-modal .cc-rt-quick button.is-active,
+.cc-ratings-table-modal .cc-rt-quick button.is-active i {
     border-color: var(--cc-color-red);
     background: var(--cc-color-red);
     color: #fff;
 }
 
-.cc-rt-status {
+.cc-ratings-table-modal .cc-rt-status {
     display: flex;
     align-items: center;
     gap: 14px;
-    min-height: 28px;
-    padding: 0 18px 9px;
+    min-height: 48px;
+    padding: 0 18px 6px;
 }
 
-.cc-rt-chips {
+.cc-ratings-table-modal .cc-rt-chips {
     flex: 1;
     display: flex;
     flex-wrap: wrap;
@@ -1792,7 +1874,7 @@ body.cc-version-info-open {
     gap: 6px;
 }
 
-.cc-rt-chip {
+.cc-ratings-table-modal .cc-rt-chip {
     padding: 2px 9px;
     border: 0;
     border-radius: 12px;
@@ -1802,16 +1884,16 @@ body.cc-version-info-open {
     font-weight: 400;
 }
 
-.cc-rt-chip:hover {
+.cc-ratings-table-modal .cc-rt-chip:hover {
     background: #e2e2e2;
 }
 
-.cc-rt-chip b {
+.cc-ratings-table-modal .cc-rt-chip b {
     margin-left: 7px;
     color: var(--cc-color-red);
 }
 
-.cc-rt-clear {
+.cc-ratings-table-modal .cc-rt-clear {
     padding: 2px 4px;
     border: 0;
     background: none;
@@ -1820,63 +1902,99 @@ body.cc-version-info-open {
     font-weight: 400;
 }
 
-.cc-rt-clear:hover {
+.cc-ratings-table-modal .cc-rt-clear:hover {
     text-decoration: underline;
 }
 
-.cc-rt-error {
+.cc-ratings-table-modal .cc-rt-error {
     color: var(--cc-color-red);
     font-weight: 600;
 }
 
-.cc-rt-summary {
+.cc-ratings-table-modal .cc-rt-summary {
+    min-width: 176px;
     color: #595959;
     white-space: nowrap;
 }
 
-.cc-rt-summary b {
+.cc-ratings-table-modal .cc-rt-summary b {
     color: #222;
 }
 
-.cc-rt-histogram {
+.cc-ratings-table-modal .cc-rt-histogram {
     display: flex;
-    align-items: flex-end;
-    height: 24px;
 }
 
-.cc-rt-histogram span {
+.cc-ratings-table-modal .cc-rt-histogram button {
     display: flex;
-    align-items: flex-end;
-    width: 11px;
-    height: 100%;
-    padding-right: 2px;
-    box-shadow: inset 0 -1px #ddd;
+    flex-direction: column;
+    align-items: center;
+    width: 30px;
+    border-radius: 4px;
+    color: #707070;
+    font-size: 10px;
+    line-height: 12px;
+    font-variant-numeric: tabular-nums;
 }
 
-.cc-rt-histogram i {
+.cc-ratings-table-modal .cc-rt-histogram button:hover:enabled {
+    background: #f0f0f0;
+    color: #111;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram button:disabled {
+    color: #b0b0b0;
+    cursor: default;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram button.is-active {
+    color: var(--cc-color-red);
+    font-weight: 700;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram b {
+    height: 12px;
+    font-weight: inherit;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram span {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
     width: 100%;
+    height: 20px;
+    border-bottom: 1px solid #ddd;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram i {
+    width: 16px;
     border-radius: 2px 2px 0 0;
     background: #b8321d;
 }
 
-.cc-rt-histogram span:first-child i {
+.cc-ratings-table-modal .cc-rt-histogram button:first-child i {
     background: #000;
 }
 
-.cc-ratings-table-wrap {
-    flex: 1;
-    overflow: auto;
+.cc-ratings-table-modal .cc-rt-histogram.is-filtered button:not(.is-active) i {
+    opacity: 0.3;
 }
 
-.cc-ratings-table {
+.cc-ratings-table-modal .cc-ratings-table-wrap {
+    flex: 1;
+    overflow: auto;
+    scrollbar-gutter: stable;
+}
+
+.cc-ratings-table-modal .cc-ratings-table {
     width: 100%;
     margin: 0;
     border-collapse: collapse;
     table-layout: fixed;
 }
 
-.cc-ratings-table th,
-.cc-ratings-table td {
+.cc-ratings-table-modal .cc-ratings-table th,
+.cc-ratings-table-modal .cc-ratings-table td {
     box-sizing: border-box;
     border-bottom: 1px solid #efefef;
     padding: 6px 18px;
@@ -1885,7 +2003,9 @@ body.cc-version-info-open {
     vertical-align: middle;
 }
 
-.cc-ratings-table th {
+.cc-ratings-table-modal .cc-ratings-table th {
+    height: 31px;
+    padding-block: 0;
     position: sticky;
     top: 0;
     z-index: 1;
@@ -1893,7 +2013,7 @@ body.cc-version-info-open {
     box-shadow: inset 0 1px #e6e6e6, inset 0 -1px #e6e6e6;
 }
 
-.cc-ratings-table th button {
+.cc-ratings-table-modal .cc-ratings-table th button {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -1905,43 +2025,43 @@ body.cc-version-info-open {
     font-weight: 600;
 }
 
-.cc-ratings-table th button:hover,
-.cc-ratings-table th button.is-active {
+.cc-ratings-table-modal .cc-ratings-table th button:hover,
+.cc-ratings-table-modal .cc-ratings-table th button.is-active {
     color: #111;
 }
 
-.cc-sort-indicator {
+.cc-ratings-table-modal .cc-sort-indicator {
     font-size: 10px;
     color: #999;
 }
 
-.cc-ratings-table th button.is-active .cc-sort-indicator {
+.cc-ratings-table-modal .cc-ratings-table th button.is-active .cc-sort-indicator {
     color: var(--cc-color-red);
 }
 
-.cc-ratings-table tbody tr:hover {
+.cc-ratings-table-modal .cc-ratings-table tbody tr:hover {
     background: #fafafa;
 }
 
-.cc-ratings-table th:nth-child(1) {
+.cc-ratings-table-modal .cc-ratings-table th:nth-child(1) {
     width: 47%;
 }
 
-.cc-ratings-table th:nth-child(2) {
+.cc-ratings-table-modal .cc-ratings-table th:nth-child(2) {
     width: 17%;
 }
 
-.cc-ratings-table th:nth-child(3) {
+.cc-ratings-table-modal .cc-ratings-table th:nth-child(3) {
     width: 9%;
 }
 
-.cc-ratings-table-name-row {
+.cc-ratings-table-modal .cc-ratings-table-name-row {
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
-.cc-ratings-table-name-link {
+.cc-ratings-table-modal .cc-ratings-table-name-link {
     flex: 1;
     color: var(--cc-color-blue);
     font-weight: 600;
@@ -1949,12 +2069,12 @@ body.cc-version-info-open {
     overflow-wrap: anywhere;
 }
 
-.cc-ratings-table-name-link:hover {
+.cc-ratings-table-modal .cc-ratings-table-name-link:hover {
     text-decoration: underline;
 }
 
-.cc-ratings-table-link-icon,
-.cc-ratings-table-details-btn {
+.cc-ratings-table-modal .cc-ratings-table-link-icon,
+.cc-ratings-table-modal .cc-ratings-table-details-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1969,79 +2089,79 @@ body.cc-version-info-open {
     color: #767676;
 }
 
-.cc-ratings-table-link-icon:hover,
-.cc-ratings-table-details-btn:hover {
+.cc-ratings-table-modal .cc-ratings-table-link-icon:hover,
+.cc-ratings-table-modal .cc-ratings-table-details-btn:hover {
     border-color: #999;
     color: var(--cc-color-red);
 }
 
-.cc-ratings-table-type {
+.cc-ratings-table-modal .cc-ratings-table-type {
     color: #595959;
 }
 
-.cc-ratings-table-rating,
-.cc-ratings-table-date,
-.cc-ratings-table-year {
+.cc-ratings-table-modal .cc-ratings-table-rating,
+.cc-ratings-table-modal .cc-ratings-table-date,
+.cc-ratings-table-modal .cc-ratings-table-year {
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
 
-.cc-ratings-table-rating {
+.cc-ratings-table-modal .cc-ratings-table-rating {
     color: #b8321d;
     letter-spacing: 1px;
 }
 
-.cc-ratings-table-rating span {
+.cc-ratings-table-modal .cc-ratings-table-rating span {
     color: #dcdcdc;
 }
 
-.cc-ratings-table-rating.is-odpad {
+.cc-ratings-table-modal .cc-ratings-table-rating.is-odpad {
     color: #000;
     font-weight: 700;
     letter-spacing: 0;
 }
 
-.cc-ratings-table-rating.is-computed {
+.cc-ratings-table-modal .cc-ratings-table-rating.is-computed {
     color: #000;
 }
 
-.cc-ratings-square {
+.cc-ratings-table-modal .cc-ratings-square {
     flex: 0 0 11px;
     height: 11px;
     border-radius: 2px;
 }
 
-.cc-ratings-square.is-0 {
+.cc-ratings-table-modal .cc-ratings-square.is-0 {
     background: #333;
 }
 
-.cc-ratings-square.is-1 {
+.cc-ratings-table-modal .cc-ratings-square.is-1 {
     background: #465982;
 }
 
-.cc-ratings-square.is-2 {
+.cc-ratings-table-modal .cc-ratings-square.is-2 {
     background: #5c6f96;
 }
 
-.cc-ratings-square.is-3 {
+.cc-ratings-table-modal .cc-ratings-square.is-3 {
     background: #9a3d2b;
 }
 
-.cc-ratings-square.is-4,
-.cc-ratings-square.is-5 {
+.cc-ratings-table-modal .cc-ratings-square.is-4,
+.cc-ratings-table-modal .cc-ratings-square.is-5 {
     background: #b8321d;
 }
 
-.cc-ratings-square.is-unknown {
+.cc-ratings-table-modal .cc-ratings-square.is-unknown {
     background: #9a9a9a;
 }
 
-.cc-ratings-square.is-computed {
+.cc-ratings-table-modal .cc-ratings-square.is-computed {
     background: #000;
 }
 
 /* Left-aligned, so the text is in view on a phone too. */
-.cc-ratings-table .cc-ratings-table-empty {
+.cc-ratings-table-modal .cc-ratings-table .cc-ratings-table-empty {
     padding: 18px;
     border: 0;
     color: #666;
@@ -2103,7 +2223,9 @@ body.cc-ratings-modal-open {
     cursor: pointer;
 }
 
-.cc-rating-detail-close:hover {
+/* The windows focus this button on opening; ČSFD would paint a focused button red. */
+.cc-rating-detail-close:is(:hover, :focus),
+.cc-ratings-check-close:is(:hover, :focus) {
     color: #222;
     background: #f1f1f1;
 }
@@ -4271,10 +4393,18 @@ article.article-forum:target {
     display: none;
 }
 
-/* Keeps room for the search field; the chips show the full values. */
-@media (max-width: 1000px) {
-    .cc-rt-drop > .cc-rt-btn > span {
-        max-width: 100px;
+@media (max-width: 960px) {
+    .cc-ratings-table-modal .cc-ratings-scope-toggle button {
+        padding: 4px 9px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table th,
+    .cc-ratings-table-modal .cc-ratings-table td {
+        padding-inline: 10px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table :is(th, td):first-child {
+        padding-left: 18px;
     }
 }
 
@@ -4283,103 +4413,107 @@ article.article-forum:target {
         padding: 8px;
     }
 
-    .cc-ratings-table-head {
+    .cc-ratings-table-modal .cc-ratings-table-head {
         position: relative;
         flex-wrap: wrap;
         padding: 8px 12px;
     }
 
-    .cc-ratings-table-head h3 {
+    .cc-ratings-table-modal .cc-ratings-table-head h3 {
         flex: 1 0 calc(100% - 44px);
         line-height: 32px;
     }
 
-    .cc-ratings-table-close {
+    .cc-ratings-table-modal .cc-ratings-table-close {
         position: absolute;
         top: 8px;
         right: 12px;
     }
 
-    .cc-ratings-scope-toggle {
+    .cc-ratings-table-modal .cc-ratings-scope-toggle {
         order: 1;
         flex-basis: 100%;
-        gap: 14px;
     }
 
-    .cc-rt-toolbar {
+    .cc-ratings-table-modal .cc-ratings-scope-toggle button {
+        flex: auto;
+        padding: 6px 4px;
+    }
+
+    .cc-ratings-table-modal .cc-rt-toolbar {
         flex-wrap: wrap;
         padding: 10px 12px 8px;
     }
 
-    .cc-rt-search {
+    .cc-ratings-table-modal .cc-rt-search {
         flex-basis: 100%;
     }
 
     /* Two filters per row; the menus span the toolbar, so none of them runs off the screen. */
-    .cc-rt-drop {
+    .cc-ratings-table-modal .cc-rt-drop {
         position: static;
     }
 
-    .cc-rt-toolbar > .cc-rt-drop {
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop {
         flex: 1 1 calc(50% - 4px);
         min-width: 0;
     }
 
-    .cc-rt-toolbar > .cc-rt-drop > .cc-rt-btn {
-        width: 100%;
-        justify-content: space-between;
-    }
-
-    .cc-rt-drop .cc-rt-menu {
+    .cc-ratings-table-modal .cc-rt-drop .cc-rt-menu {
         left: 12px;
         right: 12px;
         width: auto !important;
     }
 
-    .cc-rt-status {
+    .cc-ratings-table-modal .cc-rt-status {
         flex-wrap: wrap;
         gap: 6px 14px;
         padding: 0 12px 8px;
     }
 
-    .cc-rt-chips:empty {
+    .cc-ratings-table-modal .cc-rt-chips:empty {
         display: none;
     }
 
-    .cc-rt-chips {
+    .cc-ratings-table-modal .cc-rt-chips,
+    .cc-ratings-table-modal .cc-rt-histogram {
         flex-basis: 100%;
     }
 
-    .cc-ratings-table {
+    .cc-ratings-table-modal .cc-rt-histogram button {
+        flex: 1;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table {
         min-width: 640px;
     }
 
-    .cc-ratings-table th,
-    .cc-ratings-table td {
+    .cc-ratings-table-modal .cc-ratings-table th,
+    .cc-ratings-table-modal .cc-ratings-table td {
         padding: 6px 12px;
     }
 }
 
 /* Phones: stars and date matter more than type and year, which the filters and the detail have. */
 @media (max-width: 520px) {
-    .cc-ratings-table {
+    .cc-ratings-table-modal .cc-ratings-table {
         min-width: 450px;
     }
 
-    .cc-ratings-table :is(th, td):is(:nth-child(2), :nth-child(3)) {
+    .cc-ratings-table-modal .cc-ratings-table :is(th, td):is(:nth-child(2), :nth-child(3)) {
         display: none;
     }
 
-    .cc-ratings-table th:nth-child(1) {
+    .cc-ratings-table-modal .cc-ratings-table th:nth-child(1) {
         width: auto;
     }
 
-    .cc-ratings-table th:is(:nth-child(4), :nth-child(5)) {
+    .cc-ratings-table-modal .cc-ratings-table th:is(:nth-child(4), :nth-child(5)) {
         width: 108px;
     }
 
-    .cc-ratings-table th,
-    .cc-ratings-table td {
+    .cc-ratings-table-modal .cc-ratings-table th,
+    .cc-ratings-table-modal .cc-ratings-table td {
         padding: 6px 8px 6px 12px;
     }
 
@@ -4398,21 +4532,32 @@ article.article-forum:target {
     }
 }
 
+/* On a low screen the rows need the space; the rating menu has the same counts. */
+@media (max-height: 620px) {
+    .cc-ratings-table-modal .cc-rt-histogram {
+        display: none;
+    }
+
+    .cc-ratings-table-modal .cc-rt-status {
+        min-height: 28px;
+    }
+}
+
 @media (pointer: coarse) {
-    .cc-ratings-table-link-icon,
-    .cc-ratings-table-details-btn {
+    .cc-ratings-table-modal .cc-ratings-table-link-icon,
+    .cc-ratings-table-modal .cc-ratings-table-details-btn {
         width: 32px;
         height: 32px;
     }
 
-    .cc-rt-chip,
-    .cc-rt-clear,
-    .cc-ratings-table th button {
+    .cc-ratings-table-modal .cc-rt-chip,
+    .cc-ratings-table-modal .cc-rt-clear,
+    .cc-ratings-table-modal .cc-ratings-table th button {
         min-height: 32px;
     }
 
-    .cc-rt-menu label,
-    .cc-rt-quick button {
+    .cc-ratings-table-modal .cc-rt-menu label,
+    .cc-ratings-table-modal .cc-rt-quick button {
         min-height: 36px;
     }
 

@@ -1,3 +1,4 @@
+import { runLogged } from './activity-log.js';
 import { INDEXED_DB_NAME, RATINGS_STORE_NAME } from './config.js';
 import { reconcileUserRatingRecords } from './ratings-records.js';
 import { toModalRows } from './settings-ratings-modal-data.js';
@@ -56,11 +57,12 @@ export async function openRatingsTableModal(rootElement, scope, callbacks) {
   if (!userSlug) return;
 
   const rows = await getCachedAllRows(userSlug);
-  openRatingsTableView({
-    rows,
-    modalTitle: 'Tabulka hodnocení',
-    initialScope: scope,
-  });
+  runLogged(
+    'feature',
+    'ratings table',
+    () => openRatingsTableView({ rows, modalTitle: 'Tabulka hodnocení', initialScope: scope }),
+    () => `${rows.length} rows`,
+  );
 
   const redBadge = rootElement.querySelector('#cc-badge-red');
   const blackBadge = rootElement.querySelector('#cc-badge-black');

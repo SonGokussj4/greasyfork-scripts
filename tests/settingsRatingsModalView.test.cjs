@@ -49,7 +49,7 @@ test('filters add chips, a chip removes its filter and the clear button removes 
 
   $('[data-drop="date"] button[data-key="2024"]').click();
   expect(shownNames()).toEqual(['Dune: Part Two']);
-  expect($('[data-drop="date"] input[data-end="to"]').value).toBe('2024-12-31');
+  expect($('[data-drop="date"] input[data-end="to"]').value).toBe('31/12/2024');
   expect(chipLabels()).toContain('Ohodnoceno 2024×');
 
   $('.cc-rt-chip').click();
@@ -66,4 +66,34 @@ test('the choice of where to search is remembered and its button says so', () =>
   openRatingsTableView({ rows: toModalRows(RECORDS), modalTitle: 'Tabulka hodnocení' });
   expect(parent.checked).toBe(false);
   parent.click();
+});
+
+test('a bar of the chart switches its rating on and off and the counts stay', () => {
+  const bar = $('.cc-rt-histogram [data-rating="4.5"]');
+  bar.click();
+  expect(shownNames()).toEqual(['Dune: Part Two']);
+  expect([...document.querySelectorAll('.cc-rt-histogram b')].map((el) => el.textContent).join('|')).toBe('1||||||1|||1|');
+  bar.click();
+  expect(shownNames()).toHaveLength(3);
+});
+
+test('a date is typed as dd/mm/yyyy or picked in the calendar', () => {
+  jest.useFakeTimers();
+  const [text, picker] = document.querySelectorAll('[data-drop="date"] input[data-end="from"]');
+  const type = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    jest.runAllTimers();
+  };
+  type(text, '1.1.2024');
+  expect(text.value).toBe('01/01/2024');
+  expect(shownNames()).toEqual(['Dune: Part Two']);
+  type(text, '40/1/2024');
+  expect(text.validity.valid).toBe(false);
+  type(picker, '2023-12-31');
+  expect(text.value).toBe('31/12/2023');
+  expect(text.validity.valid).toBe(true);
+  expect(shownNames()).toEqual(['Dune: Part Two', 'Pilot']);
+  jest.useRealTimers();
 });

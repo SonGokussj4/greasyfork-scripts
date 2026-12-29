@@ -6,7 +6,7 @@ import {
 } from './config.js';
 import { openRatingsCheckModal, syncRatingsCheckAlerts } from './ratings-check.js';
 import { createRatingDetailsController } from './settings-ratings-modal-detail.js';
-import { createRatingsCsv, filterRatingsRows, sortRows } from './settings-ratings-modal-data.js';
+import { createRatingsCsv, filterRatingsRows, parseDate, sortRows } from './settings-ratings-modal-data.js';
 import { formatItemCount } from './storage-groups.js';
 import { trySetItem } from './storage.js';
 import { escapeHtml, formatRatingStarsText } from './utils.js';
@@ -39,6 +39,8 @@ const RATING_OPTIONS = [
   ['0', 'Odpad!'],
 ];
 
+const RATING_LABELS = Object.fromEntries(RATING_OPTIONS);
+
 const DETAILS_ICON = `
   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
     <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2" />
@@ -53,17 +55,25 @@ const LINK_ICON = `
   </svg>
 `;
 
+const CALENDAR_ICON = `
+  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <path d="M4 6H20V20H4ZM4 10.5H20M8 3V6M16 3V6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+`;
+
 function buildCheckboxesHtml(options) {
   return options
     .map(([value, label]) => `<label><input type="checkbox" value="${value}" /><span>${label}</span><i></i></label>`)
     .join('');
 }
 
-function buildRangeHtml(inputAttributes, hint, quickTitle) {
+const YEAR_INPUT = '<input type="number" min="1870" max="2100" placeholder="rok" />';
+const DATE_INPUT = `<span class="cc-rt-date"><input type="text" inputmode="numeric" maxlength="12" placeholder="dd/mm/rrrr" autocomplete="off" />${CALENDAR_ICON}<input type="date" tabindex="-1" title="Vybrat v kalendáři" /></span>`;
+
+function buildRangeHtml(inputHtml, hint, quickTitle) {
+  const buildEnd = (end, label) => inputHtml.replaceAll('<input', `<input data-end="${end}" aria-label="${label}"`);
   return `
-    <div class="cc-rt-range">
-      <input ${inputAttributes} data-end="from" aria-label="Od" /><span>až</span><input ${inputAttributes} data-end="to" aria-label="Do" />
-    </div>
+    <div class="cc-rt-range">${buildEnd('from', 'Od')}<span>až</span>${buildEnd('to', 'Do')}</div>
     <p>${hint}</p>
     <p>${quickTitle}</p>
     <div class="cc-rt-quick"></div>`;
@@ -101,20 +111,14 @@ function buildRowHtml(row, rowIndex) {
     </tr>`;
 }
 
-/** Small bar chart of the shown ratings, odpad on the left and five stars on the right. */
-function buildHistogramHtml(rows) {
-  const counts = {};
-  for (const row of rows) counts[row.ratingBucket] = (counts[row.ratingBucket] || 0) + 1;
-  const max = Math.max(...Object.values(counts));
-  return [...RATING_OPTIONS]
-    .reverse()
-    .map(([value, label]) => {
-      const count = counts[value] || 0;
-      const height = count ? Math.max(8, Math.round((count / max) * 100)) : 0;
-      return `<span title="${label}: ${count}"><i style="height:${height}%"></i></span>`;
-    })
-    .join('');
-}
+/** "0", "½★", "1★" … under the bars. */
+const HISTOGRAM_HTML = [...RATING_OPTIONS]
+  .reverse()
+  .map(([value]) => {
+    const label = value === '0' ? '0' : `${value.replace(/^0/, '').replace('.5', '½')}★`;
+    return `<button type="button" tabindex="-1" data-rating="${value}"><b></b><span><i></i></span>${label}</button>`;
+  })
+  .join('');
 
 function downloadCsv(rows) {
   const blob = new Blob([createRatingsCsv(rows)], { type: 'text/csv;charset=utf-8;' });
@@ -129,14 +133,9 @@ function downloadCsv(rows) {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }
 
-/** "2024-03-05" from a date input → 20240305; a year still being typed (0002) counts as empty. */
-function parseDateInput(value) {
-  const number = Number(value.replaceAll('-', ''));
-  return number >= 19000101 ? number : 0;
-}
-
+/** 20240305 → "05/03/2024" */
 function formatDate(value) {
-  return `${value % 100}. ${Math.floor(value / 100) % 100}. ${Math.floor(value / 10000)}`;
+  return String(value).replace(/(\d{4})(\d\d)(\d\d)/, '$3/$2/$1');
 }
 
 /** Label of a from-to range: "od 2010", "do 2020", "2010–2020", or just "2024" for a whole year. */
@@ -181,13 +180,13 @@ function createRatingsTableModal() {
         </div>
         ${buildDropdownHtml('types', 'Typ', buildCheckboxesHtml(TYPE_OPTIONS))}
         ${buildDropdownHtml('ratings', 'Hodnocení', buildCheckboxesHtml(RATING_OPTIONS))}
-        ${buildDropdownHtml('year', 'Rok filmu', buildRangeHtml('type="number" min="1870" max="2100" placeholder="rok"', 'Jen „od“ = novější, jen „do“ = starší.', 'Celé desetiletí'))}
-        ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml('type="date" min="2000-01-01"', 'Stačí vyplnit jen jednu stranu.', 'Celý rok jedním klikem'))}
+        ${buildDropdownHtml('year', 'Rok filmu', buildRangeHtml(YEAR_INPUT, 'Jen „od“ = novější, jen „do“ = starší.', 'Celé desetiletí'))}
+        ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml(DATE_INPUT, 'Stačí vyplnit jen jednu stranu.', 'Celý rok jedním klikem'))}
       </div>
       <div class="cc-rt-status">
         <span class="cc-rt-summary" aria-live="polite"></span>
         <div class="cc-rt-chips"></div>
-        <span class="cc-rt-histogram" aria-hidden="true"></span>
+        <div class="cc-rt-histogram" role="group" aria-label="Počty podle hodnocení">${HISTOGRAM_HTML}</div>
       </div>
       <div class="cc-ratings-table-wrap">
         <table class="cc-ratings-table">
@@ -304,19 +303,38 @@ function getRatingsTableModal() {
     setButton('fields', 'Kde hledat', isSearchNarrowed ? state.fields.size : '');
     setButton('types', 'Typ', state.types.size);
     setButton('ratings', 'Hodnocení', state.ratings.size);
-    setButton('year', 'Rok filmu', state.yearFrom || state.yearTo ? formatRange(state.yearFrom, state.yearTo) : '');
-    setButton(
-      'date',
-      'Ohodnoceno',
-      state.dateFrom || state.dateTo ? formatRange(state.dateFrom, state.dateTo, formatDate) : '',
-    );
+    // The chips below show the range; here it would not fit.
+    for (const name of ['year', 'date']) {
+      dropdowns[name].button.classList.toggle('is-active', Boolean(state[`${name}From`] || state[`${name}To`]));
+    }
+  };
+
+  /** Counts per rating as if no rating was chosen, so the bars stay and another one can be added. */
+  const syncHistogram = (counts) => {
+    histogram.style.visibility = state.scope === 'deleted' ? 'hidden' : '';
+    histogram.classList.toggle('is-filtered', state.ratings.size > 0);
+    const max = Math.max(...RATING_OPTIONS.map(([value]) => counts[value] || 0));
+    for (const button of histogram.children) {
+      const { rating } = button.dataset;
+      const count = counts[rating] || 0;
+      const isActive = state.ratings.has(rating);
+      button.disabled = !count && !isActive;
+      button.classList.toggle('is-active', isActive);
+      button.setAttribute('aria-pressed', isActive);
+      button.setAttribute('aria-label', `${RATING_LABELS[rating]}: ${count}`);
+      button.querySelector('b').textContent = count || '';
+      button.querySelector('i').style.height = count ? `${Math.max(8, Math.round((count / max) * 100))}%` : 0;
+    }
   };
 
   const syncRangeInputs = () => {
     for (const name of ['year', 'date']) {
       for (const input of dropdowns[name].menu.querySelectorAll('input')) {
         const value = state[`${name}${input.dataset.end === 'from' ? 'From' : 'To'}`];
-        input.value = !value ? '' : name === 'year' ? value : String(value).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3');
+        if (!value) input.value = '';
+        else if (name === 'year') input.value = value;
+        else input.value = input.type === 'date' ? formatDate(value).split('/').reverse().join('-') : formatDate(value);
+        input.setCustomValidity('');
       }
     }
   };
@@ -352,7 +370,7 @@ function getRatingsTableModal() {
         ? formatItemCount(scopeCount).replace(/\d+/, '<b>$&</b>')
         : `<b>${rows.length}</b> z ${scopeCount}`) +
       (Number.isFinite(average) ? ` · průměr <b>${average.toFixed(1).replace('.', ',')}</b>` : '');
-    histogram.innerHTML = Number.isFinite(average) ? buildHistogramHtml(rows) : '';
+    syncHistogram(result.ratingCounts);
     exportBtn.disabled = rows.length === 0;
 
     syncMenus(result);
@@ -419,12 +437,18 @@ function getRatingsTableModal() {
 
     if (name === 'year' || name === 'date') {
       dropdown.menu.addEventListener('input', ({ target }) => {
-        const isYear = name === 'year';
         const year = Number(target.value);
-        state[`${name}${target.dataset.end === 'from' ? 'From' : 'To'}`] = isYear
-          ? (year >= 1000 && year) || 0
-          : parseDateInput(target.value);
+        const value = name === 'year' ? (year >= 1000 && year) || 0 : parseDate(target.value);
+        state[`${name}${target.dataset.end === 'from' ? 'From' : 'To'}`] = value;
+        if (target.type === 'date') syncRangeInputs();
+        if (target.type === 'text') {
+          target.setCustomValidity(target.value.trim() && !value ? 'Zadejte datum jako dd/mm/rrrr.' : '');
+        }
         renderAfterTyping();
+      });
+      dropdown.menu.addEventListener('change', ({ target }) => {
+        const value = parseDate(target.value);
+        if (target.type === 'text' && value) target.value = formatDate(value);
       });
       dropdown.menu.addEventListener('click', (event) => {
         const button = event.target.closest('[data-from]');
@@ -463,6 +487,13 @@ function getRatingsTableModal() {
     syncRangeInputs();
     render();
     (chips.querySelector('.cc-rt-chip') || searchInput).focus();
+  });
+
+  histogram.addEventListener('click', (event) => {
+    const rating = event.target.closest('button')?.dataset.rating;
+    if (!rating) return;
+    if (!state.ratings.delete(rating)) state.ratings.add(rating);
+    render();
   });
 
   scopeButtons.forEach((button) =>

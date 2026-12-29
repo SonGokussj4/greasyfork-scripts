@@ -172,6 +172,15 @@ function compileRange(from, to, getValue) {
   };
 }
 
+/** "5/3/2024", "05.03.2024", "05032024" or "2024-03-05" (calendar) → 20240305; anything else → 0. */
+export function parseDate(text) {
+  const iso = text.replace(/^\s*(\d{1,2})(\D+|(?=\d{6}\s*$))(\d{1,2})\D*(\d{4})\s*$/, '$4-$3-$1');
+  const [year, month, day] = iso.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  const isReal = year >= 1900 && year <= 9999 && date.getMonth() === month - 1 && date.getDate() === day;
+  return isReal ? year * 10000 + month * 100 + day : 0;
+}
+
 /**
  * Filters the rows in one pass (their order is kept) and counts what the filter menus offer. The
  * count next to an option says how many rows it would show with all the other filters applied.
