@@ -1623,6 +1623,12 @@ body.cc-version-info-open {
     font-size: 13px;
 }
 
+.cc-ratings-table-modal .cc-rt-search-input:focus {
+    border-color: var(--cc-color-blue);
+    outline: 0;
+    box-shadow: 0 0 0 1px var(--cc-color-blue);
+}
+
 .cc-rt-search .cc-rt-btn {
     border-radius: 0 6px 6px 0;
     color: #595959;
@@ -1868,7 +1874,7 @@ body.cc-version-info-open {
 .cc-ratings-table td {
     box-sizing: border-box;
     border-bottom: 1px solid #efefef;
-    padding: 7px 18px;
+    padding: 6px 18px;
     font-size: 13px;
     text-align: left;
     vertical-align: middle;
@@ -1977,6 +1983,10 @@ body.cc-version-info-open {
 .cc-ratings-table-rating {
     color: #b8321d;
     letter-spacing: 1px;
+}
+
+.cc-ratings-table-rating span {
+    color: #dcdcdc;
 }
 
 .cc-ratings-table-rating.is-odpad {
@@ -4282,9 +4292,19 @@ article.article-forum:target {
         flex-basis: 100%;
     }
 
-    /* The menus span the toolbar, so none of them runs off the screen. */
+    /* Two filters per row; the menus span the toolbar, so none of them runs off the screen. */
     .cc-rt-drop {
         position: static;
+    }
+
+    .cc-rt-toolbar > .cc-rt-drop {
+        flex: 1 1 calc(50% - 4px);
+        min-width: 0;
+    }
+
+    .cc-rt-toolbar > .cc-rt-drop > .cc-rt-btn {
+        width: 100%;
+        justify-content: space-between;
     }
 
     .cc-rt-drop .cc-rt-menu {
@@ -4313,7 +4333,7 @@ article.article-forum:target {
 
     .cc-ratings-table th,
     .cc-ratings-table td {
-        padding: 7px 12px;
+        padding: 6px 12px;
     }
 }
 

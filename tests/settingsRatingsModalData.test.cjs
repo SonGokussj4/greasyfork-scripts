@@ -60,16 +60,18 @@ describe('settings ratings modal data helpers', () => {
     expect(names(rows, { search: 'spider-man' })).toEqual(['Pilot']);
     expect(names(rows, { search: 'spider-man', fields: ['name', 'local'] })).toEqual([]);
     expect(names(rows, { search: '9499' })).toEqual([]);
+    expect(names(rows, { search: 'Šíleně: smutná – princezna?' })).toEqual(['The Incredibly Sad Princess']);
   });
 
   test('/pattern/ is a regular expression and an invalid one hides nothing', () => {
     const rows = toModalRows([
-      { name: 'Život je krásný', type: 'film', rating: 5 },
+      { name: 'Život je krásný', url: '9499-zivot-je-krasny', type: 'film', rating: 5 },
       { name: '.hack//SIGN', type: 'seriál', rating: 5 },
     ]);
 
     expect(names(rows, { search: '/^zivot/' })).toEqual(['Život je krásný']);
     expect(names(rows, { search: '/krásný$/' })).toEqual(['Život je krásný']);
+    expect(names(rows, { search: '/JE\\s+krásný/' })).toEqual(['Život je krásný']);
     expect(names(rows, { search: '.hack//s' })).toEqual(['.hack//SIGN']);
     const invalid = filterRatingsRows(rows, { search: '/(/' });
     expect(invalid.isSearchInvalid).toBe(true);

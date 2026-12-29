@@ -7,6 +7,7 @@ import {
 import { openRatingsCheckModal, syncRatingsCheckAlerts } from './ratings-check.js';
 import { createRatingDetailsController } from './settings-ratings-modal-detail.js';
 import { createRatingsCsv, filterRatingsRows, sortRows } from './settings-ratings-modal-data.js';
+import { formatItemCount } from './storage-groups.js';
 import { trySetItem } from './storage.js';
 import { escapeHtml, formatRatingStarsText } from './utils.js';
 
@@ -80,6 +81,7 @@ function buildRowHtml(row, rowIndex) {
   const name = escapeHtml(row.name || 'Bez názvu');
   const link = (className, content, attributes = '') =>
     `<a class="${className}" href="${escapeHtml(row.url)}" target="_blank" rel="noopener noreferrer"${attributes}>${content}</a>`;
+  const emptyStars = row.ratingValue > 0 ? `<span aria-hidden="true">${'★'.repeat(5 - Math.ceil(row.ratingValue))}</span>` : '';
   const computedClass = row.isComputed ? 'is-computed' : '';
 
   return `
@@ -94,7 +96,7 @@ function buildRowHtml(row, rowIndex) {
       </td>
       <td class="cc-ratings-table-type">${escapeHtml(row.typeDisplay)}</td>
       <td class="cc-ratings-table-year">${Number.isFinite(row.yearValue) ? row.yearValue : '—'}</td>
-      <td class="cc-ratings-table-rating ${row.ratingIsOdpad ? 'is-odpad' : ''} ${computedClass}">${escapeHtml(row.ratingText)}</td>
+      <td class="cc-ratings-table-rating ${row.ratingIsOdpad ? 'is-odpad' : ''} ${computedClass}">${escapeHtml(row.ratingText)}${emptyStars}</td>
       <td class="cc-ratings-table-date">${escapeHtml(row.date || '—')}</td>
     </tr>`;
 }
@@ -264,16 +266,25 @@ function getRatingsTableModal() {
   };
 
   const syncQuickButtons = (name, counts, toRange) => {
-    const [from, to] = [state[`${name}From`], state[`${name}To`]];
-    dropdowns[name].menu.querySelector('.cc-rt-quick').innerHTML = Object.keys(counts)
-      .reverse()
-      .map((key) => {
-        const [start, end] = toRange(Number(key));
-        const active = from === start && to === end;
-        const label = name === 'year' ? `${start}–${end}` : key;
-        return `<button type="button" class="${active ? 'is-active' : ''}" aria-pressed="${active}" data-from="${start}" data-to="${end}">${label}<i>${counts[key]}</i></button>`;
-      })
-      .join('');
+    const container = dropdowns[name].menu.querySelector('.cc-rt-quick');
+    const keys = Object.keys(counts).reverse();
+    // The same buttons are only updated, so a render never takes the focus or a click away from them.
+    if (container.dataset.keys !== keys.join()) {
+      container.dataset.keys = keys.join();
+      container.innerHTML = keys
+        .map((key) => {
+          const [from, to] = toRange(Number(key));
+          return `<button type="button" data-key="${key}" data-from="${from}" data-to="${to}">${name === 'year' ? `${from}–${to}` : key}<i></i></button>`;
+        })
+        .join('');
+    }
+    for (const button of container.children) {
+      const { key, from, to } = button.dataset;
+      const isActive = state[`${name}From`] === Number(from) && state[`${name}To`] === Number(to);
+      button.classList.toggle('is-active', isActive);
+      button.setAttribute('aria-pressed', isActive);
+      button.lastElementChild.textContent = counts[key];
+    }
   };
 
   /** Shows the state in the menus; the inputs are left alone while the user types in them. */
@@ -289,6 +300,8 @@ function getRatingsTableModal() {
       button.firstElementChild.textContent = value ? `${label}: ${value}` : label;
       button.classList.toggle('is-active', Boolean(value));
     };
+    const isSearchNarrowed = state.fields.size < SEARCH_FIELDS.length;
+    setButton('fields', 'Kde hledat', isSearchNarrowed ? state.fields.size : '');
     setButton('types', 'Typ', state.types.size);
     setButton('ratings', 'Hodnocení', state.ratings.size);
     setButton('year', 'Rok filmu', state.yearFrom || state.yearTo ? formatRange(state.yearFrom, state.yearTo) : '');
@@ -336,7 +349,7 @@ function getRatingsTableModal() {
       (isFiltered ? '<button type="button" class="cc-rt-clear">Zrušit filtry</button>' : '');
     summary.innerHTML =
       (rows.length === scopeCount
-        ? `<b>${scopeCount}</b> položek`
+        ? formatItemCount(scopeCount).replace(/\d+/, '<b>$&</b>')
         : `<b>${rows.length}</b> z ${scopeCount}`) +
       (Number.isFinite(average) ? ` · průměr <b>${average.toFixed(1).replace('.', ',')}</b>` : '');
     histogram.innerHTML = Number.isFinite(average) ? buildHistogramHtml(rows) : '';
@@ -412,8 +425,6 @@ function getRatingsTableModal() {
         state[`${name}To`] = isActive ? 0 : Number(button.dataset.to);
         syncRangeInputs();
         render();
-        // The buttons were rebuilt: keep the keyboard focus on the same one.
-        dropdown.menu.querySelector(`[data-from="${button.dataset.from}"]`)?.focus();
       });
       continue;
     }
@@ -492,8 +503,13 @@ function getRatingsTableModal() {
   };
 
   overlay.querySelector('.cc-ratings-table-close').addEventListener('click', close);
+  // Selecting text may end on the backdrop; only a click that also started there closes the window.
+  let pressTarget = null;
+  overlay.addEventListener('pointerdown', (event) => {
+    pressTarget = event.target;
+  });
   overlay.addEventListener('click', (event) => {
-    if (event.target === overlay) close();
+    if (event.target === overlay && pressTarget === overlay) close();
     else if (!event.target.closest('.cc-rt-drop') && event.target.isConnected) toggleDropdown(null);
   });
 

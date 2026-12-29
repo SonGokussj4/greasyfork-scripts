@@ -68,9 +68,9 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/hover-preview.js` | Hover card controller (attaches to links, shows/hides the overlay) |
 | `src/hover-preview-providers.js` | Per-link-type content fetchers (film, creator, user, review, external) |
 | `src/settings.js` | Thin orchestrator — wires settings menu buttons to submodules |
-| `src/settings-ratings-modal.js` | Opens the "My Ratings" modal; caching layer |
-| `src/settings-ratings-modal-data.js` | Pure transforms: row normalization, filtering, sorting |
-| `src/settings-ratings-modal-view.js` | Modal DOM lifecycle, search/filter/sort UI event wiring |
+| `src/settings-ratings-modal.js` | Entry point of the "Tabulka hodnocení" window; caching layer. The table never fetches from ČSFD, it shows only what is in IndexedDB |
+| `src/settings-ratings-modal-data.js` | Pure: row normalization, one-pass filtering with counts per option (`filterRatingsRows`), search (words, `/regex/`), sorting, CSV |
+| `src/settings-ratings-modal-view.js` | Window DOM: filter menus, chips, summary with histogram, table rendered in chunks while scrolling |
 | `src/settings-ratings-modal-detail.js` | Single-rating detail overlay |
 | `src/settings-version.js` | Version badge, GreasyFork update check, changelog fetch/cache + modal UI |
 | `src/settings-changelog.js` | Pure: version comparison, CHANGELOG.md Markdown→HTML rendering, "what's new" section selection |

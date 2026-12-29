@@ -58,11 +58,12 @@ function parseCzechDateToSortableValue(dateStr) {
   return year * 10000 + month * 100 + day;
 }
 
-export function normalizeRatingsSearchText(text) {
-  return String(text || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
+function stripDiacritics(text) {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function normalizeRatingsSearchText(text) {
+  return stripDiacritics(String(text || '').toLowerCase());
 }
 
 /** "2982-dvanact-opic" → "dvanact opic": ČSFD builds the slug from the local (Czech or Slovak) title. */
@@ -89,7 +90,6 @@ export function toModalRows(records, baseOrigin = globalThis.location?.origin ||
       name: (record.name || '').trim(),
       url: resolveRecordUrl(record, baseOrigin),
       typeKey: normalizedType.key,
-      typeLabel: normalizedType.label,
       typeDisplay,
       yearValue: parsedYear,
       ratingText: formattedRating.text,
@@ -130,9 +130,11 @@ function compileSearch(search, fields) {
   if (pattern) {
     try {
       const regex = new RegExp(pattern, 'i');
+      const plainRegex = new RegExp(stripDiacritics(pattern), 'i');
       return {
         test: (row) =>
-          fields.some((field) => regex.test(row.searchText[field])) || (fields.includes('name') && regex.test(row.name)),
+          fields.some((field) => plainRegex.test(row.searchText[field])) ||
+          (fields.includes('name') && regex.test(row.name)),
         isInvalid: false,
       };
     } catch {
@@ -140,14 +142,20 @@ function compileSearch(search, fields) {
     }
   }
 
-  const words = normalizeRatingsSearchText(text).split(/\s+/).filter(Boolean);
+  // Slugs have no punctuation, so "duna:" also has to match "duna" and "spider-man" "spider man".
+  const words = normalizeRatingsSearchText(text)
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => ({ word, plain: word.replace(/[^\p{L}\p{N}]+/gu, ' ').trim() }));
+  // A lone dash between words says nothing.
+  const required = words.some(({ plain }) => plain) ? words.filter(({ plain }) => plain) : words;
   return {
     test: (row) =>
-      words.every((word) =>
-        fields.some(
-          // Slugs are stored with spaces, so "spider-man" has to match "spider man" there.
-          (field) => row.searchText[field].includes(word) || row.searchText[field].includes(word.replaceAll('-', ' ')),
-        ),
+      required.every(({ word, plain }) =>
+        fields.some((field) => {
+          const value = row.searchText[field];
+          return value.includes(word) || (plain !== '' && value.includes(plain));
+        }),
       ),
     isInvalid: false,
   };
