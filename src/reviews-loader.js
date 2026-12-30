@@ -1,10 +1,10 @@
 /*
- * "Načíst recenze": backs up the user's own reviews from their ČSFD profile to IndexedDB. Goes from
+ * "Načíst z ČSFD → Recenze": backs up the user's own reviews from their ČSFD profile to IndexedDB. Goes from
  * the newest, stops by itself once nothing changed and the count matches ČSFD; Shift+click reads all
  * pages. A review that is no longer on ČSFD keeps its text and is only marked as deleted.
  */
 import { logActivity } from './activity-log.js';
-import { INDEXED_DB_NAME, REVIEWS_STORE_NAME, REVIEWS_UPDATED_EVENT, getCsfdPathSegment } from './config.js';
+import { REVIEWS_DB_NAME, REVIEWS_STORE_NAME, REVIEWS_UPDATED_EVENT, getCsfdPathSegment } from './config.js';
 import {
   buildRatingsPageUrlWithMode,
   computedLoaderController,
@@ -25,7 +25,7 @@ import { hasReviewChanged, parseReviewsPage, parseTotalReviews } from './reviews
 import { getAllFromIndexedDB, saveToIndexedDB } from './storage.js';
 import { extractUserSlug } from './utils.js';
 
-const BUTTON_LABELS = { idle: 'Načíst recenze', running: 'Zastavit načítání', stopping: 'Zastavuji…' };
+const BUTTON_LABELS = { idle: 'Recenze', running: 'Zastavit', stopping: 'Čekejte…' };
 
 export async function loadReviewsForCurrentUser(
   onProgress = () => {},
@@ -42,7 +42,7 @@ export async function loadReviewsForCurrentUser(
   const totalPages = parseMaxPaginationPageFromDocument(firstDoc);
   const paginationMode = detectPaginationModeFromDocument(firstDoc);
 
-  const allStored = await getAllFromIndexedDB(INDEXED_DB_NAME, REVIEWS_STORE_NAME);
+  const allStored = await getAllFromIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME);
   const stored = new Map(allStored.filter((review) => review.userSlug === userSlug).map((review) => [review.id, review]));
   const countActive = () => [...stored.values()].filter((review) => review.deleted !== true).length;
 
@@ -71,7 +71,7 @@ export async function loadReviewsForCurrentUser(
       .map((review) => ({ ...review, lastUpdate }));
     pageResult.reviews.forEach((review) => seenIds.add(review.id));
     changedReviews.forEach((review) => stored.set(review.id, review));
-    if (changedReviews.length > 0) await saveToIndexedDB(INDEXED_DB_NAME, REVIEWS_STORE_NAME, changedReviews);
+    if (changedReviews.length > 0) await saveToIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, changedReviews);
     changed += changedReviews.length;
     loadedPages = page;
 
@@ -94,7 +94,7 @@ export async function loadReviewsForCurrentUser(
     const removed = [...stored.values()]
       .filter((review) => review.deleted !== true && !seenIds.has(review.id))
       .map((review) => ({ ...review, deleted: true, lastUpdate }));
-    if (removed.length > 0) await saveToIndexedDB(INDEXED_DB_NAME, REVIEWS_STORE_NAME, removed);
+    if (removed.length > 0) await saveToIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, removed);
     removed.forEach((review) => stored.set(review.id, review));
     markedDeleted = removed.length;
   }

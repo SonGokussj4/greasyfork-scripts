@@ -1,5 +1,5 @@
 import { runLogged } from './activity-log.js';
-import { INDEXED_DB_NAME, RATINGS_STORE_NAME, REVIEWS_STORE_NAME } from './config.js';
+import { INDEXED_DB_NAME, RATINGS_STORE_NAME, REVIEWS_DB_NAME, REVIEWS_STORE_NAME } from './config.js';
 import { reconcileUserRatingRecords } from './ratings-records.js';
 import { toModalRows } from './settings-ratings-modal-data.js';
 import { isRatingsTableOpen, openRatingsTableView, updateRatingsTableRows } from './settings-ratings-modal-view.js';
@@ -34,7 +34,7 @@ async function getCachedAllRows(userSlug) {
     return ratingsModalCache.allRows;
   }
   const userRecords = await getCachedUserRecords(userSlug);
-  const reviews = await getAllFromIndexedDB(INDEXED_DB_NAME, REVIEWS_STORE_NAME);
+  const reviews = await getAllFromIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME);
   const userReviews = reviews.filter((review) => review.userSlug === userSlug);
   const rows = toModalRows(userRecords, undefined, userReviews);
   ratingsModalCache.allRows = rows;

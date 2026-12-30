@@ -100,20 +100,21 @@
 
             <div class="cc-settings-section">
                 <div class="cc-settings-section-content">
-                    <div class="cc-settings-actions">
+                    <h3 class="cc-section-title cc-load-title" id="cc-load-title">Načíst z ČSFD</h3>
+                    <div class="cc-settings-actions" role="group" aria-labelledby="cc-load-title">
                         <button id="cc-load-ratings-btn" class="cc-button cc-button-red cc-grow cc-button-iconed"
                             title="Projde váš profil a stáhne všechna vaše hodnocení do lokální databáze (nutné pro správné fungování ostatních funkcí).">
                             <span class="cc-button-icon" aria-hidden="true"><svg width="14" height="14">
                                     <use href="#cc-icon-download"></use>
                                 </svg></span>
-                            <span>Načíst hodnocení</span>
+                            <span>Hodnocení</span>
                         </button>
                         <button id="cc-load-computed-btn" class="cc-button cc-button-black cc-button-iconed"
                             title="Z načtených hodnocení automaticky vypočítá a doplní hodnocení pro celé seriály nebo jejich série.">
                             <span class="cc-button-icon" aria-hidden="true"><svg width="14" height="14">
                                     <use href="#cc-icon-star"></use>
                                 </svg></span>
-                            <span>Načíst spočtené</span>
+                            <span>Spočtené</span>
                         </button>
                         <button id="cc-load-reviews-btn" class="cc-button cc-button-outline cc-button-iconed"
                             title="Zazálohuje vaše recenze z ČSFD do lokální databáze, najdete je v tabulce a v exportu. Kdykoli lze zastavit. Shift+klik: projde všechny stránky, i kvůli starším upraveným recenzím.">
@@ -122,10 +123,10 @@
                                     stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"></path>
                                 </svg></span>
-                            <span>Načíst recenze</span>
+                            <span>Recenze</span>
                         </button>
                         <button id="cc-open-ratings-table-btn"
-                            class="cc-button cc-button-outline cc-button-iconed"
+                            class="cc-button cc-button-outline cc-button-iconed cc-span-all"
                             title="Otevře přehlednou tabulku všech vašich hodnocení s vyhledáváním, filtrováním a řazením.">
                             <span class="cc-button-icon" aria-hidden="true"><svg width="14" height="14"
                                     viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -137,7 +138,7 @@
                                     <line x1="3" y1="12" x2="3.01" y2="12"></line>
                                     <line x1="3" y1="18" x2="3.01" y2="18"></line>
                                 </svg></span>
-                            <span>Tabulka hodnocení</span>
+                            <span>Tabulka všech hodnocení</span>
                             <span class="cc-ratings-check-alert" hidden
                                 title="Poslední kontrola hodnocení našla rozdíl. Detail v tabulce pod tlačítkem Kontrola.">!</span>
                         </button>

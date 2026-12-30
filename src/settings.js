@@ -21,6 +21,7 @@ import {
   HOVER_PREVIEW_SETTINGS_CHANGED_EVENT,
   INDEXED_DB_NAME,
   RATINGS_STORE_NAME,
+  REVIEWS_DB_NAME,
   REVIEWS_STORE_NAME,
   REVIEWS_UPDATED_EVENT,
   FILM_ACTIONS_HIDE_KEY,
@@ -1026,7 +1027,7 @@ async function addSettingsButton() {
     showSettingsInfoToast('Všechna nastavení byla vrácena na výchozí hodnoty.');
   });
 
-  const bindStoreDeleteButton = (selector, { storeName, question, deletedEvent, logText, doneText }) => {
+  const bindStoreDeleteButton = (selector, { dbName, storeName, question, deletedEvent, logText, doneText }) => {
     const deleteBtn = settingsButton.querySelector(selector);
     deleteBtn?.addEventListener('click', async () => {
       if (!confirm(question)) return;
@@ -1037,7 +1038,7 @@ async function addSettingsButton() {
       deleteBtn.style.pointerEvents = 'none';
 
       try {
-        await deleteAllDataFromIndexedDB(INDEXED_DB_NAME, storeName);
+        await deleteAllDataFromIndexedDB(dbName, storeName);
         logActivity('ratings', logText, 'warn');
         invalidateRatingsModalCache();
         window.dispatchEvent(new CustomEvent(deletedEvent, { detail: { skipSync: true } }));
@@ -1054,6 +1055,7 @@ async function addSettingsButton() {
   };
 
   bindStoreDeleteButton('#cc-maint-clear-db-btn', {
+    dbName: INDEXED_DB_NAME,
     storeName: RATINGS_STORE_NAME,
     question: 'Opravdu smazat uložená hodnocení z tohoto prohlížeče? Na ČSFD zůstanou a půjdou znovu načíst.',
     deletedEvent: 'cc-ratings-updated',
@@ -1061,6 +1063,7 @@ async function addSettingsButton() {
     doneText: 'Uložená hodnocení byla smazána.',
   });
   bindStoreDeleteButton('#cc-maint-clear-reviews-btn', {
+    dbName: REVIEWS_DB_NAME,
     storeName: REVIEWS_STORE_NAME,
     question:
       'Opravdu smazat uložené recenze z tohoto prohlížeče? Recenze, které už na ČSFD nejsou, tím ztratíte natrvalo. Ostatní půjdou znovu načíst.',

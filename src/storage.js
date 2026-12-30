@@ -1,31 +1,8 @@
-import { HOVER_PREVIEW_CACHE_GROUP_PREFIX, RATINGS_STORE_NAME, REVIEWS_STORE_NAME } from './config.js';
+import { HOVER_PREVIEW_CACHE_GROUP_PREFIX } from './config.js';
 
-// Cache for the IndexedDB instance to avoid multiple openings of the same database during the session.
-let dbInstance = null;
-
-function configureDbInstance(db) {
-  db.onversionchange = () => {
-    closeCachedDbInstance();
-  };
-
-  dbInstance = db;
-  return dbInstance;
-}
-
-function closeCachedDbInstance() {
-  if (!dbInstance) {
-    return;
-  }
-
-  try {
-    dbInstance.onversionchange = null;
-    dbInstance.close();
-  } catch {
-    // Ignore close errors during teardown.
-  } finally {
-    dbInstance = null;
-  }
-}
+// One shared connection per database. The promise is cached, so parallel calls do not open more of them:
+// a forgotten open connection would block a later upgrade in another tab.
+const openDatabases = new Map();
 
 /**
  * Utility function to convert an IndexedDB request into a Promise, allowing for easier async/await usage.
@@ -83,52 +60,40 @@ export async function getSettings(settingsName = 'CSFD-Compare-settings', defaul
   }
 }
 
-/** Creates every store the script uses, so the one shared connection never lacks one. */
-function createMissingStores(db, storeName) {
-  for (const name of new Set([RATINGS_STORE_NAME, REVIEWS_STORE_NAME, storeName])) {
-    if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
-  }
+/** Opens the database (at `version`, or the current one) and creates the store while it is being upgraded. */
+function openDatabase(dbName, storeName, version) {
+  const request = indexedDB.open(dbName, version);
+  request.onupgradeneeded = () => {
+    if (!request.result.objectStoreNames.contains(storeName)) {
+      request.result.createObjectStore(storeName, { keyPath: 'id' });
+    }
+  };
+  return idbRequestToPromise(request);
 }
 
-export async function initIndexedDB(dbName, storeName) {
-  // Singleton pattern: if the database instance is already initialized, return it immediately.
-  if (dbInstance) return dbInstance;
+export function initIndexedDB(dbName, storeName) {
+  if (openDatabases.has(dbName)) return openDatabases.get(dbName);
 
-  return new Promise((resolve, reject) => {
-    const openRequest = indexedDB.open(dbName);
-
-    openRequest.onupgradeneeded = function (event) {
-      createMissingStores(event.target.result, storeName);
+  const opening = (async () => {
+    let db = await openDatabase(dbName, storeName);
+    if (!db.objectStoreNames.contains(storeName)) {
+      const nextVersion = db.version + 1;
+      db.close(); // An open connection would block the upgrade.
+      db = await openDatabase(dbName, storeName, nextVersion);
+    }
+    const forget = () => {
+      if (openDatabases.get(dbName) === opening) openDatabases.delete(dbName);
     };
-
-    openRequest.onsuccess = function () {
-      const db = openRequest.result;
-
-      // Handle the situation where the database opened, but a store doesn't exist yet
-      if (![RATINGS_STORE_NAME, REVIEWS_STORE_NAME, storeName].every((name) => db.objectStoreNames.contains(name))) {
-        const nextVersion = db.version + 1;
-        db.close(); // We must close the old connection before forcing an upgrade
-
-        const upgradeRequest = indexedDB.open(dbName, nextVersion);
-        upgradeRequest.onupgradeneeded = function (event) {
-          createMissingStores(event.target.result, storeName);
-        };
-        upgradeRequest.onsuccess = function () {
-          resolve(configureDbInstance(upgradeRequest.result));
-        };
-        upgradeRequest.onerror = function () {
-          reject(upgradeRequest.error);
-        };
-        return;
-      }
-
-      resolve(configureDbInstance(db));
+    db.onversionchange = () => {
+      db.close();
+      forget();
     };
-
-    openRequest.onerror = function () {
-      reject(openRequest.error);
-    };
-  });
+    db.onclose = forget;
+    return db;
+  })();
+  openDatabases.set(dbName, opening);
+  opening.catch(() => openDatabases.delete(dbName));
+  return opening;
 }
 
 export async function saveToIndexedDB(dbName, storeName, data) {

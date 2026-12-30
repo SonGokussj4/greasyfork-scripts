@@ -3,7 +3,7 @@
  * updated, or marked as deleted there, without any request of our own.
  */
 import { logActivity } from './activity-log.js';
-import { INDEXED_DB_NAME, REVIEWS_STORE_NAME, REVIEWS_UPDATED_EVENT, getCsfdPathSegmentPattern } from './config.js';
+import { REVIEWS_DB_NAME, REVIEWS_STORE_NAME, REVIEWS_UPDATED_EVENT, getCsfdPathSegmentPattern } from './config.js';
 import { getCurrentProfilePath, parsePageName, parsePageType, parsePageYear } from './ratings-loader.js';
 import { createReviewRecord, hasReviewChanged, readOwnReview } from './reviews-data.js';
 import { getItemFromIndexedDB, saveToIndexedDB } from './storage.js';
@@ -26,7 +26,7 @@ export async function syncReviewFromPage() {
   const base = createReviewRecord(location.pathname, userSlug);
   if (!base) return 'unchanged';
 
-  const existing = await getItemFromIndexedDB(INDEXED_DB_NAME, REVIEWS_STORE_NAME, base.id);
+  const existing = await getItemFromIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, base.id);
   const lastUpdate = new Date().toISOString();
   let result;
   let record;
@@ -49,7 +49,7 @@ export async function syncReviewFromPage() {
     };
   }
 
-  await saveToIndexedDB(INDEXED_DB_NAME, REVIEWS_STORE_NAME, record);
+  await saveToIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, record);
   logActivity('reviews', `Review ${result} from film page: ${record.name} (${record.movieId})`);
   window.dispatchEvent(new CustomEvent(REVIEWS_UPDATED_EVENT));
   return result;

@@ -60,7 +60,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/storage-groups.js` | Groups, Czech names and search for the keys in that modal; menu switches come from `MENU_CONFIG`, other new `cc_*` keys need an entry in `KNOWN_KEYS` |
 | `src/ratings-loader.js` | One newest-first sweep over the user's ČSFD ratings pages (50–500 ms jitter per page): stops by itself when the local count equals the ČSFD total, Stop keeps what was loaded, only a sweep that reaches the last page marks ratings missing on ČSFD as deleted. Also the resumable computed-ratings loader. |
 | `src/reviews-data.js` | Pure: reading the user's own reviews from ČSFD pages (list and film page), review records, change detection |
-| `src/reviews-loader.js` | "Načíst recenze": newest-first sweep over the user's reviews list, stops at the first unchanged page once the count matches; Shift+click reads everything. Reviews gone from ČSFD keep their text, `deleted: true` |
+| `src/reviews-loader.js` | "Načíst z ČSFD → Recenze": newest-first sweep over the user's reviews list, stops at the first unchanged page once the count matches; Shift+click reads everything. Reviews gone from ČSFD keep their text, `deleted: true` |
 | `src/reviews-page.js` | Adds/updates/marks the stored review from the film's review page (no request of its own) |
 | `src/ratings-check.js` | "Kontrola" in the ratings table: full read-only sweep of the ČSFD ratings list compared with IndexedDB, report kept in `localStorage` until cleared, "Opravit" writes the fixable differences, "!" alerts on the table and menu buttons |
 | `src/activity-log.js` | Local activity log (levels debug/info/warn/error, debug only with DEV on, 2000 entries, user names and non-ČSFD URLs stripped), `runLogged()` wrapper that logs a feature step as OK/failed, uncaught-error capture, setting-change logging with a 2 s "changed back?" recheck |
@@ -87,7 +87,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 ### Data flow for ratings
 
 - Ratings are stored in IndexedDB (`CC-Ratings` / `ratings` store) as records keyed by a composite ID (`{movieId}-{userSlug}`).
-- The user's reviews live in a second store (`reviews`, same composite ID). Join them by `movieId`; there is no "has review" flag on ratings, because loading replaces whole rating records. Reviews are not cloud-synced. In the CSV the review text is always the last column.
+- The user's reviews live in their own database (`CC-Reviews` / `reviews`, same composite ID): never add a store to `CC-Ratings`, tabs still running an older script version block the upgrade and hang both. Join them by `movieId`; there is no "has review" flag on ratings, because loading replaces whole rating records. Reviews are not cloud-synced. In the CSV the review text is always the last column.
 - `ratings-loader.js` scrapes ČSFD pages → saves to IndexedDB → fires `cc-ratings-updated`.
 - `csfd.js` reads from IndexedDB on init and merges into `this.stars` (keyed by numeric movieId).
 - Cloud sync (`ratings-sync.js` + `supabase-api.js`) uses a token-per-user model; conflicts surface a modal before any overwrite.

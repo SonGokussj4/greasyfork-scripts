@@ -417,18 +417,18 @@ function setLoadButtonMode(button, mode) {
   const labelEl = getButtonLabelElement(button);
   if (mode === 'running') {
     button.disabled = false;
-    labelEl.textContent = 'Zastavit načítání';
+    labelEl.textContent = 'Zastavit';
     return;
   }
 
   if (mode === 'stopping') {
     button.disabled = true;
-    labelEl.textContent = 'Zastavuji…';
+    labelEl.textContent = 'Čekejte…';
     return;
   }
 
   button.disabled = false;
-  labelEl.textContent = 'Načíst hodnocení';
+  labelEl.textContent = 'Hodnocení';
 }
 
 // Ratings loads are no longer resumable; drop state left behind by older versions.
@@ -1064,24 +1064,24 @@ export function initializeRatingsLoader(rootElement) {
     const labelEl = getButtonLabelElement(computedButton);
     if (mode === 'running') {
       computedButton.disabled = false;
-      labelEl.textContent = 'Pozastavit dopočet';
+      labelEl.textContent = 'Pozastavit';
       return;
     }
 
     if (mode === 'pausing') {
       computedButton.disabled = true;
-      labelEl.textContent = 'Pozastavuji…';
+      labelEl.textContent = 'Čekejte…';
       return;
     }
 
     if (mode === 'resume') {
       computedButton.disabled = false;
-      labelEl.textContent = 'Pokračovat v dopočtu';
+      labelEl.textContent = 'Pokračovat';
       return;
     }
 
     computedButton.disabled = false;
-    labelEl.textContent = 'Načíst spočtené';
+    labelEl.textContent = 'Spočtené';
   };
 
   const runLoad = async ({ sweepToEnd: requestedSweepToEnd = false } = {}) => {

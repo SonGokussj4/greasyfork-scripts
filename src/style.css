@@ -440,12 +440,17 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
 
 .cc-settings-actions {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 5px;
+}
+
+.cc-load-title {
+    margin-bottom: 5px;
 }
 
 .cc-settings-actions .cc-button {
     width: 100%;
+    padding-inline: 4px;
     min-width: 0;
 }
 

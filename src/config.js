@@ -9,6 +9,9 @@ export const WHATS_NEW_VERSION_KEY = 'cc_whats_new_version';
 export const NUM_RATINGS_PER_PAGE = 50;
 export const INDEXED_DB_NAME = 'CC-Ratings';
 export const RATINGS_STORE_NAME = 'ratings';
+// A database of its own: a new store in CC-Ratings would need an upgrade, and tabs still running an
+// older version of the script would block it.
+export const REVIEWS_DB_NAME = 'CC-Reviews';
 export const REVIEWS_STORE_NAME = 'reviews';
 export const REVIEWS_UPDATED_EVENT = 'cc-reviews-updated';
 export const RATINGS_TOTAL_CACHE_KEY = 'cc_ratings_total_cache_v1';

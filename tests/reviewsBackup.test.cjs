@@ -10,7 +10,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const USER = '1-me';
-const DB = ['CC-Ratings', 'reviews'];
+const DB = ['CC-Reviews', 'reviews'];
 const PER_PAGE = 2;
 const PROFILE_LINK = `<a class="profile initialized" href="/uzivatel/${USER}/prehled/">me</a>`;
 const load = (file) => import(pathToFileURL(path.resolve(__dirname, '../src', file)).href);
@@ -180,16 +180,18 @@ describe('film review page', () => {
   });
 });
 
-test('a database from an older version gets the reviews store and keeps the ratings', async () => {
-  const oldDb = await new Promise((resolve) => {
-    const request = indexedDB.open('old-db', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('ratings', { keyPath: 'id' }).put({ id: 'a' });
+test('each database has one connection, and it lets another tab upgrade', async () => {
+  const open = jest.spyOn(indexedDB, 'open');
+  await Promise.all([1, 2, 3].map((id) => storage.saveToIndexedDB('other-db', 'items', { id })));
+  expect(open).toHaveBeenCalledTimes(1);
+  open.mockRestore();
+  expect((await storage.getAllFromIndexedDB(...DB)).length).toBe(0);
+
+  const upgraded = await new Promise((resolve, reject) => {
+    const request = indexedDB.open('other-db', 9);
+    request.onblocked = () => reject(new Error('blocked'));
     request.onsuccess = () => resolve(request.result);
   });
-  oldDb.close();
-  jest.resetModules();
-  const fresh = await load('storage.js');
-  await fresh.saveToIndexedDB('old-db', 'reviews', { id: 'r' });
-  expect(await fresh.getAllFromIndexedDB('old-db', 'ratings')).toEqual([{ id: 'a' }]);
-  expect(await fresh.getItemFromIndexedDB('old-db', 'reviews', 'r')).toEqual({ id: 'r' });
+  upgraded.close();
+  expect((await storage.getAllFromIndexedDB('other-db', 'items')).length).toBe(3);
 });
