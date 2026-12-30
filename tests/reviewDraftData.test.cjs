@@ -135,6 +135,10 @@ describe('isDraftPublished', () => {
     expect(isDraftPublished(published, { 1: `<p>${published}</p><p>One more paragraph.</p>` })).toBe(false);
   });
 
+  test('named entities from TinyMCE match the published letters', () => {
+    expect(isDraftPublished('Příliš dlouhá recenze filmu', { 1: '<p>Př&iacute;li&scaron; dlouh&aacute; recenze filmu</p>' })).toBe(true);
+  });
+
   test('false for empty published text', () => {
     expect(isDraftPublished('', { 1: 'anything long enough to compare' })).toBe(false);
   });

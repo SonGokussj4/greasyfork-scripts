@@ -42,6 +42,14 @@ export function parseLanguageIndex(name) {
   return match ? match[1] : null;
 }
 
+/** TinyMCE writes accented letters as named entities (&iacute;), a textarea decodes them all. */
+function decodeEntities(text) {
+  if (!text.includes('&')) return text;
+  const area = document.createElement('textarea');
+  area.innerHTML = text;
+  return area.value;
+}
+
 /**
  * Collapse rich-text review HTML to a comparable plain-text signature:
  * decode the handful of entities ČSFD emits, drop tags, collapse whitespace,
@@ -51,16 +59,11 @@ export function parseLanguageIndex(name) {
  * @returns {string}
  */
 export function normalizeReviewText(html) {
-  return String(html ?? '')
+  const text = String(html ?? '')
     .replace(/<br\s*\/?>(?=\s*\S)/gi, ' ')
     .replace(/<\/(p|div|li|h[1-6])>/gi, ' ')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/<[^>]*>/g, ' ');
+  return decodeEntities(text)
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
@@ -73,16 +76,12 @@ export function normalizeReviewText(html) {
  * @returns {string}
  */
 export function htmlToPlainText(html) {
-  return String(html ?? '')
+  const text = String(html ?? '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/<[^>]*>/g, '');
+  return decodeEntities(text)
+    .replace(/\u00a0/g, ' ')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

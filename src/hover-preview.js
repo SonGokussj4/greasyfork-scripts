@@ -30,6 +30,7 @@ let pendingLoadingIndicators = 0;
 let longPressState = null;
 let suppressNextClick = false;
 let showTimer = null;
+let pendingShow = null;
 
 const LONG_PRESS_MS = 450;
 const SHOW_DELAY_MS = 120;
@@ -407,8 +408,21 @@ async function fetchPreviewData(provider, normalizedUrl) {
 
 /** Opens the preview after a short rest on the link, so a mouse that only passes over it opens nothing. */
 function schedulePreview(callback) {
+  cancelScheduledPreview();
+  pendingShow = callback;
+  showTimer = setTimeout(openScheduledPreview, SHOW_DELAY_MS);
+}
+
+function cancelScheduledPreview() {
   clearTimeout(showTimer);
-  showTimer = setTimeout(callback, SHOW_DELAY_MS);
+  pendingShow = null;
+}
+
+/** Opens the waiting preview now; resolves once it is shown. */
+async function openScheduledPreview() {
+  const show = pendingShow;
+  cancelScheduledPreview();
+  await show?.();
 }
 
 async function showPreviewForAnchor(anchor, provider, token) {
@@ -500,7 +514,7 @@ async function showPreviewForAnchorInRoot(anchor, provider, token, root, isSecon
 }
 
 function clearActivePreview() {
-  clearTimeout(showTimer);
+  cancelScheduledPreview();
   restoreSuppressedTitles();
   activeAnchor = null;
   activeProvider = null;
@@ -679,7 +693,7 @@ export function initializeHoverPreviews() {
     'mouseout',
     (event) => {
       const leftAnchor = getAnchorFromTarget(event.target);
-      if (!leftAnchor?.contains(event.relatedTarget)) clearTimeout(showTimer);
+      if (!leftAnchor?.contains(event.relatedTarget)) cancelScheduledPreview();
 
       if (secondaryPreviewRoot?.classList.contains('is-visible')) {
         const fromAnchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
@@ -717,6 +731,10 @@ export function initializeHoverPreviews() {
     'keyup',
     (event) => {
       if (!pinKeyTap.keyup(event)) return;
+      if (pendingShow) {
+        openScheduledPreview().then(pinVisiblePreview);
+        return;
+      }
       if (!pinVisiblePreview()) closeFrozenPreview(getTopFrozenRoot());
     },
     true,

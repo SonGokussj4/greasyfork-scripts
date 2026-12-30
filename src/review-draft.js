@@ -5,8 +5,9 @@
  * survives refreshes, crashes, power loss and failed submits. When the user
  * reopens the review form a small banner offers to restore (or copy) the saved
  * draft. A draft on offer is never overwritten: new text is stored next to it
- * until the user restores or discards it. The draft is cleared automatically once the review is detected at the
- * top of the review list (i.e. the submit actually succeeded).
+ * until the user restores or discards it. The draft is cleared automatically
+ * once the review is detected at the top of the review list (i.e. the submit
+ * actually succeeded).
  *
  * The Csfd page logic stays untouched — this module self-gates on the reviews
  * page and wires itself to ČSFD's native (TinyMCE) review form.
@@ -34,7 +35,7 @@ import {
 
 const REVIEWS_PAGE_REGEX = new RegExp(String.raw`/(?:${getCsfdPathSegmentPattern('reviews')})/`, 'i');
 const SAVE_DEBOUNCE_MS = 800;
-const MAX_OFFERED_DRAFTS = 3;
+const MAX_SHOWN_DRAFTS = 3;
 const ATTACH_POLL_INTERVAL_MS = 300;
 const ATTACH_POLL_MAX_TICKS = 40; // ~12s — TinyMCE can be slow to initialise
 const PUBLISH_CHECK_DELAYS_MS = [700, 1500, 3000, 5000, 8000];
@@ -78,8 +79,9 @@ function createController() {
   let attachPollTimer = null;
   let attachPollTicks = 0;
   let saveTimer = null;
-  let current = null; // { languages, updatedAt } written in this form
+  let current = null; // { draftKey, languages, updatedAt, base } written in this form
   let offered = []; // drafts from earlier, newest first, waiting for Obnovit or Zahodit
+  const removedIds = new Set(); // published, discarded or emptied; must not come back from the storage
   let indicatorEl = null;
   let bannerEl = null;
   let publishTimers = [];
@@ -113,14 +115,33 @@ function createController() {
     const record = readDraft();
     if (!record) return [];
     return [record, ...(record.older || [])]
-      .map(({ languages, updatedAt }) => ({ languages, updatedAt }))
+      .map(({ draftKey, languages, updatedAt, base }) => ({
+        draftKey: draftKey || String(updatedAt),
+        languages,
+        updatedAt,
+        base,
+      }))
       .filter((draft) => draftHasContent(draft.languages));
   }
 
+  function forgetDraft(draft) {
+    removedIds.add(draft.draftKey);
+    offered = offered.filter((item) => item !== draft);
+    if (current === draft) current = null;
+  }
+
   /** The newest text is the record itself, the ones still on offer wait in "older". */
-  function persist(drafts = current ? [current, ...offered] : offered) {
+  function persist() {
     const key = storageKey();
     if (!key) return;
+
+    // Another tab with the same film may have stored its own text since: keep it.
+    const waiting = new Map([...offered, ...readStoredDrafts()].map((draft) => [draft.draftKey, draft]));
+    offered = [...waiting.values()]
+      .filter((draft) => draft.draftKey !== current?.draftKey && !removedIds.has(draft.draftKey))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+
+    const drafts = current ? [current, ...offered] : offered;
     if (drafts.length === 0) {
       removeDraft();
       return;
@@ -133,6 +154,17 @@ function createController() {
       older: drafts.slice(1),
     };
     if (!trySetItem(key, JSON.stringify(record))) console.error('[CC] Failed to persist review draft: storage is full');
+  }
+
+  /** "base" is the review published while this was written: as long as it is there, the draft was not sent. */
+  function storeCurrent(languages) {
+    current = {
+      draftKey: current?.draftKey || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      languages,
+      updatedAt: Date.now(),
+      base: normalizeReviewText(getPublishedReviewText()),
+    };
+    persist();
   }
 
   function removeDraft() {
@@ -199,14 +231,13 @@ function createController() {
     const languages = collectLanguages();
     if (!draftHasContent(languages) || isFormUntouched(languages)) {
       if (current) {
-        current = null;
+        forgetDraft(current);
         persist();
       }
       setStatus('idle');
       return;
     }
-    current = { languages, updatedAt: Date.now() };
-    persist();
+    storeCurrent(languages);
     logActivity('draft', `Review draft saved (${draftId})`, 'debug');
     setStatus('saved', current.updatedAt);
   }
@@ -258,6 +289,7 @@ function createController() {
     bannerEl = document.createElement('div');
     bannerEl.className = 'cc-review-draft-banner';
     bannerEl.innerHTML = offered
+      .slice(0, MAX_SHOWN_DRAFTS)
       .map(
         (draft, index) => `
       <div class="cc-review-draft-banner-row">
@@ -298,7 +330,7 @@ function createController() {
     doSave(); // text written since the last save
     const [draft] = offered.splice(index, 1);
     if (!draft) return;
-    // What is in the form now takes the place of the restored draft, so neither text is lost.
+    // What is in the form now stays on offer, so neither text is lost.
     if (current) offered.unshift(current);
     current = draft;
     for (const entry of entries) {
@@ -354,7 +386,7 @@ function createController() {
 
   function discardDraft(index) {
     logActivity('draft', `Review draft discarded by the user (${draftId})`);
-    offered.splice(index, 1);
+    forgetDraft(offered[index]);
     persist();
     renderBanner();
     if (!current) setStatus('idle');
@@ -365,10 +397,9 @@ function createController() {
     if (!enabled || !attachedForm) return;
     const languages = collectLanguages();
     // Persist immediately — the network may drop during submit.
-    if (draftHasContent(languages)) {
-      current = { languages, updatedAt: Date.now() };
-      persist();
-    }
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (draftHasContent(languages) && !isFormUntouched(languages)) storeCurrent(languages);
     logActivity('draft', `Review submitted, waiting for it to appear (${draftId})`);
     setStatus('submitting');
     schedulePublishChecks();
@@ -397,14 +428,17 @@ function createController() {
   function dropPublishedDrafts() {
     const publishedText = getPublishedReviewText();
     if (!publishedText) return false;
-    const stored = readStoredDrafts();
-    const unpublished = stored.filter((draft) => !isDraftPublished(publishedText, draft.languages));
-    if (unpublished.length === stored.length) return false;
+    const base = normalizeReviewText(publishedText);
+    const published = readStoredDrafts().filter(
+      (draft) => draft.base !== base && isDraftPublished(publishedText, draft.languages),
+    );
+    if (published.length === 0) return false;
 
-    const isLeft = (draft) => unpublished.some(({ updatedAt }) => updatedAt === draft.updatedAt);
-    if (current && !isLeft(current)) current = null;
-    offered = offered.filter(isLeft);
-    persist(unpublished);
+    for (const { draftKey } of published) {
+      removedIds.add(draftKey);
+      if (current?.draftKey === draftKey) current = null;
+    }
+    persist();
     return true;
   }
 
@@ -448,7 +482,7 @@ function createController() {
 
     startAttachPolling();
     setStatus('idle');
-    offered = readStoredDrafts().slice(0, MAX_OFFERED_DRAFTS);
+    offered = readStoredDrafts();
     if (offered.length > 0) logActivity('draft', `Saved review draft offered for restore (${draftId})`);
     renderBanner();
   }
@@ -545,6 +579,11 @@ function createController() {
     // Reopening the form (native "Přidat/Upravit recenzi" / edit pencil) should
     // re-surface the restore banner for a draft saved earlier this session.
     document.addEventListener('click', onPossibleOpenClick, true);
+
+    // Text typed just before leaving the page.
+    window.addEventListener('pagehide', () => {
+      if (saveTimer) doSave();
+    });
 
     const root = document.querySelector('div.page-content') || document.body;
     observer = new MutationObserver(handleMutations);

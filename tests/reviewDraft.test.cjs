@@ -101,6 +101,35 @@ test('an edit extending the published review survives a reload', async () => {
   expect(document.querySelectorAll('.cc-review-draft-banner-row')).toHaveLength(1);
 });
 
+test('shortening the published review does not count as sent', async () => {
+  const text = 'Tohle je už zveřejněná recenze filmu.';
+  await start({ published: text, text });
+  type('Tohle je už zveřejněná recenze');
+  document.querySelector('.page-content').append(document.createElement('p'));
+  await Promise.resolve();
+  jest.advanceTimersByTime(1000);
+  expect(stored().languages[1]).toBe('Tohle je už zveřejněná recenze');
+  await start({ published: 'Tohle je už zveřejněná recenze' });
+  expect(stored()).toBeNull();
+});
+
+test('more than three drafts: none is dropped', async () => {
+  for (const letter of ['A', 'B', 'C', 'D', 'E']) {
+    await start();
+    type(`Koncept ${letter}`);
+  }
+  expect(stored().older).toHaveLength(4);
+});
+
+test('text stored by another tab meanwhile is kept', async () => {
+  await start();
+  type('Moje karta');
+  localStorage.setItem(KEY, JSON.stringify({ draftKey: 'other', languages: { 1: 'Druhá karta' }, updatedAt: 5 }));
+  type('Moje karta dál');
+  expect(stored().languages[1]).toBe('Moje karta dál');
+  expect(stored().older.map((d) => d.languages[1])).toEqual(['Druhá karta']);
+});
+
 test('publishing clears the sent text and leaves the older draft', async () => {
   await start({ stored: OLD });
   type('Nový text dost dlouhý na porovnání');

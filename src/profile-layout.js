@@ -30,7 +30,7 @@ export function initializeProfileLayout() {
       new MutationObserver(() => {
         lastRatings.classList.remove('cc-no-ad');
         update();
-      }).observe(slot, { childList: true, subtree: true });
+      }).observe(slot, { childList: true, subtree: true, attributes: true });
     }, AD_LOAD_GRACE_MS);
 
   if (document.readyState === 'complete') start();

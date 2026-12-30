@@ -6,7 +6,7 @@
 
 - Nová tabulka hodnocení: filtry, hledání i podle českého názvu, graf a export do CSV.
 - Záloha vlastních recenzí (Načíst z ČSFD → Recenze). Je v tabulce hodnocení i v CSV, a to i po smazání recenze z ČSFD.
-- Recenze vybraných lidí skryje ikona oka přímo u recenze.
+- Recenze vybraných lidí skryje ikona oka přímo u recenze (po zapnutí „Skrýt recenze lidí“).
 - Na mobilu je u filmu vidět průměr oblíbených a datum vlastního hodnocení.
 
 ### Changed
