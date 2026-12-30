@@ -359,18 +359,10 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     justify-content: center;
     cursor: pointer;
     font-size: 12px;
-    transition: background 0.2s, transform 0.12s;
+    transition: background 0.2s, color 0.2s;
     height: auto;
     font-weight: 600;
     line-height: 1.2;
-}
-
-.cc-button:hover {
-    transform: translateY(-1px);
-}
-
-.cc-button:active {
-    transform: translateY(0);
 }
 
 .cc-button-red {
@@ -392,12 +384,16 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
 
 .cc-button-black:hover,
 .cc-button-black:focus,
-.cc-button-black:active,
-#cc-load-computed-btn:hover {
+.cc-button-black:active {
     background-color: #000000 !important;
     color: #ffffff !important;
     box-shadow: none !important;
     outline: none !important;
+}
+
+/* Lighter, because black on almost black is not visible. */
+.cc-button-black:hover:not(:active) {
+    background-color: #4a4a4a !important;
 }
 
 .cc-button-outline {
@@ -416,7 +412,6 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
 .cc-button-outline:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-    transform: none;
 }
 
 .cc-settings-actions .cc-span-all {
