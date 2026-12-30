@@ -50,7 +50,9 @@ const REFLOW_MS = 140;
 const EDIT_ROW_PX = 166;
 const DRAWER_CLASS = 'cc-home-has-drawer';
 // Cards of the hidden panels, width as .cc-home-card in style.css.
+const CARD_PX = 232;
 const CARD_SCALE = 0.47;
+const SIDE_BOX_PX = 289;
 const CARD_HEADER_PX = 36;
 // After hiding a panel the next one slides under the mouse, a double click must not hide it too.
 const TOGGLE_PAUSE_MS = 300;
@@ -344,12 +346,13 @@ export function openHomeEdit() {
   });
   // A mouse wheel only scrolls up and down, the cards lie side by side.
   const cards = bar.querySelector('.cc-home-cards');
-  cards.addEventListener('scroll', hideZoom);
+  cards.addEventListener('touchmove', hideZoom, { passive: true });
   cards.addEventListener(
     'wheel',
     (event) => {
       if (cards.scrollWidth <= cards.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       event.preventDefault();
+      hideZoom();
       cards.scrollLeft += event.deltaY;
     },
     { passive: false },
@@ -450,7 +453,6 @@ function renderEditControls(units, shown) {
 function renderHiddenCards(units) {
   const cards = document.querySelector('.cc-home-cards');
   if (!cards) return;
-  hideZoom();
   const hiddenList = readHiddenHomePanels();
   const hidden = units.filter(({ panel }) => panel && isHomePanelHidden(hiddenList, panel));
   const absent = hiddenList.filter((title) => !units.some(({ panel }) => panel && isHomePanelHidden([title], panel)));
@@ -462,6 +464,7 @@ function renderHiddenCards(units) {
   ];
   // Cards are left alone when nothing changed: moving them would reset the scroll position.
   if (next.length !== cards.children.length || next.some((card, index) => card !== cards.children[index])) {
+    hideZoom();
     cards.replaceChildren(...next);
   }
   updateDrawer();
@@ -521,7 +524,8 @@ function createPanelCopy({ header, wrapper, isVideo }) {
   const box = header.closest('.updated-box, .box, .updated-box-homepage-video') || wrapper;
   const isWide = isVideo || Boolean(box.closest('.column-100, .updated-box-group'));
   const copy = document.createElement('div');
-  copy.style.width = `${isWide ? 1000 : 492}px`;
+  const isSide = Boolean(box.closest('.row-fixheight-first > .column-30'));
+  copy.style.width = `${isWide ? 1000 : isSide ? SIDE_BOX_PX : 492}px`;
   copy.inert = true;
   copy.append(copyWithoutBehavior(box));
   return copy;
@@ -560,8 +564,10 @@ function placeCardContent(card) {
   const content = card.querySelector('.cc-home-card-content:not(.is-empty)');
   if (!content) return;
   const ownHeader = content.querySelector('.updated-box-header, .box-header');
-  const top = CARD_HEADER_PX - (ownHeader?.offsetHeight || 0) * CARD_SCALE;
-  content.style.transform = `translateY(${top}px) scale(${CARD_SCALE})`;
+  // Narrow panels fill the whole card.
+  const scale = Math.max(CARD_SCALE, CARD_PX / content.offsetWidth);
+  const top = CARD_HEADER_PX - (ownHeader?.offsetHeight || 0) * scale;
+  content.style.transform = `translateY(${top}px) scale(${scale})`;
 }
 
 function announce(text) {
@@ -826,6 +832,19 @@ function renderWidthHandle(shown) {
   handle.style.height = `${trailers.offsetHeight}px`;
 }
 
+/** ČSFD's slider gives its slides no width in a hidden panel: the visible ones share the row instead. */
+function repairSlider(track) {
+  if (parseFloat(track.style.width) !== 0) return;
+  const slides = [...track.children];
+  const active = slides.filter((slide) => slide.matches('.slick-active'));
+  const visible = active.length > 0 ? active : slides.slice(0, 1);
+  slides.filter((slide) => !visible.includes(slide)).forEach((slide) => slide.remove());
+  track.style.cssText = 'display: flex; width: 100%;';
+  visible.forEach((slide) => {
+    slide.style.cssText = `width: ${100 / visible.length}%;`;
+  });
+}
+
 /** Copy of a panel for looking at only. */
 function copyWithoutBehavior(element) {
   const copy = element.cloneNode(true);
@@ -833,6 +852,7 @@ function copyWithoutBehavior(element) {
     .querySelectorAll('script, iframe, video, .cc-home-cover, .cc-hide-panel-btn, .cc-hide-video-btn')
     .forEach((child) => child.remove());
   [copy, ...copy.querySelectorAll('[id]')].forEach((child) => child.removeAttribute('id'));
+  copy.querySelectorAll('.slick-track').forEach(repairSlider);
   copy.classList.remove('cc-home-unit', 'is-slot');
   copy.style.display = '';
   return copy;
