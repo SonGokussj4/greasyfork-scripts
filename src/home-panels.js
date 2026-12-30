@@ -67,7 +67,7 @@ const PANEL_HEADERS_SELECTOR = `
   .page-content .updated-box-header > h2,
   .page-content .updated-box-header > p,
   .page-content .updated-box-header-with-checkbox > h2,
-  .updated-box-homepage-video,
+  .page-content .updated-box-homepage-video,
   .page-content .updated-box-banner p,
   .page-content .updated-box-banner-mobile p
 `;
@@ -116,6 +116,7 @@ export function isHomePanelHidden(hiddenList, { key, sharedKey }) {
 
 /** Replaces a shared title in the stored list by the panels it stood for. Needs the whole page. */
 export function migrateHiddenHomePanels() {
+  localStorage.removeItem('cc_hide_panels_collapsed'); // the list used to be in the menu
   const list = readHiddenHomePanels();
   const panels = findHomePanels();
   const next = list.flatMap((title) => {

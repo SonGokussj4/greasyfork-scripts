@@ -49,7 +49,7 @@ export const MENU_CONFIG = [
     category: 'Globální',
     items: [
       {
-        type: 'group',
+        type: 'toggle',
         id: 'cc-hide-home-panels',
         storageKey: 'cc_hide_home_panels',
         defaultValue: true,
@@ -61,22 +61,7 @@ export const MENU_CONFIG = [
           text: 'Panely na hlavní stránce lze skrýt a přesunout.\n\n👉 Klikni pro ukázku',
         },
         eventName: 'cc-hidden-panels-updated',
-        groupToggleId: 'cc-hide-panels-group-toggle',
-        groupBodyId: 'cc-hide-panels-group-body',
-        collapsedKey: 'cc_hide_panels_collapsed',
-        callback: 'updateHidePanelsUI',
-        childrenHtml: `
-            <button type="button" id="cc-edit-home-btn" class="cc-button cc-button-red cc-button-small" style="width: 100%; margin-bottom: 8px;" title="Přesunout, skrýt nebo vrátit panely přímo na hlavní stránce">Upravit hlavní stránku</button>
-            <div class="cc-form-field">
-                <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 4px;">
-                    <span title="Zde se zobrazují skryté panely. Pro jejich obnovení klikněte na křížek.">Skryté sekce:</span>
-                    <button type="button" id="cc-restore-all-panels-btn" class="cc-button cc-button-black cc-button-small" style="padding: 4px 8px; font-size: 10px;" title="Obnoví zobrazení všech skrytých panelů na domovské stránce.">Obnovit vše</button>
-                </div>
-                <div class="cc-pill-input-container cc-hide-panels-scroll" id="cc-hide-panels-pill-container" style="min-height: 36px; max-height: 120px; overflow-y: auto; align-items: flex-start; align-content: flex-start; cursor: default; background: #fdfdfd; scrollbar-width: thin;">
-                    <div class="cc-pills" id="cc-hide-panels-pills"></div>
-                    <span id="cc-hide-panels-empty" style="color: #999; font-size: 11px; padding: 2px 4px;">Žádné skryté panely...</span>
-                </div>
-            </div>`,
+        action: { id: 'cc-edit-home-btn', label: 'Upravit hlavní stránku', iconPath: 'M4 20h4L19 9l-4-4L4 16z' },
       },
       {
         type: 'toggle',

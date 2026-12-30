@@ -775,6 +775,32 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     gap: 6px;
 }
 
+/* Small button in the row of a setting, only while the setting is on */
+.cc-setting-action {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #999;
+    cursor: pointer;
+}
+
+.cc-setting-action:hover,
+.cc-setting-action:focus {
+    background: none;
+    color: #ba0305;
+}
+
+.cc-setting-row:has(> .cc-switch input:not(:checked)) .cc-setting-action {
+    display: none;
+}
+
 .cc-info-icon {
     color: #a0a0a0;
     display: inline-flex;
@@ -4214,33 +4240,113 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
     box-sizing: border-box;
 }
 
-.cc-home-edit-actions,
-.cc-home-hidden {
+.cc-home-edit-actions {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 9px;
 }
 
-.cc-home-edit-actions {
-    justify-content: center;
+.cc-home-drawer {
+    margin-bottom: 10px;
 }
 
-.cc-home-hidden {
-    margin-bottom: 8px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.cc-home-hidden[hidden] {
+.cc-home-drawer[hidden],
+.cc-home-drawer.is-collapsed .cc-home-cards {
     display: none;
 }
 
-.cc-home-hidden-list {
+/* With cards the bar takes the whole width of the window */
+.cc-home-has-drawer .cc-home-edit-bar {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    max-width: none;
+    border-radius: 0;
+    transform: none;
+}
+
+.cc-home-has-drawer.cc-home-edit {
+    padding-bottom: 260px;
+}
+
+.cc-home-drawer-header {
     display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    max-height: 62px;
-    overflow-y: auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.cc-home-cards {
+    display: flex;
+    gap: 12px;
+    margin-top: 8px;
+    padding-bottom: 6px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #888 transparent;
+}
+
+.cc-home-card {
+    position: relative;
+    flex: none;
+    width: 232px;
+    height: 128px;
+    border-radius: 8px;
+    background: #f7f7f7;
+    color: #1a1a1a;
+    overflow: hidden;
+    user-select: none;
+}
+
+.cc-home-card.is-draggable {
+    cursor: grab;
+}
+
+.cc-home-card.is-lifted {
+    opacity: 0.35;
+}
+
+.cc-home-card-header {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 4px 0 10px;
+    background: #ebebeb;
+    font-weight: 600;
+    box-sizing: border-box;
+}
+
+.cc-home-card-header span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cc-home-card-content {
+    transform-origin: 0 0;
+    pointer-events: none;
+}
+
+.cc-home-card-content.is-empty {
+    padding: 50px 10px 0;
+    color: #777;
+    font-size: 12px;
+}
+
+.dark-mode .cc-home-card {
+    background: #212121;
+    color: #e0e0e0;
+}
+
+.dark-mode .cc-home-card-header {
+    background: #2b2b2b;
 }
 
 .cc-home-edit-bar button {
@@ -4267,8 +4373,13 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
     height: 16px;
 }
 
-.cc-home-hidden-list button {
-    font-weight: 400;
+.cc-home-edit-bar .cc-home-drawer-header button {
+    padding: 0 4px;
+    border-color: transparent;
+}
+
+.cc-home-drawer.is-collapsed [data-cc-home-collapse] svg {
+    transform: rotate(180deg);
 }
 
 .cc-home-edit-bar button:hover,
@@ -4276,6 +4387,19 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
     border-color: #fff;
     background: rgba(255, 255, 255, 0.14);
     color: #fff;
+}
+
+.cc-home-edit-bar .cc-home-card button {
+    width: 30px;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    color: #ba0305;
+}
+
+.cc-home-edit-bar .cc-home-card button svg {
+    width: 20px;
+    height: 20px;
 }
 
 .cc-home-edit-bar button.is-primary {
@@ -4300,17 +4424,6 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-}
-
-.cc-home-preview {
-    position: fixed;
-    z-index: 10060;
-    overflow: hidden;
-    border: 1px solid #bbb;
-    border-radius: 8px;
-    background: #fff;
-    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3);
-    pointer-events: none;
 }
 
 @media screen and (max-width: 750px) {

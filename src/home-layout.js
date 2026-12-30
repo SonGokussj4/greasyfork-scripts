@@ -31,7 +31,6 @@ import {
 import {
   createHomePanelsVisibilitySync,
   findHomePanels,
-  homePanelsListIncludes,
   isHomePanelHidden,
   readHiddenHomePanels,
   setHomePanelHidden,
@@ -49,6 +48,10 @@ const SCROLL_EDGE_PX = 70;
 const REFLOW_MS = 140;
 // Height of a panel in the edit mode with the space under it, see .cc-home-unit in style.css.
 const EDIT_ROW_PX = 166;
+const DRAWER_CLASS = 'cc-home-has-drawer';
+// Cards of the hidden panels, width as .cc-home-card in style.css.
+const CARD_SCALE = 0.47;
+const CARD_HEADER_PX = 36;
 // After hiding a panel the next one slides under the mouse, a double click must not hide it too.
 const TOGGLE_PAUSE_MS = 300;
 
@@ -61,12 +64,14 @@ const ICONS = Object.freeze({
     '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20L20 4"/>',
   ),
   width: svg('<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>'),
+  chevron: svg('<path d="M6 9l6 6 6-6"/>'),
   undo: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
 });
 
 let undoStack = [];
 let dragState = null;
-let lastToggleAt = 0;
+let lastToggleAt = -Infinity;
+let isDrawerCollapsed = false;
 let lastTrailersSpan = TRAILERS_COLUMNS;
 
 export function isOnHomepage() {
@@ -264,13 +269,16 @@ function remember() {
 }
 
 function undo() {
+  if (undoStack.length > 0) animateReflow(restoreLastSnapshot);
+}
+
+function restoreLastSnapshot() {
   const snapshot = undoStack.pop();
-  if (!snapshot) return;
   STORED_KEYS.forEach((key, index) => {
     if (snapshot[index] === null) localStorage.removeItem(key);
     else trySetItem(key, snapshot[index]);
   });
-  animateReflow(notifyPanelsChanged);
+  notifyPanelsChanged();
 }
 
 function notifyPanelsChanged() {
@@ -290,7 +298,13 @@ export function openHomeEdit() {
   const bar = document.createElement('div');
   bar.className = 'cc-home-edit-bar';
   bar.innerHTML = `
-    <div class="cc-home-hidden" hidden><span>Skryté:</span><div class="cc-home-hidden-list"></div></div>
+    <div class="cc-home-drawer" hidden>
+      <div class="cc-home-drawer-header">
+        <button type="button" data-cc-home-collapse>${ICONS.chevron}<span></span></button>
+        <button type="button" data-cc-home-show-all title="Vrátit na stránku všechny skryté panely">Vrátit vše</button>
+      </div>
+      <div class="cc-home-cards"></div>
+    </div>
     <div class="cc-home-edit-actions">
       <span class="cc-home-edit-hint">Panely lze přetáhnout, oko je skryje</span>
       <button type="button" data-cc-home-undo title="Vzít zpět poslední změnu (Ctrl+Z)">${ICONS.undo}Zpět</button>
@@ -306,6 +320,28 @@ export function openHomeEdit() {
     localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
     animateReflow(applyHomeLayout);
   });
+  bar.querySelector('[data-cc-home-show-all]').addEventListener('click', () => {
+    remember();
+    localStorage.removeItem(HIDDEN_PANELS_LIST_KEY);
+    logActivity('settings', 'All homepage panels shown again');
+    animateReflow(notifyPanelsChanged);
+  });
+  isDrawerCollapsed = isNarrow();
+  bar.querySelector('[data-cc-home-collapse]').addEventListener('click', () => {
+    isDrawerCollapsed = !isDrawerCollapsed;
+    updateDrawer();
+  });
+  // A mouse wheel only scrolls up and down, the cards lie side by side.
+  const cards = bar.querySelector('.cc-home-cards');
+  cards.addEventListener(
+    'wheel',
+    (event) => {
+      if (cards.scrollWidth <= cards.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      cards.scrollLeft += event.deltaY;
+    },
+    { passive: false },
+  );
   document.body.appendChild(bar);
   document.addEventListener('keydown', handleEditKeydown, true);
 
@@ -317,7 +353,7 @@ export function closeHomeEdit() {
   if (!isEditingHome()) return;
   endDrag();
   undoStack = [];
-  document.body.classList.remove(EDIT_CLASS);
+  document.body.classList.remove(EDIT_CLASS, DRAWER_CLASS);
   document.querySelectorAll('.cc-home-edit-bar, .cc-home-cover, .cc-home-width').forEach((element) => element.remove());
   document.querySelectorAll('.cc-home-unit, .cc-home-unnamed').forEach((element) => {
     element.classList.remove('cc-home-unit', 'cc-home-unnamed');
@@ -386,7 +422,7 @@ function renderEditControls(units, shown) {
     element.append(cover);
   });
 
-  renderHiddenList(units);
+  if (!dragState) renderHiddenCards(units);
   renderWidthHandle(shown);
   const isChanged = readHomeOrder().length > 0 || areTrailersWide();
   const setDisabled = (selector, isDisabled) => {
@@ -397,20 +433,79 @@ function renderEditControls(units, shown) {
   setDisabled('[data-cc-home-undo]', undoStack.length === 0);
 }
 
-function renderHiddenList(units) {
-  const list = document.querySelector('.cc-home-hidden-list');
-  if (!list) return;
+/** Drawer with a card for each hidden panel, also for those ČSFD does not show today. */
+function renderHiddenCards(units) {
+  const cards = document.querySelector('.cc-home-cards');
+  if (!cards) return;
   const hiddenList = readHiddenHomePanels();
   const hidden = units.filter(({ panel }) => panel && isHomePanelHidden(hiddenList, panel));
-  list.parentElement.hidden = hidden.length === 0;
-  list.replaceChildren(
-    ...hidden.map(({ key, panel }) => {
-      const button = createIconButton('', ICONS.eyeOff, 'Vrátit na stránku', `Vrátit ${panel.label}`);
-      button.prepend(panel.label);
-      button.addEventListener('click', (event) => toggleHidden(key, false, event));
-      return button;
-    }),
-  );
+  const absent = hiddenList.filter((title) => !units.some(({ panel }) => panel && isHomePanelHidden([title], panel)));
+
+  const existing = new Map([...cards.children].map((card) => [card.dataset.ccKey, card]));
+  const next = [
+    ...hidden.map(({ key, panel }) => existing.get(key) || createHiddenCard(key, panel)),
+    ...absent.map((title) => existing.get(title) || createHiddenCard(title, null)),
+  ];
+  // Cards are left alone when nothing changed: moving them would reset the scroll position.
+  if (next.length !== cards.children.length || next.some((card, index) => card !== cards.children[index])) {
+    cards.replaceChildren(...next);
+  }
+  updateDrawer();
+}
+
+function updateDrawer() {
+  const drawer = document.querySelector('.cc-home-drawer');
+  const count = drawer.querySelector('.cc-home-cards').children.length;
+  drawer.hidden = count === 0;
+  drawer.classList.toggle('is-collapsed', isDrawerCollapsed);
+  document.body.classList.toggle(DRAWER_CLASS, count > 0 && !isDrawerCollapsed);
+  // Heights can be measured only while the cards are visible.
+  if (!isDrawerCollapsed) drawer.querySelectorAll('.cc-home-card').forEach(placeCardContent);
+  const collapse = drawer.querySelector('[data-cc-home-collapse]');
+  collapse.querySelector('span').textContent = `Skryté panely (${count})`;
+  collapse.title = isDrawerCollapsed ? 'Rozbalit' : 'Sbalit';
+  collapse.setAttribute('aria-expanded', String(!isDrawerCollapsed));
+}
+
+function createHiddenCard(key, panel) {
+  const label = panel?.label || key;
+  const card = document.createElement('div');
+  card.className = 'cc-home-card';
+  card.dataset.ccKey = key;
+  const header = document.createElement('div');
+  header.className = 'cc-home-card-header';
+  const title = document.createElement('span');
+  title.textContent = label;
+  title.title = label;
+  const eye = createIconButton('', ICONS.eyeOff, 'Vrátit na stránku', `Vrátit ${label}`);
+  eye.addEventListener('click', (event) => toggleHidden(key, false, event));
+  header.append(title, eye);
+
+  const content = document.createElement('div');
+  content.className = 'cc-home-card-content';
+  if (panel) {
+    const box = panel.header.closest('.updated-box, .box, .updated-box-homepage-video') || panel.wrapper;
+    const isWide = Boolean(box.closest('.column-100, .updated-box-group'));
+    content.style.width = `${isWide ? 1000 : 492}px`;
+    content.inert = true;
+    content.append(copyWithoutBehavior(box));
+    card.addEventListener('pointerdown', startDrag);
+    card.classList.add('is-draggable');
+  } else {
+    content.classList.add('is-empty');
+    content.textContent = 'Dnes na stránce není';
+  }
+  card.append(content, header);
+  return card;
+}
+
+/** The panel's own header hides under the header of the card. */
+function placeCardContent(card) {
+  const content = card.querySelector('.cc-home-card-content:not(.is-empty)');
+  if (!content) return;
+  const ownHeader = content.querySelector('.updated-box-header, .box-header');
+  const top = CARD_HEADER_PX - (ownHeader?.offsetHeight || 0) * CARD_SCALE;
+  content.style.transform = `translateY(${top}px) scale(${CARD_SCALE})`;
 }
 
 function announce(text) {
@@ -468,17 +563,18 @@ function moveByKey(event) {
 // ── Dragging ─────────────────────────────────────────────────────────────────
 
 function startDrag(event) {
-  if (event.button !== 0 || dragState || event.target.closest('.cc-home-toggle')) return;
+  if (event.button !== 0 || dragState || event.target.closest('.cc-home-toggle, .cc-home-card button')) return;
   // A finger on the panel scrolls the page, on the arrows it drags.
   if (event.pointerType === 'touch' && !event.target.closest('.cc-home-handle')) return;
 
-  const cover = event.currentTarget;
+  const source = event.currentTarget;
   const { clientX: x, clientY: y } = event;
-  dragState = { cover, key: cover.dataset.ccKey, x, y, startX: x, startY: y, order: null };
-  cover.setPointerCapture?.(event.pointerId);
-  cover.addEventListener('pointermove', drag);
-  cover.addEventListener('pointerup', drop);
-  cover.addEventListener('pointercancel', cancelDrag);
+  const isFromDrawer = source.matches('.cc-home-card');
+  dragState = { source, isFromDrawer, key: source.dataset.ccKey, x, y, startX: x, startY: y, order: null };
+  source.setPointerCapture?.(event.pointerId);
+  source.addEventListener('pointermove', drag);
+  source.addEventListener('pointerup', drop);
+  source.addEventListener('pointercancel', cancelDrag);
 }
 
 function drag(event) {
@@ -494,7 +590,16 @@ function drag(event) {
 
 /** The card under the mouse is a copy, the panel itself becomes the marked place where it will land. */
 function liftCard() {
-  const { cover, startX, startY } = dragState;
+  const { source, isFromDrawer, key, startX, startY } = dragState;
+  if (isFromDrawer) {
+    // The panel goes to its old place on the page and is dragged from there.
+    remember();
+    animateReflow(() => setHomePanelHidden(key, false));
+    source.classList.add('is-lifted');
+  }
+  const cover = isFromDrawer
+    ? [...document.querySelectorAll('.cc-home-cover')].find((element) => element.dataset.ccKey === key)
+    : source;
   const unit = cover.parentElement;
   const rect = cover.getBoundingClientRect();
   const ghost = document.createElement('div');
@@ -507,14 +612,15 @@ function liftCard() {
 
   const items = toVisualOrder(getShownItems(), getLayoutOptions());
   Object.assign(dragState, {
+    unit,
     ghost,
     items,
     startItems: items,
     order: items.map(({ key }) => key),
     width: rect.width,
     height: rect.height,
-    grabX: startX - rect.left,
-    grabY: startY - rect.top,
+    grabX: isFromDrawer ? rect.width / 2 : startX - rect.left,
+    grabY: isFromDrawer ? CARD_HEADER_PX / 2 : startY - rect.top,
     scrollTimer: setInterval(scrollAtEdge, 16),
   });
   unit.classList.add('is-slot');
@@ -539,9 +645,16 @@ function updateDrag() {
   animateReflow(applyHomeLayout);
 }
 
+function isOverDrawer() {
+  return dragState.y >= document.querySelector('.cc-home-edit-bar').getBoundingClientRect().top;
+}
+
 function scrollAtEdge() {
   const { y } = dragState;
-  const fromBottom = window.innerHeight - y;
+  if (dragState.isFromDrawer && isOverDrawer()) return;
+  const drawer = document.querySelector(`.${DRAWER_CLASS} .cc-home-edit-bar`);
+  const bottom = drawer ? drawer.getBoundingClientRect().top : window.innerHeight;
+  const fromBottom = Math.max(0, bottom - y);
   const speed = y < SCROLL_EDGE_PX ? y - SCROLL_EDGE_PX : Math.max(0, SCROLL_EDGE_PX - fromBottom);
   if (!speed) return;
   window.scrollBy(0, speed / 4);
@@ -549,31 +662,42 @@ function scrollAtEdge() {
 }
 
 function drop() {
-  const { items, startItems, key } = dragState;
+  const { items, startItems, key, isFromDrawer } = dragState;
+  if (items && isFromDrawer && isOverDrawer()) {
+    cancelDrag();
+    return;
+  }
   endDrag();
   if (!items) return;
   const keys = toVisualOrder(items, getLayoutOptions()).map((item) => item.key);
-  if (keys.every((item, index) => item === startItems[index].key)) applyHomeLayout();
+  if (isFromDrawer) {
+    // Returning the panel and its place are one step for "Zpět", remembered in liftCard().
+    saveOrder(keys);
+    applyHomeLayout();
+  } else if (keys.every((item, index) => item === startItems[index].key)) applyHomeLayout();
   else setHomeOrder(keys, key);
 }
 
 function cancelDrag() {
   if (!dragState) return;
+  const isReturned = dragState.isFromDrawer && dragState.ghost;
   animateReflow(() => {
     endDrag();
-    applyHomeLayout();
+    if (isReturned) restoreLastSnapshot();
+    else applyHomeLayout();
   });
 }
 
 function endDrag() {
   if (!dragState) return;
-  const { cover, ghost, scrollTimer } = dragState;
+  const { source, unit, ghost, scrollTimer } = dragState;
   clearInterval(scrollTimer);
   ghost?.remove();
-  cover.parentElement?.classList.remove('is-slot');
-  cover.removeEventListener('pointermove', drag);
-  cover.removeEventListener('pointerup', drop);
-  cover.removeEventListener('pointercancel', cancelDrag);
+  unit?.classList.remove('is-slot');
+  source.classList.remove('is-lifted');
+  source.removeEventListener('pointermove', drag);
+  source.removeEventListener('pointerup', drop);
+  source.removeEventListener('pointercancel', cancelDrag);
   dragState = null;
 }
 
@@ -649,43 +773,4 @@ function copyWithoutBehavior(element) {
   [copy, ...copy.querySelectorAll('[id]')].forEach((child) => child.removeAttribute('id'));
   copy.style.display = '';
   return copy;
-}
-
-// ── Preview for the list of hidden panels in the menu ────────────────────────
-
-const PREVIEW_SCALE = 0.55;
-
-export function hideHomePanelPreview() {
-  document.querySelector('.cc-home-preview')?.remove();
-}
-
-/** Small copy of the panel beside the menu; the page has to have the panel, elsewhere nothing shows. */
-export function showHomePanelPreview(title, anchor) {
-  hideHomePanelPreview();
-  const panel = findHomePanels().find(({ key }) => homePanelsListIncludes([title], key));
-  if (!panel) return;
-
-  const box = panel.header.closest('.updated-box, .box, .updated-box-homepage-video') || panel.wrapper;
-  const isWide = Boolean(box.closest('.column-100, .updated-box-group'));
-  const width = isWide ? 1000 : 492;
-  const scale = isWide ? PREVIEW_SCALE / 1.6 : PREVIEW_SCALE;
-
-  const copy = copyWithoutBehavior(box);
-
-  const preview = document.createElement('div');
-  preview.className = 'cc-home-preview';
-  preview.setAttribute('aria-hidden', 'true');
-  const scaled = document.createElement('div');
-  scaled.style.cssText = `width: ${width}px; transform: scale(${scale}); transform-origin: 0 0;`;
-  scaled.append(copy);
-  preview.append(scaled);
-  document.body.append(preview);
-
-  const height = Math.min(scaled.offsetHeight * scale, 320);
-  preview.style.width = `${width * scale}px`;
-  preview.style.height = `${height}px`;
-  const menu = (anchor.closest('.dropdown-content') || anchor).getBoundingClientRect();
-  const left = menu.left - width * scale - 14;
-  preview.style.left = `${left >= 8 ? left : Math.min(menu.right + 12, window.innerWidth - width * scale - 14)}px`;
-  preview.style.top = `${Math.max(8, Math.min(anchor.getBoundingClientRect().top - 20, window.innerHeight - height - 14))}px`;
 }

@@ -47,7 +47,7 @@ import {
   SHOW_RATINGS_KEY,
   SHOW_RATINGS_SECTION_COLLAPSED_KEY,
 } from './config.js';
-import { hideHomePanelPreview, openHomeEdit, showHomePanelPreview } from './home-layout.js';
+import { openHomeEdit } from './home-layout.js';
 import { initializeVersionUi, openInfoModal, openVersionInfoModal } from './settings-version.js';
 import { openActivityLogModal } from './activity-log-modal.js';
 import { logActivity, logSettingChange } from './activity-log.js';
@@ -392,12 +392,6 @@ async function addSettingsButton() {
     if (body) body.classList.toggle('is-disabled', !enabled);
   };
 
-  const updateHidePanelsUI = () => {
-    const enabled = getBoolSetting(HIDE_HOME_PANELS_KEY, true);
-    const body = queryMenu('#cc-hide-panels-group-body');
-    if (body) body.classList.toggle('is-disabled', !enabled);
-  };
-
   const updateShowRatingsUI = () => {
     const enabled = getBoolSetting(SHOW_RATINGS_KEY, true);
     const childToggle = queryMenu('#cc-show-ratings-in-reviews');
@@ -466,7 +460,6 @@ async function addSettingsButton() {
 
   // Resolve callback name strings (from settings-config) to the actual functions defined above.
   const CALLBACK_MAP = {
-    updateHidePanelsUI,
     updateShowRatingsUI,
     updateLinkIconsUI,
     updateFilmActionsUI,
@@ -522,6 +515,14 @@ async function addSettingsButton() {
               <span>${escapeHtml(item.label)}</span>
             </span>
           </label>
+          ${
+            item.action
+              ? `
+              <button type="button" class="cc-setting-action" id="${item.action.id}" title="${escapeHtml(item.action.label)}" aria-label="${escapeHtml(item.action.label)}">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="${item.action.iconPath}"/></svg>
+              </button>`
+              : ''
+          }
           ${
             item.infoIcon
               ? `
@@ -790,84 +791,15 @@ async function addSettingsButton() {
   renderPills();
   updateHoverPreviewUI();
   updateHideReviewsUI();
-  updateHidePanelsUI();
   updateLinkIconsUI();
   updateFilmActionsUI();
   updateFilmTabsUI();
   updateShowRatingsUI();
 
-  let currentPanelPills = [];
-  try {
-    const savedPanels = localStorage.getItem(HIDDEN_PANELS_LIST_KEY);
-    if (savedPanels) currentPanelPills = JSON.parse(savedPanels);
-  } catch (e) {}
-
-  const renderPanelPills = () => {
-    const wrapper = queryMenu('#cc-hide-panels-pills');
-    const emptyText = queryMenu('#cc-hide-panels-empty');
-    if (!wrapper || !emptyText) return;
-
-    wrapper.innerHTML = '';
-
-    if (currentPanelPills.length === 0) {
-      emptyText.style.display = 'block';
-    } else {
-      emptyText.style.display = 'none';
-      currentPanelPills.forEach((pill, index) => {
-        const pillEl = document.createElement('span');
-        pillEl.className = 'cc-pill';
-        pillEl.textContent = pill;
-        // Not `mouseenter`: the menu does not let that one through (see the handler above).
-        pillEl.addEventListener('pointerenter', () => showHomePanelPreview(pill, pillEl));
-        pillEl.addEventListener('pointerleave', hideHomePanelPreview);
-
-        const removeBtn = document.createElement('span');
-        removeBtn.className = 'cc-pill-remove';
-        removeBtn.innerHTML = '&times;';
-        removeBtn.onclick = (e) => {
-          e.stopPropagation();
-          hideHomePanelPreview();
-          currentPanelPills.splice(index, 1);
-          trySetItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(currentPanelPills));
-          logActivity('settings', `Homepage panel shown again: "${pill}" (${currentPanelPills.length} hidden)`);
-          renderPanelPills();
-          window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
-        };
-
-        pillEl.appendChild(removeBtn);
-        wrapper.appendChild(pillEl);
-      });
-    }
-  };
-
-  renderPanelPills();
-  window.addEventListener(HIDDEN_PANELS_UPDATED_EVENT, () => {
-    try {
-      currentPanelPills = JSON.parse(localStorage.getItem(HIDDEN_PANELS_LIST_KEY) || '[]');
-    } catch (e) {}
-    renderPanelPills();
-  });
-
   queryMenu('#cc-edit-home-btn')?.addEventListener('click', () => {
     closeSettingsShortcutMenu();
     openHomeEdit();
   });
-
-  const restoreAllPanelsBtn = queryMenu('#cc-restore-all-panels-btn');
-  if (restoreAllPanelsBtn) {
-    restoreAllPanelsBtn.addEventListener('click', () => {
-      if (currentPanelPills.length > 0) {
-        currentPanelPills = [];
-        trySetItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(currentPanelPills));
-        logActivity('settings', 'All homepage panels shown again');
-        renderPanelPills();
-        window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
-        showSettingsInfoToast('Všechny panely byly obnoveny.');
-      } else {
-        showSettingsInfoToast('Žádné panely k obnovení.');
-      }
-    });
-  }
 
   const devBtn = queryMenu('#cc-maint-dev-btn');
 
@@ -970,7 +902,6 @@ async function addSettingsButton() {
     syncSelectControlsFromStorage();
     updateHoverPreviewUI();
     updateHideReviewsUI();
-    updateHidePanelsUI();
     updateLinkIconsUI();
     updateFilmActionsUI();
     updateFilmTabsUI();
@@ -1005,16 +936,12 @@ async function addSettingsButton() {
     localStorage.removeItem(HOME_PANELS_ORDER_KEY);
     localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
     localStorage.removeItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY);
-    localStorage.removeItem('cc_hide_panels_collapsed');
     localStorage.removeItem('cc_dev_mode');
     localStorage.removeItem('cc_creator_preview_cache_hours');
     localStorage.removeItem('cc_creator_preview_enabled');
     localStorage.removeItem('cc_creator_preview_show_birth');
     localStorage.removeItem('cc_creator_preview_show_photo_from');
     localStorage.removeItem('cc_creator_preview_section_collapsed');
-
-    currentPanelPills = [];
-    renderPanelPills();
 
     syncControlsFromStorage();
 

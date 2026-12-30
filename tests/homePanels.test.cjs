@@ -195,12 +195,12 @@ describe('homepage panel order', () => {
     first.querySelector('.cc-home-toggle').click();
     sync();
     expect(first.style.display).toBe('none');
-    expect(document.querySelector('.cc-home-hidden-list').textContent.trim()).toBe('A');
+    expect(document.querySelector('.cc-home-cards .cc-home-card-header').textContent.trim()).toBe('A');
 
     document.querySelector('[data-cc-home-undo]').click();
     sync();
     expect(first.style.display).toBe('');
-    expect(document.querySelector('.cc-home-hidden').hidden).toBe(true);
+    expect(document.querySelector('.cc-home-drawer').hidden).toBe(true);
 
     layout.closeHomeEdit();
     expect(document.querySelector('.cc-home-cover, .cc-home-edit-bar')).toBeNull();
