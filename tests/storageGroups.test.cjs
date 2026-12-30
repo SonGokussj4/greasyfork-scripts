@@ -10,7 +10,7 @@ beforeAll(async () => {
 const ENTRIES = [
   ['cc_activity_log_v1', '[]'],
   ['cc_brand_new_key', '1'],
-  ['cc_hide_panels_collapsed', 'true'],
+  ['cc_link_icons_section_collapsed', 'true'],
   ['cc_hover_cache_v1_film_1', '{}'],
   ['cc_review_draft_v1_film-comment-1', '{"title":"Papírový tygr"}'],
   ['cc_show_ratings_in_reviews', 'true'],
@@ -21,7 +21,7 @@ const summarize = (groups) => groups.map(({ label, entries }) => [label, entries
 
 test('groups keys by menu section and purpose, names them, and keeps unknown keys', () => {
   expect(summarize(mod.groupStorageEntries(ENTRIES))).toEqual([
-    ['Menu: Globální', ['Domácí stránka - skryté panely: sbalená sekce']],
+    ['Menu: Globální', ['Ikony u odkazů: sbalená sekce']],
     ['Menu: Filmy a seriály', ['Ukázat hodnocení: Ukazovat v recenzích']],
     ['Hodnocení a synchronizace', ['Token synchronizace']],
     ['Rozepsané recenze', ['Papírový tygr']],

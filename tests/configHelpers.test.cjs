@@ -31,7 +31,7 @@ describe('config helpers', () => {
   test('returns shared alias patterns for creator and gallery paths', () => {
     expect(config.getCsfdPathAliasPattern('creator')).toBe('tvurce|tvorca');
     expect(config.getCsfdPathAliasPattern('discussion')).toBe('diskuze|diskusia|diskusie');
-    expect(config.getCsfdPathAliasPattern('gallery')).toBe('galerie|galaria');
+    expect(config.getCsfdPathAliasPattern('gallery')).toBe('galerie|galeria');
   });
 
   test('returns locale-specific creator role labels', () => {
@@ -60,7 +60,7 @@ describe('config helpers', () => {
     expect(pattern.test('filmoteka')).toBe(true);
     expect(pattern.test('biografia')).toBe(true);
     expect(pattern.test('zaujimavosti')).toBe(true);
-    expect(pattern.test('galaria')).toBe(true);
+    expect(pattern.test('galeria')).toBe(true);
     expect(pattern.test('diskusia')).toBe(true);
     expect(pattern.test('hodnoceni')).toBe(false);
   });

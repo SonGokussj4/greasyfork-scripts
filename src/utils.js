@@ -61,11 +61,6 @@ export function parseRatingFromStars(starsEl) {
   return rating > 0 && rating <= 5 ? rating : NaN;
 }
 
-/** ČSFD's percent for a rating: 0.5* = 10 %, 3.5* = 70 %, odpad = 0 %. */
-export function ratingToPercent(rating) {
-  return Number.isFinite(rating) ? Math.round(rating * 20) : NaN;
-}
-
 /** Rating from a ČSFD star-widget value (data-rating 0-100 in steps of 10): 70 → 3.5, 0 → 0 (odpad). */
 export function ratingFromPercent(percent) {
   if (!Number.isFinite(percent)) return NaN;

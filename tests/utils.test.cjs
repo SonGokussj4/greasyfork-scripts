@@ -86,7 +86,6 @@ describe('half-star ratings', () => {
   });
 
   test('percent mapping matches ČSFD (0.5* = 10 %, 4.5* = 90 %)', () => {
-    expect([0.5, 1.5, 2.5, 3.5, 4.5, 5, 0].map(utils.ratingToPercent)).toEqual([10, 30, 50, 70, 90, 100, 0]);
     expect([10, 70, 80, 100, 0].map(utils.ratingFromPercent)).toEqual([0.5, 3.5, 4, 5, 0]);
   });
 

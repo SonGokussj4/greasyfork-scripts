@@ -16,11 +16,11 @@ beforeEach(() => {
 });
 
 describe('post permalinks', () => {
-  test('adds one link per post pointing at the post anchor, keeping the page', () => {
+  test('adds one link per post pointing at the post the way ČSFD does', () => {
     discussions.addPostPermalinks();
     const links = [...document.querySelectorAll('.cc-post-permalink')];
     expect(links.map((a) => new URL(a.href).hash)).toEqual(['#highlight-post-111', '#highlight-post-222']);
-    expect(new URL(links[0].href).search).toBe('?page=17');
+    expect(new URL(links[0].href).search).toBe('?post=111');
   });
 
   test('is idempotent', () => {
@@ -45,5 +45,25 @@ describe('post permalinks', () => {
     discussions.addPostPermalinks();
     discussions.clearPostPermalinks();
     expect(document.querySelectorAll('.cc-post-permalink')).toHaveLength(0);
+  });
+});
+
+describe('self reply', () => {
+  const post = (id, slug) => `
+    <article class="article-forum" id="highlight-post-${id}">
+      <h3 class="article-header-message"><a class="user-title-name" href="/uzivatel/${slug}/">x</a></h3>
+      <div class="icon-control"></div>
+    </article>`;
+
+  test('only the own post gets the button, someone else\'s without a native button does not', () => {
+    document.body.innerHTML = `<a class="profile" href="/uzivatel/1-me/prehled/"></a>${post(1, '1-me')}${post(2, '2-you')}`;
+    discussions.enableSelfReplyInDiscussions();
+    expect([...document.querySelectorAll('.cc-self-reply')].map((b) => b.closest('article').id)).toEqual(['highlight-post-1']);
+  });
+
+  test('nothing when logged out', () => {
+    document.body.innerHTML = post(1, '1-me');
+    discussions.enableSelfReplyInDiscussions();
+    expect(document.querySelector('.cc-self-reply')).toBeNull();
   });
 });

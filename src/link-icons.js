@@ -331,10 +331,6 @@ export function getLinkIconProviderByHref(href) {
   return LINK_ICON_PROVIDERS.find((provider) => provider.matches(url));
 }
 
-export function getLinkIconProviderById(providerId) {
-  return LINK_ICON_PROVIDERS.find((provider) => provider.id === providerId);
-}
-
 export function createLinkIconElement(provider) {
   const resolvedProvider =
     typeof provider === 'string' ? LINK_ICON_PROVIDERS.find((item) => item.id === provider) : provider;

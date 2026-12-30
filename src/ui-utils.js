@@ -75,10 +75,21 @@ function appendDetailsRows(container, items) {
       const groupTitleEl = document.createElement('div');
       groupTitleEl.className = 'cc-detail-group-title';
       groupTitleEl.textContent = item.label;
+      if (item.note) {
+        const noteEl = document.createElement('span');
+        noteEl.textContent = item.note;
+        groupTitleEl.append(noteEl);
+      }
 
       const groupBodyEl = document.createElement('div');
       groupBodyEl.className = 'cc-detail-group-body';
       appendDetailsRows(groupBodyEl, item.rows || []);
+      if (item.html) {
+        const textEl = document.createElement('div');
+        textEl.className = 'cc-review-text';
+        textEl.innerHTML = item.html;
+        groupBodyEl.append(textEl);
+      }
 
       groupEl.appendChild(groupTitleEl);
       groupEl.appendChild(groupBodyEl);
@@ -127,7 +138,7 @@ export function createDetailsModalController({
         <h4 id="${titleId}">${defaultTitle}</h4>
         <button type="button" class="cc-rating-detail-close" aria-label="Zavřít">×</button>
       </div>
-      <div class="cc-rating-detail-body"></div>
+      <div class="cc-rating-detail-body" tabindex="0"></div>
     </div>
   `;
 
@@ -135,14 +146,22 @@ export function createDetailsModalController({
   const detailsTitle = detailsOverlay.querySelector(`#${titleId}`);
   const closeDetailsBtn = detailsOverlay.querySelector('.cc-rating-detail-close');
 
+  let opener = null;
   const open = (title, rows = []) => {
     detailsTitle.textContent = title || defaultTitle;
     detailsBody.innerHTML = '';
     appendDetailsRows(detailsBody, rows);
     detailsOverlay.classList.add('is-open');
+    detailsBody.scrollTop = 0;
+    opener = document.activeElement;
+    closeDetailsBtn.focus();
   };
 
-  const close = () => detailsOverlay.classList.remove('is-open');
+  const close = () => {
+    if (!detailsOverlay.classList.contains('is-open')) return;
+    detailsOverlay.classList.remove('is-open');
+    opener?.focus();
+  };
 
   // Use an AbortController to manage event listeners and ensure they are cleaned up when the modal is destroyed
   const abortController = new AbortController();
@@ -173,4 +192,38 @@ export function createDetailsModalController({
     destroy,
     isOpen: () => detailsOverlay.classList.contains('is-open'),
   };
+}
+
+let infoToastTimeoutId;
+
+/** Short message at the top of the page that goes away by itself. */
+export function showSettingsInfoToast(message) {
+  let toastEl = document.querySelector('#cc-settings-info-toast');
+  if (!toastEl) {
+    toastEl = document.createElement('div');
+    toastEl.id = 'cc-settings-info-toast';
+    Object.assign(toastEl.style, {
+      position: 'fixed',
+      left: '50%',
+      top: '70px',
+      transform: 'translateX(-50%)',
+      zIndex: '10060',
+      padding: '8px 12px',
+      borderRadius: '8px',
+      background: 'rgba(40, 40, 40, 0.94)',
+      color: '#fff',
+      fontSize: '12px',
+      boxShadow: '0 8px 20px rgba(0, 0, 0, 0.28)',
+      display: 'none',
+    });
+    document.body.appendChild(toastEl);
+  }
+
+  toastEl.textContent = message;
+  toastEl.style.display = 'block';
+
+  clearTimeout(infoToastTimeoutId);
+  infoToastTimeoutId = window.setTimeout(() => {
+    toastEl.style.display = 'none';
+  }, 1800);
 }

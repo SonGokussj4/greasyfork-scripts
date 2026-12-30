@@ -1,7 +1,6 @@
 import {
   CSFD_CREATOR_ROLE_KEYWORDS,
   HOVER_PREVIEW_CREATOR_ENABLED_KEY,
-  HOVER_PREVIEW_ENABLED_KEY,
   HOVER_PREVIEW_EXTERNAL_ENABLED_KEY,
   HOVER_PREVIEW_FILM_ENABLED_KEY,
   HOVER_PREVIEW_REVIEW_ENABLED_KEY,
@@ -49,6 +48,104 @@ function normalizeText(value) {
 function formatCount(value) {
   const numericValue = Number.parseInt(String(value || '').replace(/[^\d]/g, ''), 10);
   return Number.isFinite(numericValue) ? new Intl.NumberFormat('cs-CZ').format(numericValue) : normalizeText(value);
+}
+
+const icon = (paths) =>
+  `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+
+// Raise when the film preview reads something new, so that older cached films load again.
+const FILM_PREVIEW_PARSER_VERSION = 2;
+
+/** Sections of a film offered as icons under its preview. */
+const FILM_QUICK_LINKS = Object.freeze([
+  {
+    pattern: /\/(?:galerie|galeria)\/$/i,
+    icon: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/>'),
+  },
+  { pattern: /\/videa\/$/i, icon: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 8.5v7l6-3.5z"/>') },
+  {
+    pattern: /\/(?:zajimavosti|zaujimavosti)\/$/i,
+    icon: icon('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>'),
+  },
+  {
+    pattern: /\/(?:diskuze|diskusie|diskusia)\/$/i,
+    icon: icon('<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/>'),
+  },
+]);
+
+const PLURALS = Object.freeze({
+  cz: { series: ['série', 'série', 'sérií'], episodes: ['epizoda', 'epizody', 'epizod'] },
+  sk: { series: ['séria', 'série', 'sérií'], episodes: ['epizóda', 'epizódy', 'epizód'] },
+});
+
+function formatPlural(count, forms) {
+  const form = count === 1 ? forms[0] : count >= 2 && count <= 4 ? forms[1] : forms[2];
+  return `${formatCount(count)} ${form}`;
+}
+
+/** Text of an element whose parts ČSFD divides by dots drawn in CSS. */
+function getDottedText(element) {
+  if (!element) return '';
+  const copy = element.cloneNode(true);
+  copy.querySelectorAll('.bullet').forEach((bullet) => bullet.replaceWith(' · '));
+  return normalizeText(copy.textContent);
+}
+
+/** Tabs of a film page that lead somewhere: ČSFD greys out the empty ones. */
+function parseFilmSections(doc) {
+  const tabs = Array.from(doc.querySelectorAll('.tab-nav-item:not(.disabled):not(.not-active) a.tab-link[href]'));
+  // The overview heads its sections "Galerie (172)"; the discussion has none there.
+  const sectionCounts = new Map();
+  doc.querySelectorAll('h2, h3').forEach((heading) => {
+    const match = normalizeText(heading.textContent).match(/^(.+?)\s*\(([\d\s]+)\)$/);
+    if (match) sectionCounts.set(match[1], Number(match[2].replace(/\s/g, '')));
+  });
+  const find = (pattern) => {
+    const tab = tabs.find((link) => pattern.test(link.getAttribute('href')));
+    if (!tab) return null;
+    const label = normalizeText(tab.textContent);
+    return { label, href: resolveAssetUrl(tab.getAttribute('href')), count: sectionCounts.get(label) || 0 };
+  };
+
+  // "Série (2) / Epizody (24)" over the list of episodes
+  const heading = Array.from(doc.querySelectorAll('.box-header h3, .updated-box-header h3, .updated-box-header h2'))
+    .map((el) => normalizeText(el.textContent))
+    .find((text) => /^(?:S[ée]ri[ea]|Epiz[oó]dy)\s*\(/i.test(text));
+  const readCount = (pattern) => Number((heading?.match(pattern)?.[1] || '').replace(/\s/g, '')) || 0;
+
+  return {
+    quickLinks: FILM_QUICK_LINKS.map(({ pattern }, index) => ({ index, ...find(pattern) })).filter(({ href }) => href),
+    seriesCount: readCount(/S[ée]ri[ea]\s*\(([\d\s]+)\)/i),
+    episodesCount: readCount(/Epiz[oó]dy\s*\(([\d\s]+)\)/i),
+    episodesUrl: find(/\/epiz[oó]dy\/$/i)?.href || '',
+  };
+}
+
+function renderEpisodesLine({ seriesCount, episodesCount, episodesUrl, locale }) {
+  const forms = PLURALS[locale] || PLURALS.cz;
+  const text = [
+    seriesCount ? formatPlural(seriesCount, forms.series) : '',
+    episodesCount ? formatPlural(episodesCount, forms.episodes) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  if (!text) return '';
+  return renderLine(
+    episodesUrl
+      ? `<a class="cc-hover-preview-link" data-cc-no-preview href="${escapeHtml(episodesUrl)}">${text}</a>`
+      : text,
+    'is-muted',
+  );
+}
+
+function renderQuickLinks(quickLinks) {
+  if (!quickLinks?.length) return '';
+  const links = quickLinks.map(({ index, label, href, count }) => {
+    const title = escapeHtml(count ? `${label} (${formatCount(count)})` : label);
+    const badge = count ? `<span>${count > 99 ? '99+' : count}</span>` : '';
+    return `<a href="${escapeHtml(href)}" title="${title}" aria-label="${title}">${FILM_QUICK_LINKS[index].icon}${badge}</a>`;
+  });
+  return `<div class="cc-hover-preview-links" data-cc-no-preview>${links.join('')}</div>`;
 }
 
 function resolveAssetUrl(url) {
@@ -703,8 +800,8 @@ export function parseFilmPreviewDocument(doc) {
     resolveAssetUrl(doc.querySelector('.film-posters img, #poster img')?.getAttribute('src')) ||
     resolveAssetUrl(schemaData?.image);
   const rating = normalizeText(doc.querySelector('.film-rating-average')?.textContent);
-  const genres = normalizeText(doc.querySelector('.genres')?.textContent);
-  const origin = normalizeText(doc.querySelector('.origin')?.textContent);
+  const genres = getDottedText(doc.querySelector('.genres'));
+  const origin = getDottedText(doc.querySelector('.origin'));
   const ratingCount = schemaData?.aggregateRating?.ratingCount || null;
   const reviewCount = schemaData?.aggregateRating?.reviewCount || null;
   const actorsBlock = findCreatorBlockByRole(doc, 'actors');
@@ -723,6 +820,8 @@ export function parseFilmPreviewDocument(doc) {
     actors,
     directors,
     locale,
+    parserVersion: FILM_PREVIEW_PARSER_VERSION,
+    ...parseFilmSections(doc),
     posters: imageUrl ? [{ imageUrl, label: title }] : [],
   };
 }
@@ -1102,9 +1201,11 @@ function renderFilmPreview(data) {
   const lines = [
     data.genres ? renderLine(escapeHtml(data.genres), 'is-primary') : '',
     data.origin ? renderLine(escapeHtml(data.origin), 'is-muted') : '',
+    renderEpisodesLine(data),
     directorsLine || actorsLine ? '<div class="cc-hover-preview-divider"></div>' : '',
     directorsLine,
     actorsLine,
+    renderQuickLinks(data.quickLinks),
   ].join('');
 
   return renderCardWithTop({
@@ -1149,7 +1250,7 @@ function renderReviewPreview(data) {
         </div>
         <div class="cc-hover-preview-divider"></div>
         <div class="cc-hover-preview-review-body ${bodyClassName}">${bodyHtml}</div>
-        ${!isDeferred && data.fullReviewHtml ? renderLine('CTRL pro celou recenzi', 'is-muted is-small is-center') : ''}
+        ${!isDeferred && data.fullReviewHtml ? renderLine('Celá recenze po připnutí', 'is-muted is-small is-center') : ''}
       </div>
     </div>
   `;
@@ -1262,7 +1363,7 @@ const EXTERNAL_HOVER_PREVIEW_SETTINGS = {
   settingsLabel: 'Náhledy externích odkazů',
   settingsInfoIcon: {
     url: 'https://i.imgur.com/wsMMjOo.png',
-    text: 'Zobrazí náhledy externích odkazů. Aktuálně podporuje:\n - 🟢 AniDB a MyAnimeList\n - 🔴 Wiki, Steam\nCTRL pro ukotvení.\n\n👉 Klikni pro ukázku',
+    text: 'Zobrazí náhledy externích odkazů. Aktuálně podporuje:\n - 🟢 AniDB a MyAnimeList\n - 🔴 Wiki, Steam\nPřipnutí: CTRL nebo špendlík v rohu.\n\n👉 Klikni pro ukázku',
   },
 };
 
@@ -1274,10 +1375,10 @@ export const HOVER_PREVIEW_PROVIDERS = [
     id: 'creator',
     storageKey: HOVER_PREVIEW_CREATOR_ENABLED_KEY,
     settingsId: 'cc-hover-preview-creators',
-    settingsLabel: 'Náhledy csfd tvůrců',
+    settingsLabel: 'Náhledy ČSFD tvůrců',
     settingsInfoIcon: {
       url: 'https://i.imgur.com/oX5vYjZ.png',
-      text: 'Zobrazí fotku a základní informace o herci nebo tvůrci.\nCTRL pro ukotvení.\n\n👉 Klikni pro ukázku',
+      text: 'Zobrazí fotku a základní informace o herci nebo tvůrci.\nPřipnutí: CTRL nebo špendlík v rohu.\n\n👉 Klikni pro ukázku',
     },
     matches(anchor) {
       const url = createUrl(anchor.getAttribute('href') || anchor.href || '');
@@ -1301,10 +1402,10 @@ export const HOVER_PREVIEW_PROVIDERS = [
     id: 'user',
     storageKey: HOVER_PREVIEW_USER_ENABLED_KEY,
     settingsId: 'cc-hover-preview-users',
-    settingsLabel: 'Náhledy csfd uživatelů',
+    settingsLabel: 'Náhledy ČSFD uživatelů',
     settingsInfoIcon: {
       url: 'https://i.imgur.com/jg6bUCM.png',
-      text: 'Zobrazí avatar a stručné informace o uživateli ČSFD.\nCTRL pro ukotvení.\n\n👉 Klikni pro ukázku',
+      text: 'Zobrazí avatar a stručné informace o uživateli ČSFD.\nPřipnutí: CTRL nebo špendlík v rohu.\n\n👉 Klikni pro ukázku',
     },
     matches(anchor) {
       if (isUserLinkInsideAccountDropdown(anchor) || isHeaderProfileLink(anchor)) {
@@ -1341,10 +1442,10 @@ export const HOVER_PREVIEW_PROVIDERS = [
     id: 'review',
     storageKey: HOVER_PREVIEW_REVIEW_ENABLED_KEY,
     settingsId: 'cc-hover-preview-reviews',
-    settingsLabel: 'Náhledy csfd recenzí',
+    settingsLabel: 'Náhledy ČSFD recenzí',
     settingsInfoIcon: {
-      url: 'https://i.imgur.com/aejN8f7.png',
-      text: 'Zobrazí autora, hodnocení, datum a ukázku z konkrétní recenze ČSFD. CTRL ukotví náhled a rozbalí celou recenzi.',
+      url: 'https://raw.githubusercontent.com/SonGokussj4/greasyfork-scripts/refs/heads/master/images/changelog/0.9.1-nahledy-recenze.png',
+      text: 'Zobrazí autora, hodnocení, datum a ukázku z konkrétní recenze ČSFD. Připnutí (CTRL nebo špendlík) rozbalí celou recenzi.\n\n👉 Klikni pro ukázku',
     },
     matches(anchor) {
       const url = createUrl(anchor.getAttribute('href') || anchor.href || '');
@@ -1376,10 +1477,10 @@ export const HOVER_PREVIEW_PROVIDERS = [
     id: 'film',
     storageKey: HOVER_PREVIEW_FILM_ENABLED_KEY,
     settingsId: 'cc-hover-preview-films',
-    settingsLabel: 'Náhledy csfd filmů / seriálů / epizod',
+    settingsLabel: 'Náhledy ČSFD filmů / seriálů / epizod',
     settingsInfoIcon: {
       url: 'https://i.imgur.com/aejN8f7.png',
-      text: 'Zobrazí plakát a stručné informace o filmu, seriálu nebo epizodě.\nCTRL pro ukotvení.\n\n👉 Klikni pro ukázku',
+      text: 'Zobrazí plakát a stručné informace o filmu, seriálu nebo epizodě.\nPřipnutí: CTRL nebo špendlík v rohu.\n\n👉 Klikni pro ukázku',
     },
     matches(anchor) {
       const url = createUrl(anchor.getAttribute('href') || anchor.href || '');
@@ -1387,6 +1488,7 @@ export const HOVER_PREVIEW_PROVIDERS = [
     },
     normalizeUrl: normalizeFilmUrl,
     getEntityKey: getFilmEntityKey,
+    isCacheCurrent: (data) => data?.parserVersion === FILM_PREVIEW_PARSER_VERSION,
     async fetchData({ url }) {
       const response = await fetch(url);
       if (!response.ok) return null;

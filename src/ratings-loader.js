@@ -1,7 +1,6 @@
 import {
   INDEXED_DB_NAME,
   NUM_RATINGS_PER_PAGE,
-  PROFILE_LINK_SELECTOR,
   RATINGS_STORE_NAME,
   getCsfdPathSegment,
   getCsfdPathSegmentPattern,
@@ -28,16 +27,25 @@ const LOADER_STATE_STORAGE_KEY = 'cc_ratings_loader_state_v1';
 const HALF_STAR_RESWEEP_DONE_KEY = 'cc_half_star_resweep_done';
 const COMPUTED_LOADER_STATE_STORAGE_KEY = 'cc_computed_loader_state_v1';
 
-const loaderController = {
+export const loaderController = {
   isRunning: false,
   stopRequested: false,
 };
 
-const computedLoaderController = {
+/** Run by reviews-loader.js; here because only one load may run at a time. */
+export const reviewsLoaderController = {
+  isRunning: false,
+  stopRequested: false,
+};
+
+export const computedLoaderController = {
   isRunning: false,
   pauseRequested: false,
   pauseReason: 'manual',
 };
+
+const isAnyLoadRunning = () =>
+  loaderController.isRunning || computedLoaderController.isRunning || reviewsLoaderController.isRunning;
 
 /**
  * Returns a random inclusive delay between the provided bounds.
@@ -50,7 +58,7 @@ function randomDelay(minMs, maxMs) {
 }
 
 /** Delay used before each full ratings page fetch. */
-function getAllRatingsFetchDelayMs() {
+export function getAllRatingsFetchDelayMs() {
   return randomDelay(ALL_RATINGS_FETCH_DELAY_MIN_MS, ALL_RATINGS_FETCH_DELAY_MAX_MS);
 }
 
@@ -68,7 +76,7 @@ function normalizeProfilePath(profileHref) {
   return url.pathname;
 }
 
-function getCurrentProfilePath() {
+export function getCurrentProfilePath() {
   const profileEl = getProfileLinkElement();
   if (!profileEl) {
     return undefined;
@@ -92,8 +100,13 @@ function buildRatingsPageUrl(profilePath, pageNumber = 1) {
 // list always lives at "/uzivatel/123-name/hodnoceni/".
 const USER_PROFILE_BASE_REGEX = /^(\/uzivatel\/\d+-[^/]+)(?:\/|$)/i;
 
-function buildRatingsPageUrlWithMode(profilePath, pageNumber = 1, mode = 'path') {
-  const ratingsSegment = getRatingsSegment();
+/** `ratingsSegment` is the list in the profile: ratings, or reviews for the review backup. */
+export function buildRatingsPageUrlWithMode(
+  profilePath,
+  pageNumber = 1,
+  mode = 'path',
+  ratingsSegment = getRatingsSegment(),
+) {
   const profileBase = profilePath.match(USER_PROFILE_BASE_REGEX)?.[1];
   const overviewSegments = getCsfdPathSegmentPattern('overview');
   const basePath = profileBase
@@ -119,20 +132,20 @@ function buildRatingsPageUrlWithMode(profilePath, pageNumber = 1, mode = 'path')
  * @param {string} url
  * @param {{ delayMs?: number }} [options]
  */
-async function fetchRatingsPageDocument(url, options = {}) {
+export async function fetchRatingsPageDocument(url, options = {}) {
   const parsedDelayMs = Number(options.delayMs ?? 0);
   const delayMs = Number.isFinite(parsedDelayMs) && parsedDelayMs > 0 ? parsedDelayMs : 0;
   if (delayMs > 0) {
     await delay(delayMs);
   }
 
-  const response = await fetch(url, {
-    credentials: 'include',
-    method: 'GET',
+  const response = await fetch(url, { credentials: 'include' }).catch((error) => {
+    console.error('[CC] Request to ČSFD failed:', error);
+    throw new Error('ČSFD neodpovídá, zkuste to za chvíli');
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to load page (${response.status})`);
+    throw new Error(`ČSFD vrátilo chybu ${response.status}, zkuste to za chvíli`);
   }
 
   const html = await response.text();
@@ -375,7 +388,7 @@ export function isSweepCaughtUp({ totalRatings, directRatingsCount, pageUnchange
   return pageUnchanged === true && totalRatings > 0 && missing > 0 && missing <= SWEEP_UNLISTED_TOLERANCE;
 }
 
-function updateProgressUI(progress, state) {
+export function updateProgressUI(progress, state) {
   const container = progress.container;
   const section = progress.section;
   const label = progress.label;
@@ -387,12 +400,13 @@ function updateProgressUI(progress, state) {
   }
   container.hidden = false;
   label.textContent = state.label;
+  label.title = state.label;
   count.textContent = `${state.current} / ${state.total}`;
   const pct = state.total > 0 ? Math.round((state.current / state.total) * 100) : 0;
   bar.style.width = `${pct}%`;
 }
 
-function getButtonLabelElement(button) {
+export function getButtonLabelElement(button) {
   return button?.querySelector('span:last-child') || button;
 }
 
@@ -402,18 +416,25 @@ function setLoadButtonMode(button, mode) {
   const labelEl = getButtonLabelElement(button);
   if (mode === 'running') {
     button.disabled = false;
-    labelEl.textContent = 'Zastavit načítání';
+    labelEl.textContent = 'Zastavit';
     return;
   }
 
   if (mode === 'stopping') {
     button.disabled = true;
-    labelEl.textContent = 'Zastavuji…';
+    labelEl.textContent = 'Čekejte…';
     return;
   }
 
   button.disabled = false;
-  labelEl.textContent = 'Načíst hodnocení';
+  labelEl.textContent = 'Hodnocení';
+}
+
+/** One load at a time: the other load buttons wait. */
+export function setOtherLoadButtonsDisabled(activeButton, isDisabled) {
+  activeButton.parentElement.querySelectorAll('[id^="cc-load-"]').forEach((button) => {
+    if (button !== activeButton) button.disabled = isDisabled;
+  });
 }
 
 // Ratings loads are no longer resumable; drop state left behind by older versions.
@@ -492,18 +513,18 @@ function parseCurrentUserRatingFromDocument(doc) {
   };
 }
 
-function parsePageName(doc) {
+export function parsePageName(doc) {
   const titleEl = doc.querySelector('.film-header h1');
   return titleEl?.textContent?.replace(/\s+/g, ' ').trim() || '';
 }
 
-function parsePageYear(doc) {
+export function parsePageYear(doc) {
   const originText = doc.querySelector('.film-info-content .origin')?.textContent || '';
   const yearMatch = originText.match(/\b(19|20)\d{2}\b/);
   return yearMatch ? Number.parseInt(yearMatch[0], 10) : NaN;
 }
 
-function parsePageType(doc) {
+export function parsePageType(doc) {
   const typeText = doc.querySelector('.film-header .type')?.textContent?.toLowerCase() || '';
   return normalizeCsfdShowType(typeText, 'movie');
 }
@@ -1004,17 +1025,21 @@ function describeSweepEnd(result) {
   return `Hotovo: ${changes}${deleted} (${pages})`;
 }
 
-export function initializeRatingsLoader(rootElement) {
-  const loadButton = rootElement.querySelector('#cc-load-ratings-btn');
-  const computedButton = rootElement.querySelector('#cc-load-computed-btn');
-  const cancelPausedButton = rootElement.querySelector('#cc-cancel-ratings-loader-btn');
-  const progress = {
+export function getProgressElements(rootElement) {
+  return {
     container: rootElement.querySelector('#cc-ratings-progress'),
     section: rootElement.querySelector('#cc-ratings-progress')?.closest('.cc-settings-section'),
     label: rootElement.querySelector('#cc-ratings-progress-label'),
     count: rootElement.querySelector('#cc-ratings-progress-count'),
     bar: rootElement.querySelector('#cc-ratings-progress-bar'),
   };
+}
+
+export function initializeRatingsLoader(rootElement) {
+  const loadButton = rootElement.querySelector('#cc-load-ratings-btn');
+  const computedButton = rootElement.querySelector('#cc-load-computed-btn');
+  const cancelPausedButton = rootElement.querySelector('#cc-cancel-ratings-loader-btn');
+  const progress = getProgressElements(rootElement);
 
   if (!loadButton || !computedButton || !progress.container || !progress.label || !progress.count || !progress.bar) {
     return;
@@ -1045,28 +1070,28 @@ export function initializeRatingsLoader(rootElement) {
     const labelEl = getButtonLabelElement(computedButton);
     if (mode === 'running') {
       computedButton.disabled = false;
-      labelEl.textContent = 'Pozastavit dopočet';
+      labelEl.textContent = 'Pozastavit';
       return;
     }
 
     if (mode === 'pausing') {
       computedButton.disabled = true;
-      labelEl.textContent = 'Pozastavuji…';
+      labelEl.textContent = 'Čekejte…';
       return;
     }
 
     if (mode === 'resume') {
       computedButton.disabled = false;
-      labelEl.textContent = 'Pokračovat v dopočtu';
+      labelEl.textContent = 'Pokračovat';
       return;
     }
 
     computedButton.disabled = false;
-    labelEl.textContent = 'Načíst spočtené';
+    labelEl.textContent = 'Spočtené';
   };
 
   const runLoad = async ({ sweepToEnd: requestedSweepToEnd = false } = {}) => {
-    if (loaderController.isRunning || computedLoaderController.isRunning) {
+    if (isAnyLoadRunning()) {
       return;
     }
     const needsHalfStarResweep = localStorage.getItem(HALF_STAR_RESWEEP_DONE_KEY) !== 'true';
@@ -1080,6 +1105,7 @@ export function initializeRatingsLoader(rootElement) {
         `Loading ratings started${sweepToEnd ? ` (full sweep${needsHalfStarResweep ? ', one-time half-star update' : ''})` : ''}`,
       );
       setLoadButtonMode(loadButton, 'running');
+      setOtherLoadButtonsDisabled(loadButton, true);
       updateProgressUI(progress, { label: 'Načítám nejnovější hodnocení…', current: 0, total: 1 });
 
       const result = await loadRatingsForCurrentUser(
@@ -1114,11 +1140,12 @@ export function initializeRatingsLoader(rootElement) {
       loaderController.isRunning = false;
       loaderController.stopRequested = false;
       setLoadButtonMode(loadButton, 'idle');
+      setOtherLoadButtonsDisabled(loadButton, false);
     }
   };
 
   const runComputedLoad = async ({ resumeState = undefined, autoResume = false } = {}) => {
-    if (loaderController.isRunning || computedLoaderController.isRunning) {
+    if (isAnyLoadRunning()) {
       return;
     }
 
@@ -1127,6 +1154,7 @@ export function initializeRatingsLoader(rootElement) {
       computedLoaderController.pauseRequested = false;
       logActivity('ratings', 'Computing series ratings started');
       setComputedButtonMode('running');
+      setOtherLoadButtonsDisabled(computedButton, true);
 
       const total = Math.max(1, Number.parseInt(resumeState?.unresolvedParents?.length || '1', 10));
       const startIndex = Math.max(0, Number.parseInt(resumeState?.nextIndex || '0', 10));
@@ -1192,6 +1220,7 @@ export function initializeRatingsLoader(rootElement) {
       console.error('[CC] Computed ratings loader failed:', error);
     } finally {
       computedLoaderController.isRunning = false;
+      setOtherLoadButtonsDisabled(computedButton, false);
       computedLoaderController.pauseRequested = false;
       computedLoaderController.pauseReason = 'manual';
 
@@ -1209,7 +1238,7 @@ export function initializeRatingsLoader(rootElement) {
 
   if (cancelPausedButton) {
     cancelPausedButton.addEventListener('click', () => {
-      if (loaderController.isRunning || computedLoaderController.isRunning) {
+      if (isAnyLoadRunning()) {
         return;
       }
 
@@ -1234,9 +1263,6 @@ export function initializeRatingsLoader(rootElement) {
       window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
     });
   }
-
-  loadButton.title =
-    'Načte hodnocení od nejnovějších a samo skončí, když počet sedí s ČSFD. Kdykoli lze zastavit. Shift+klik: projde všechny stránky.';
 
   loadButton.addEventListener('click', async (event) => {
     if (computedLoaderController.isRunning) {

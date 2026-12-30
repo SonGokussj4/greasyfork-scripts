@@ -1,5 +1,5 @@
 import MENU_CONFIG from './settings-config.js';
-import { HOVER_PREVIEW_CACHE_GROUP_PREFIX, REVIEW_DRAFT_STORAGE_PREFIX } from './config.js';
+import { HOVER_PREVIEW_CACHE_GROUP_PREFIX, RATINGS_TABLE_SEARCH_FIELDS_KEY, REVIEW_DRAFT_STORAGE_PREFIX } from './config.js';
 
 export const HOVER_CACHE_GROUP = 'Cache náhledů';
 const DRAFTS = 'Rozepsané recenze';
@@ -12,6 +12,8 @@ const GROUP_ORDER = [GLOBAL, FILMS, PREVIEWS, CREATORS, RATINGS, DRAFTS, HOVER_C
 const KNOWN_KEYS = new Map(
   Object.entries({
     cc_hidden_panels_list: [GLOBAL, 'Seznam skrytých panelů'],
+    cc_home_panels_order: [GLOBAL, 'Pořadí panelů na hlavní stránce'],
+    cc_home_trailers_wide: [GLOBAL, 'Šířka trailerů'],
     cc_hidden_my_discussions: [GLOBAL, 'Seznam skrytých diskuzí'],
     cc_link_icons_position: [GLOBAL, 'Ikony u odkazů: pozice'],
     cc_hide_selected_user_reviews_list: [FILMS, 'Seznam skrytých autorů recenzí'],
@@ -23,6 +25,7 @@ const KNOWN_KEYS = new Map(
     cc_ratings_total_cache_v1: [RATINGS, 'Počet hodnocení na ČSFD'],
     cc_ratings_check_report_v1: [RATINGS, 'Výsledek kontroly hodnocení'],
     cc_computed_loader_state_v1: [RATINGS, 'Rozpracovaný dopočet seriálů'],
+    [RATINGS_TABLE_SEARCH_FIELDS_KEY]: [RATINGS, 'Tabulka hodnocení: kde hledat'],
     cc_half_star_resweep_done: [RATINGS, 'Půlhvězdičky už načteny'],
     cc_activity_log_v1: [SYSTEM, 'Log aktivity'],
     cc_dev_mode: [SYSTEM, 'Režim DEV'],

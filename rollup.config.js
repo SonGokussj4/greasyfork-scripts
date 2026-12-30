@@ -159,6 +159,11 @@ export default {
     //   output: 'bundle.css', // Output CSS file
     // }),
     postcss({
+      // At document-start the page may not have its <head> yet; the default injection throws there.
+      inject: (cssVariable) => `
+        const ccStyle = document.createElement('style');
+        ccStyle.textContent = ${cssVariable};
+        (document.head || document.documentElement).appendChild(ccStyle);`,
       plugins: [
         simplevars(),
         nested(),

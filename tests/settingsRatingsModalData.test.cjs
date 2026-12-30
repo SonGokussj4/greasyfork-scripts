@@ -2,8 +2,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 let createRatingsCsv;
-let filterRowsBySearch;
-let filterRowsByScope;
+let filterRatingsRows;
 let sortRows;
 let toModalRows;
 
@@ -11,8 +10,7 @@ beforeAll(async () => {
   const moduleUrl = pathToFileURL(path.resolve(__dirname, '../src/settings-ratings-modal-data.js')).href;
   const ratingsModalData = await import(moduleUrl);
   createRatingsCsv = ratingsModalData.createRatingsCsv;
-  filterRowsBySearch = ratingsModalData.filterRowsBySearch;
-  filterRowsByScope = ratingsModalData.filterRowsByScope;
+  filterRatingsRows = ratingsModalData.filterRatingsRows;
   sortRows = ratingsModalData.sortRows;
   toModalRows = ratingsModalData.toModalRows;
 });
@@ -44,36 +42,96 @@ describe('settings ratings modal data helpers', () => {
       dateSortValue: 20260303,
     });
     expect(rows[0].url).toBe('https://www.csfd.cz/film/9499-zivot-je-krasny/');
-    expect(rows[0].searchString).toContain('zivot je krasny');
+    expect(rows[0].searchText.local).toBe('zivot je krasny');
   });
 
-  test('filterRowsBySearch requires every normalized token', () => {
-    const rows = toModalRows(
-      [
-        { name: 'Život je krásný', type: 'film', year: '1997', rating: 5 },
-        { name: 'Matrix', type: 'film', year: '1999', rating: 4 },
-      ],
-      'https://www.csfd.cz',
-    );
+  const names = (rows, filters) => filterRatingsRows(rows, filters).rows.map((row) => row.name);
 
-    expect(filterRowsBySearch(rows, 'zivot 1997')).toHaveLength(1);
-    expect(filterRowsBySearch(rows, 'zivot 1999')).toHaveLength(0);
+  test('search finds every word without diacritics, in the chosen fields only', () => {
+    const rows = toModalRows([
+      { name: 'The Incredibly Sad Princess', url: '10096-silene-smutna-princezna', type: 'film', rating: 4 },
+      { name: 'Život je krásný', url: '9499-zivot-je-krasny', type: 'film', rating: 5 },
+      { name: 'Pilot', url: '2-pilot', parentName: '77-spider-man', type: 'epizoda', rating: 3 },
+    ]);
+
+    expect(names(rows, { search: 'KRÁSNÝ zivot' })).toEqual(['Život je krásný']);
+    expect(names(rows, { search: 'šíleně smutná' })).toEqual(['The Incredibly Sad Princess']);
+    expect(names(rows, { search: 'smutna', fields: ['name'] })).toEqual([]);
+    expect(names(rows, { search: 'spider-man' })).toEqual(['Pilot']);
+    expect(names(rows, { search: 'spider-man', fields: ['name', 'local'] })).toEqual([]);
+    expect(names(rows, { search: '9499' })).toEqual([]);
+    expect(names(rows, { search: 'e.k.' })).toEqual([]);
+    expect(names(rows, { search: 'Šíleně: smutná – princezna?' })).toEqual(['The Incredibly Sad Princess']);
   });
 
-  test('filterRowsByScope hides deleted rows outside deleted scope', () => {
-    const rows = toModalRows(
-      [
-        { name: 'Direct', type: 'film', rating: 4, computed: false },
-        { name: 'Computed', type: 'seriál', rating: 3, computed: true },
-        { name: 'Deleted', type: 'film', rating: 5, deleted: true },
-      ],
-      'https://www.csfd.cz',
-    );
+  test('/pattern/ is a regular expression and an invalid one hides nothing', () => {
+    const rows = toModalRows([
+      { name: 'Život je krásný', url: '9499-zivot-je-krasny', type: 'film', rating: 5 },
+      { name: '.hack//SIGN', type: 'seriál', rating: 5 },
+    ]);
 
-    expect(filterRowsByScope(rows, 'all').map((row) => row.name)).toEqual(['Direct', 'Computed']);
-    expect(filterRowsByScope(rows, 'direct').map((row) => row.name)).toEqual(['Direct']);
-    expect(filterRowsByScope(rows, 'computed').map((row) => row.name)).toEqual(['Computed']);
-    expect(filterRowsByScope(rows, 'deleted').map((row) => row.name)).toEqual(['Deleted']);
+    expect(names(rows, { search: '/^zivot/' })).toEqual(['Život je krásný']);
+    expect(names(rows, { search: '/krásný$/' })).toEqual(['Život je krásný']);
+    expect(names(rows, { search: '/JE\\s+krásný/' })).toEqual(['Život je krásný']);
+    expect(names(rows, { search: '.hack//s' })).toEqual(['.hack//SIGN']);
+    const invalid = filterRatingsRows(rows, { search: '/(/' });
+    expect(invalid.isSearchInvalid).toBe(true);
+    expect(invalid.rows).toHaveLength(2);
+  });
+
+  test('scopes hide deleted rows outside the deleted scope', () => {
+    const rows = toModalRows([
+      { name: 'Direct', type: 'film', rating: 4 },
+      { name: 'Computed', type: 'seriál', rating: 3, computed: true },
+      { name: 'Deleted', type: 'film', rating: null, deleted: true },
+    ]);
+
+    expect(names(rows, { scope: 'all' })).toEqual(['Direct', 'Computed']);
+    expect(names(rows, { scope: 'direct' })).toEqual(['Direct']);
+    expect(names(rows, { scope: 'computed' })).toEqual(['Computed']);
+    expect(names(rows, { scope: 'deleted' })).toEqual(['Deleted']);
+    expect(filterRatingsRows(rows, { scope: 'deleted' }).average).toBeNaN();
+  });
+
+  test('types, half stars, years and dates combine, with open-ended and swapped ranges', () => {
+    const rows = toModalRows([
+      { name: 'A', type: 'film', year: 1999, rating: 3.5, date: '31.12.2023' },
+      { name: 'B', type: 'film', year: 2010, rating: 4, date: '01.01.2024' },
+      { name: 'C', type: 'epizóda', year: 2025, rating: 0, date: '31.12.2024' },
+      { name: 'D', type: 'séria', year: NaN, rating: 0.5, date: '' },
+    ]);
+
+    expect(names(rows, { types: new Set(['episode', 'season']) })).toEqual(['C', 'D']);
+    expect(names(rows, { ratings: new Set(['3.5', '0']) })).toEqual(['A', 'C']);
+    expect(names(rows, { yearFrom: 2010 })).toEqual(['B', 'C']);
+    expect(names(rows, { yearTo: 2010 })).toEqual(['A', 'B']);
+    expect(names(rows, { yearFrom: 2025, yearTo: 2010 })).toEqual(['B', 'C']);
+    expect(names(rows, { dateFrom: 20240101, dateTo: 20241231 })).toEqual(['B', 'C']);
+    expect(names(rows, { dateTo: 20231231 })).toEqual(['A']);
+    expect(filterRatingsRows(rows, { yearFrom: 2010 }).average).toBe(2);
+  });
+
+  test('counts say what each option would show with the other filters applied', () => {
+    const rows = toModalRows([
+      { name: 'A', type: 'film', year: 1999, rating: 5, date: '01.05.2023' },
+      { name: 'B', type: 'film', year: 1995, rating: 4, date: '01.05.2024' },
+      { name: 'C', type: 'seriál', year: 2025, rating: 5, date: '01.05.2024' },
+    ]);
+
+    const result = filterRatingsRows(rows, { types: new Set(['movie']), ratings: new Set(['5']) });
+    expect(result.rows.map((row) => row.name)).toEqual(['A']);
+    expect(result.typeCounts).toEqual({ movie: 1, series: 1 });
+    expect(result.ratingCounts).toEqual({ 5: 1, 4: 1 });
+    expect(result.decadeCounts).toEqual({ 1990: 1 });
+    expect(result.ratedYearCounts).toEqual({ 2023: 1 });
+  });
+
+  test('the token is shown for seasons and episodes only', () => {
+    const rows = toModalRows([
+      { name: 'Star Wars: Episode 4', type: 'film', seriesToken: 'E04' },
+      { name: 'Arcane - Season 2', type: 'série', seriesToken: 'S02' },
+    ]);
+    expect(rows.map((row) => row.typeDisplay)).toEqual(['Film', 'Série · S02']);
   });
 
   test('sortRows does not mutate the input array', () => {
@@ -113,5 +171,35 @@ describe('settings ratings modal data helpers', () => {
     expect(csv).toContain('"Movie ""quoted"""');
     expect(csv).toContain('"computed"');
     expect(csv).toContain('"123"');
+  });
+
+  test('reviews: joined to ratings, own rows for unrated titles, last columns of the CSV', () => {
+    const review = (movieId, text, extra = {}) => ({ movieId, name: `R${movieId}`, type: 'movie', text, date: '01.02.2020', ...extra });
+    const rows = toModalRows(
+      [
+        { movieId: 1, name: 'Rated', type: 'movie', rating: 4, date: '03.03.2023' },
+        { movieId: 2, name: 'Plain', type: 'movie', rating: 2 },
+        { movieId: 3, name: 'Unrated later', type: 'movie', rating: null, deleted: true },
+      ],
+      'https://www.csfd.cz',
+      [review(1, 'Žlutý "kůň"\ndruhý řádek'), review(3, 'Zůstala'), review(4, 'Smazaná', { deleted: true })],
+    );
+
+    expect(names(rows, {})).toEqual(['Rated', 'Plain', 'R3', 'R4']);
+    expect(names(rows, { scope: 'direct' })).toEqual(['Rated', 'Plain']);
+    expect(names(rows, { scope: 'deleted' })).toEqual(['Unrated later']);
+    expect(names(rows, { reviews: new Set(['with']) })).toEqual(['Rated', 'R3', 'R4']);
+    expect(names(rows, { reviews: new Set(['without']) })).toEqual(['Plain']);
+    expect(names(rows, { search: 'zluty', fields: ['review'] })).toEqual(['Rated']);
+    expect(names(rows, { search: 'zluty' })).toEqual([]);
+    const result = filterRatingsRows(rows, {});
+    expect(result.average).toBe(3);
+    expect(result.reviewCounts).toEqual({ with: 3, without: 1 });
+
+    const lines = createRatingsCsv(rows).split('\r\n');
+    expect(lines[0].endsWith('"Stav","Datum recenze","Recenze"')).toBe(true);
+    expect(lines[1].endsWith('"direct","01.02.2020","Žlutý ""kůň""<br>druhý řádek"')).toBe(true);
+    expect(lines[2].endsWith('"direct","",""')).toBe(true);
+    expect(lines[4]).toContain('"R3","Film","","","",');
   });
 });

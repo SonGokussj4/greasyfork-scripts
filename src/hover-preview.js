@@ -14,12 +14,25 @@ import { trySetItem } from './storage.js';
 import { getFeatureState } from './utils.js';
 import { HOVER_PREVIEW_PROVIDERS } from './hover-preview-providers.js';
 
-let previewRoot;
-let secondaryPreviewRoot;
-let activeAnchor = null;
-let activeProvider = null;
-let hoverToken = 0;
-let secondaryHoverToken = 0;
+// One card belongs to the link on the page ("primary"), one to a link inside another card ("secondary").
+//   root      the card element, null until first needed or once it was pinned
+//   anchor    link whose card is shown
+//   candidate link under the mouse whose card is about to be shown
+//   token     changes whenever the candidate does, so a late response is thrown away
+const createLevel = (className) => ({
+  className,
+  root: null,
+  anchor: null,
+  candidate: null,
+  token: 0,
+  showTimer: null,
+  hideTimer: null,
+  pendingShow: null,
+  opening: null,
+});
+let primary = createLevel('cc-hover-preview');
+let secondary = createLevel('cc-hover-preview cc-hover-preview-secondary');
+const LEVELS = () => [primary, secondary];
 let mouseX = 0;
 let mouseY = 0;
 const suppressedTitles = [];
@@ -31,11 +44,21 @@ let longPressState = null;
 let suppressNextClick = false;
 
 const LONG_PRESS_MS = 450;
-const LONG_PRESS_MOVE_TOLERANCE_PX = 6;
+const SHOW_DELAY_MS = 120;
+// Time to get from the link into the card without losing it.
+const HIDE_DELAY_MS = 250;
+const LONG_PRESS_MOVE_TOLERANCE_PX = 12;
+const DRAG_INTENT_MS = 150;
+const LINK_GAP_PX = 8;
+const VIEWPORT_MARGIN_PX = 10;
+// On a long link the card opens this far from the mouse at most, over the rest of the link.
+const MAX_CARD_DISTANCE_PX = 240;
 const PIN_HINT_HTML =
-  '<div class="cc-hover-preview-hint">Připnout: ťukněte na <kbd>Ctrl</kbd> nebo podržte myš na odkazu</div>';
+  '<div class="cc-hover-preview-hint">Připnout: <kbd>Ctrl</kbd> nebo špendlík v rohu</div>';
+const PIN_BUTTON_HTML =
+  '<button type="button" class="cc-hover-preview-corner-btn" data-cc-hover-pin title="Připnout (Ctrl)" aria-label="Připnout náhled"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 3l6 6-2 1-1-.5-4 4 .5 4.5-1.5 1.5-4.5-4.5L3 20.5 3.5 21 3 21v-.5L8.5 15 4 10.5 5.5 9l4.5.5 4-4L13.5 4.5z"/></svg></button>';
 const CLOSE_BUTTON_HTML =
-  '<button type="button" class="cc-hover-preview-close" data-cc-hover-close title="Zavřít (Esc zavře všechny)" aria-label="Zavřít náhled">×</button>';
+  '<button type="button" class="cc-hover-preview-corner-btn" data-cc-hover-close title="Zavřít (Esc zavře všechny)" aria-label="Zavřít náhled">×</button>';
 
 /**
  * Detects a lone tap of a modifier key (press + release with nothing else in between),
@@ -60,26 +83,19 @@ export function createModifierTapDetector(key = 'Control') {
 
 const inflightRequests = new Map();
 
-function ensurePreviewRoot() {
-  if (!previewRoot) {
-    previewRoot = document.createElement('div');
-    previewRoot.className = 'cc-hover-preview';
-    previewRoot.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(previewRoot);
+function ensureRoot(level) {
+  if (!level.root) {
+    level.root = document.createElement('div');
+    level.root.className = level.className;
+    level.root.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(level.root);
   }
 
-  return previewRoot;
+  return level.root;
 }
 
-function ensureSecondaryPreviewRoot() {
-  if (!secondaryPreviewRoot) {
-    secondaryPreviewRoot = document.createElement('div');
-    secondaryPreviewRoot.className = 'cc-hover-preview cc-hover-preview-secondary';
-    secondaryPreviewRoot.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(secondaryPreviewRoot);
-  }
-
-  return secondaryPreviewRoot;
+function isShown(level) {
+  return Boolean(level.root?.classList.contains('is-visible'));
 }
 
 function ensureLoadingIndicator() {
@@ -94,11 +110,10 @@ function ensureLoadingIndicator() {
   return loadingIndicator;
 }
 
-function hidePreview(root = previewRoot) {
+function hidePreview(root) {
   if (!root) return;
   root.classList.remove('is-visible');
   root.classList.remove('is-frozen');
-  root.classList.remove('is-stack-leader');
   root.dataset.provider = '';
   root.setAttribute('aria-hidden', 'true');
   root.innerHTML = '';
@@ -133,20 +148,21 @@ function getTopFrozenRoot() {
   return frozenPreviewRoots[frozenPreviewRoots.length - 1] || null;
 }
 
-function refreshFrozenPreviewState() {
-  const showLeader = frozenPreviewRoots.length > 1;
-
+/** Later cards lie over earlier ones, the unpinned ones over all pinned. */
+function refreshStacking() {
   frozenPreviewRoots.forEach((root, index) => {
-    root.classList.toggle('is-stack-leader', showLeader && index === frozenPreviewRoots.length - 1);
     root.style.zIndex = String(10030 + index);
   });
+  const top = 10030 + frozenPreviewRoots.length;
+  if (primary.root) primary.root.style.zIndex = String(top);
+  if (secondary.root) secondary.root.style.zIndex = String(top + 1);
+}
 
-  if (secondaryPreviewRoot?.classList.contains('is-visible')) {
-    secondaryPreviewRoot.style.zIndex = String(10031 + frozenPreviewRoots.length);
-  }
-  if (previewRoot?.classList.contains('is-visible')) {
-    previewRoot.style.zIndex = frozenPreviewRoots.length > 0 ? String(10031 + frozenPreviewRoots.length) : '';
-  }
+function bringToFront(root) {
+  const index = frozenPreviewRoots.indexOf(root);
+  if (index === -1 || index === frozenPreviewRoots.length - 1) return;
+  frozenPreviewRoots.push(...frozenPreviewRoots.splice(index, 1));
+  refreshStacking();
 }
 
 function getPreviewRootFromTarget(target) {
@@ -214,40 +230,52 @@ async function updateFrozenFilmPoster(root, direction) {
   }
 }
 
-function getPreviewPosition(root, pointerX, pointerY, xOffset, yOffset) {
-  const rect = root.getBoundingClientRect();
-  const viewportMargin = 10;
-  const preferredRight = pointerX + xOffset;
-  const preferredLeft = pointerX - rect.width - xOffset;
-  const shouldFlipLeft =
-    preferredRight + rect.width + viewportMargin > window.innerWidth && preferredLeft >= viewportMargin;
-  const x = shouldFlipLeft
-    ? Math.max(viewportMargin, preferredLeft)
-    : Math.min(window.innerWidth - rect.width - viewportMargin, Math.max(viewportMargin, preferredRight));
-  const y = Math.min(window.innerHeight - rect.height - viewportMargin, Math.max(viewportMargin, pointerY + yOffset));
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
-  return { x, y };
+/** Moves the card so that all of it is on the screen. */
+function placeCard(root, left, top) {
+  const { width, height } = root.getBoundingClientRect();
+  root.style.left = `${clamp(left, VIEWPORT_MARGIN_PX, window.innerWidth - width - VIEWPORT_MARGIN_PX)}px`;
+  root.style.top = `${clamp(top, VIEWPORT_MARGIN_PX, window.innerHeight - height - VIEWPORT_MARGIN_PX)}px`;
 }
 
-function positionPreview() {
-  if (previewRoot?.classList.contains('is-visible')) {
-    const { x, y } = getPreviewPosition(previewRoot, mouseX, mouseY, 18, 18);
+/**
+ * Where the card of a link opens: beside it, so the way into the card is straight and the
+ * links above and below stay reachable. Under or over the link only when neither side has room.
+ */
+export function getCardPosition(link, card, pointerX, viewport) {
+  const right = Math.min(link.right, pointerX + MAX_CARD_DISTANCE_PX) + LINK_GAP_PX;
+  const left = Math.max(link.left, pointerX - MAX_CARD_DISTANCE_PX) - LINK_GAP_PX - card.width;
+  const beside = link.top - 12;
 
-    previewRoot.style.left = `${x}px`;
-    previewRoot.style.top = `${y}px`;
-  }
+  if (right + card.width + VIEWPORT_MARGIN_PX <= viewport.width) return { left: right, top: beside };
+  if (left >= VIEWPORT_MARGIN_PX) return { left, top: beside };
 
-  if (secondaryPreviewRoot?.classList.contains('is-visible')) {
-    const { x, y } = getPreviewPosition(secondaryPreviewRoot, mouseX, mouseY, 28, 16);
+  const under = link.bottom + LINK_GAP_PX;
+  const over = link.top - LINK_GAP_PX - card.height;
+  const fitsUnder = under + card.height + VIEWPORT_MARGIN_PX <= viewport.height;
+  return { left: pointerX - card.width / 2, top: fitsUnder || over < VIEWPORT_MARGIN_PX ? under : over };
+}
 
-    secondaryPreviewRoot.style.left = `${x}px`;
-    secondaryPreviewRoot.style.top = `${y}px`;
-  }
+function placeCardByLink(root, anchor) {
+  // A link broken into lines has one rectangle for each, take the one under the mouse.
+  const link =
+    [...anchor.getClientRects()].find((rect) => mouseY >= rect.top - 2 && mouseY <= rect.bottom + 2) ||
+    anchor.getBoundingClientRect();
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const { left, top } = getCardPosition(link, root.getBoundingClientRect(), mouseX, viewport);
+  placeCard(root, left, top);
+}
 
-  if (loadingIndicator?.classList.contains('is-visible')) {
-    loadingIndicator.style.left = `${Math.max(8, mouseX + 14)}px`;
-    loadingIndicator.style.top = `${Math.max(8, mouseY + 14)}px`;
-  }
+function keepOnScreen(root) {
+  const { left, top } = root.getBoundingClientRect();
+  placeCard(root, left, top);
+}
+
+function moveLoadingIndicator() {
+  if (!loadingIndicator?.classList.contains('is-visible')) return;
+  loadingIndicator.style.left = `${Math.max(8, mouseX + 14)}px`;
+  loadingIndicator.style.top = `${Math.max(8, mouseY + 14)}px`;
 }
 
 function getMaxCacheAgeMs() {
@@ -403,8 +431,32 @@ async function fetchPreviewData(provider, normalizedUrl) {
   return request;
 }
 
-async function showPreviewForAnchor(anchor, provider, token) {
-  return showPreviewForAnchorInRoot(anchor, provider, token, ensurePreviewRoot(), false);
+/** Opens the card after a short rest on the link, so a mouse that only passes over it opens nothing. */
+function setCandidate(level, anchor, provider) {
+  dropCandidate(level);
+  level.candidate = anchor;
+  const { token } = level;
+  level.pendingShow = () => showCard(level, anchor, provider, token);
+  level.showTimer = setTimeout(() => openCandidate(level), SHOW_DELAY_MS);
+}
+
+function dropCandidate(level) {
+  if (!level.candidate) return;
+  clearTimeout(level.showTimer);
+  level.pendingShow = null;
+  level.candidate = null;
+  level.token++;
+  hideLoadingIndicator({ force: true });
+}
+
+/** Opens the waiting card now; resolves once it is shown. */
+async function openCandidate(level) {
+  clearTimeout(level.showTimer);
+  if (level.pendingShow) {
+    level.opening = level.pendingShow();
+    level.pendingShow = null;
+  }
+  await level.opening;
 }
 
 async function ensureDeferredPreviewData(root) {
@@ -440,12 +492,12 @@ async function ensureDeferredPreviewData(root) {
     if (!root.isConnected) return nextData;
 
     root.innerHTML = provider.render(nextData);
-    if (isFrozenRoot(root)) root.insertAdjacentHTML('afterbegin', CLOSE_BUTTON_HTML);
+    root.insertAdjacentHTML('afterbegin', isFrozenRoot(root) ? CLOSE_BUTTON_HTML : PIN_BUTTON_HTML);
     root.__ccPreviewData = nextData;
     root.dataset.provider = provider.id;
     root.setAttribute('aria-hidden', root.classList.contains('is-visible') ? 'false' : 'true');
     applyPreviewLinkIcons(root);
-    positionPreview();
+    keepOnScreen(root);
     return nextData;
   })().finally(() => {
     if (root) root.__ccDeferredPromise = null;
@@ -454,7 +506,7 @@ async function ensureDeferredPreviewData(root) {
   return root.__ccDeferredPromise;
 }
 
-async function showPreviewForAnchorInRoot(anchor, provider, token, root, isSecondary) {
+async function showCard(level, anchor, provider, token) {
   if (!isProviderEnabled(provider)) return;
 
   const normalizedUrl = provider.normalizeUrl(anchor.href);
@@ -462,14 +514,17 @@ async function showPreviewForAnchorInRoot(anchor, provider, token, root, isSecon
 
   showLoadingIndicator();
   const data = await fetchPreviewData(provider, normalizedUrl);
-  hideLoadingIndicator();
+  if (token !== level.token) return;
+  hideLoadingIndicator({ force: true });
   if (!data) return;
-  if (isSecondary) {
-    if (token !== secondaryHoverToken) return;
-  } else if (token !== hoverToken || activeAnchor !== anchor) {
-    return;
-  }
 
+  if (level === primary) hideLevel(secondary);
+  clearTimeout(level.hideTimer);
+  level.hideTimer = null;
+  level.candidate = null;
+  level.anchor = anchor;
+
+  const root = ensureRoot(level);
   root.innerHTML = provider.render(data);
   root.__ccPreviewData = {
     ...data,
@@ -483,23 +538,64 @@ async function showPreviewForAnchorInRoot(anchor, provider, token, root, isSecon
   if (localStorage.getItem(HOVER_PREVIEW_PIN_HINT_SEEN_KEY) !== '1') {
     root.insertAdjacentHTML('beforeend', PIN_HINT_HTML);
   }
+  root.insertAdjacentHTML('afterbegin', PIN_BUTTON_HTML);
   root.dataset.provider = provider.id;
   root.classList.add('is-visible');
   root.setAttribute('aria-hidden', 'false');
   applyPreviewLinkIcons(root);
-  refreshFrozenPreviewState();
-  positionPreview();
+  refreshStacking();
+  placeCardByLink(root, anchor);
+}
+
+function hideLevel(level) {
+  dropCandidate(level);
+  clearTimeout(level.hideTimer);
+  level.hideTimer = null;
+  level.anchor = null;
+  hidePreview(level.root);
 }
 
 function clearActivePreview() {
+  LEVELS().forEach(hideLevel);
   restoreSuppressedTitles();
-  activeAnchor = null;
-  activeProvider = null;
-  hoverToken++;
-  secondaryHoverToken++;
-  hidePreview(previewRoot);
-  hidePreview(secondaryPreviewRoot);
   hideLoadingIndicator({ force: true });
+}
+
+/**
+ * Keeps a card while the mouse is on its link, on the card itself or on a card opened from it,
+ * or while text in it is selected;
+ * hides it a moment after the mouse went elsewhere.
+ */
+function updateHiding(target) {
+  const selection = window.getSelection();
+  const hasSelection = (root) => !selection.isCollapsed && root.contains(selection.anchorNode);
+  const isOver = (level) =>
+    isShown(level) &&
+    (level.root.contains(target) || Boolean(level.anchor?.contains(target)) || hasSelection(level.root));
+  const overSecondary = isOver(secondary);
+  const keep = new Map([
+    [secondary, overSecondary],
+    [primary, isOver(primary) || (overSecondary && primary.root?.contains(secondary.anchor))],
+  ]);
+
+  for (const [level, isKept] of keep) {
+    if (isKept) {
+      clearTimeout(level.hideTimer);
+      level.hideTimer = null;
+    } else if (isShown(level) && !level.hideTimer) {
+      level.hideTimer = setTimeout(() => {
+        const candidate = level.candidate;
+        if (!candidate) {
+          hideLevel(level);
+          return;
+        }
+        // The next card is still loading.
+        level.hideTimer = null;
+        level.anchor = null;
+        hidePreview(level.root);
+      }, HIDE_DELAY_MS);
+    }
+  }
 }
 
 function clearAllPreviews() {
@@ -508,7 +604,7 @@ function clearAllPreviews() {
     hidePreview(root);
     root.remove();
   });
-  refreshFrozenPreviewState();
+  refreshStacking();
 }
 
 function closeFrozenPreview(root) {
@@ -519,42 +615,36 @@ function closeFrozenPreview(root) {
   hidePreview(root);
   root.remove();
   restoreSuppressedTitles();
-  secondaryHoverToken++;
-  refreshFrozenPreviewState();
+  hideLevel(secondary);
+  refreshStacking();
 }
 
 function pinPreviewRoot(root) {
   root.classList.add('is-frozen');
   root.querySelector('.cc-hover-preview-hint')?.remove();
+  root.querySelector('[data-cc-hover-pin]')?.remove();
   root.insertAdjacentHTML('afterbegin', CLOSE_BUTTON_HTML);
   frozenPreviewRoots.push(root);
-  refreshFrozenPreviewState();
+  refreshStacking();
   restoreSuppressedTitles();
   trySetItem(HOVER_PREVIEW_PIN_HINT_SEEN_KEY, '1');
   void ensureDeferredPreviewData(root);
 }
 
-/** Pins the preview currently shown (a nested one takes precedence). Returns whether anything was pinned. */
+/** Pins the card currently shown (a nested one takes precedence). Returns whether anything was pinned. */
 function pinVisiblePreview() {
-  if (secondaryPreviewRoot?.classList.contains('is-visible')) {
-    const root = secondaryPreviewRoot;
-    secondaryPreviewRoot = null;
-    secondaryHoverToken++;
-    pinPreviewRoot(root);
-    return true;
-  }
+  const level = [secondary, primary].find(isShown);
+  if (!level) return false;
+  pinLevel(level);
+  return true;
+}
 
-  if (previewRoot?.classList.contains('is-visible')) {
-    const root = previewRoot;
-    previewRoot = null;
-    activeAnchor = null;
-    activeProvider = null;
-    hoverToken++;
-    pinPreviewRoot(root);
-    return true;
-  }
-
-  return false;
+/** The card stays where it is, the next one gets an element of its own. */
+function pinLevel(level) {
+  const { root } = level;
+  level.root = null;
+  hideLevel(level);
+  pinPreviewRoot(root);
 }
 
 function cancelLongPress() {
@@ -563,31 +653,21 @@ function cancelLongPress() {
   longPressState = null;
 }
 
+/** The preview settings changed: what was switched off must not stay on the page. */
 function refreshActivePreview() {
-  if (!activeAnchor || !activeProvider) {
-    if (!isHoverPreviewEnabled()) clearActivePreview();
-    return;
-  }
-
-  if (!isProviderEnabled(activeProvider)) {
-    clearActivePreview();
-    return;
-  }
-
-  hoverToken++;
-  showPreviewForAnchor(activeAnchor, activeProvider, hoverToken);
+  LEVELS().forEach((level) => {
+    const provider = getProviderById(level.root?.__ccPreviewMeta?.providerId);
+    if (!isHoverPreviewEnabled() || (provider && !isProviderEnabled(provider))) hideLevel(level);
+  });
 }
 
 function resetHoverPreviewStateForTests() {
   restoreSuppressedTitles();
-  [previewRoot, secondaryPreviewRoot, loadingIndicator, ...frozenPreviewRoots].forEach((root) => root?.remove());
+  LEVELS().forEach(hideLevel);
+  [primary.root, secondary.root, loadingIndicator, ...frozenPreviewRoots].forEach((root) => root?.remove());
 
-  previewRoot = null;
-  secondaryPreviewRoot = null;
-  activeAnchor = null;
-  activeProvider = null;
-  hoverToken = 0;
-  secondaryHoverToken = 0;
+  primary = createLevel(primary.className);
+  secondary = createLevel(secondary.className);
   mouseX = 0;
   mouseY = 0;
   suppressedTitles.length = 0;
@@ -604,12 +684,11 @@ export const __hoverPreviewTestApi = {
   clearActivePreview,
   closeFrozenPreview,
   ensureLoadingIndicator,
-  ensurePreviewRoot,
+  ensurePreviewRoot: () => ensureRoot(primary),
   pinVisiblePreview,
   getFrozenPreviewRoots() {
     return [...frozenPreviewRoots];
   },
-  getPreviewPosition,
   shouldIgnoreAnchor,
   writePreviewCache,
   hideLoadingIndicator,
@@ -626,7 +705,7 @@ export function initializeHoverPreviews() {
     (event) => {
       mouseX = event.clientX;
       mouseY = event.clientY;
-      positionPreview();
+      moveLoadingIndicator();
     },
     true,
   );
@@ -634,30 +713,29 @@ export function initializeHoverPreviews() {
   document.addEventListener(
     'mouseover',
     (event) => {
-      const hoveredPreviewRoot = getPreviewRootFromTarget(event.target);
-      const insideFrozenPreview = Boolean(hoveredPreviewRoot && isFrozenRoot(hoveredPreviewRoot));
-      if (hoveredPreviewRoot && !insideFrozenPreview) return;
+      const card = getPreviewRootFromTarget(event.target);
+      // With a button held the mouse is selecting text, it may leave the card.
+      if (!event.buttons) updateHiding(event.target);
+
+      // Links in a card open their card beside it, except in a card opened that way: pin that one first.
+      const level = card ? secondary : primary;
+      if (card) dropCandidate(primary);
+      if (card && card === secondary.root) return;
 
       const anchor = getAnchorFromTarget(event.target);
-      if (!anchor) return;
-      if (!insideFrozenPreview && shouldIgnoreAnchor(anchor)) return;
+      if (!anchor || anchor.closest('[data-cc-no-preview]')) return;
+      if (!card && shouldIgnoreAnchor(anchor)) return;
 
       const provider = getProviderForAnchor(anchor);
       if (!provider || !isProviderEnabled(provider)) return;
-      if (!insideFrozenPreview && activeAnchor === anchor && activeProvider?.id === provider.id) return;
 
       suppressNativeTitles(event.target);
-
-      if (insideFrozenPreview) {
-        secondaryHoverToken++;
-        showPreviewForAnchorInRoot(anchor, provider, secondaryHoverToken, ensureSecondaryPreviewRoot(), true);
+      if (level.candidate === anchor) return;
+      if (level.anchor === anchor && isShown(level)) {
+        dropCandidate(level);
         return;
       }
-
-      activeAnchor = anchor;
-      activeProvider = provider;
-      hoverToken++;
-      showPreviewForAnchor(anchor, provider, hoverToken);
+      setCandidate(level, anchor, provider);
     },
     true,
   );
@@ -665,25 +743,20 @@ export function initializeHoverPreviews() {
   document.addEventListener(
     'mouseout',
     (event) => {
-      if (secondaryPreviewRoot?.classList.contains('is-visible')) {
-        const fromAnchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
-        const toAnchor = event.relatedTarget instanceof Element ? event.relatedTarget.closest('a[href]') : null;
-        const relatedPreviewRoot = getPreviewRootFromTarget(event.relatedTarget);
-
-        if (fromAnchor && toAnchor && fromAnchor === toAnchor) return;
-        if (secondaryPreviewRoot?.contains(event.relatedTarget)) return;
-        if (relatedPreviewRoot && isFrozenRoot(relatedPreviewRoot) && toAnchor) return;
-
-        hidePreview(secondaryPreviewRoot);
-        return;
-      }
-      if (!activeAnchor) return;
-      if (event.relatedTarget instanceof Element && activeAnchor.contains(event.relatedTarget)) return;
-
-      clearActivePreview();
+      LEVELS().forEach((level) => {
+        if (level.candidate && !level.candidate.contains(event.relatedTarget)) dropCandidate(level);
+      });
+      const anchor = getAnchorFromTarget(event.target);
+      if (anchor && !anchor.contains(event.relatedTarget)) restoreSuppressedTitles();
+      // Out of the window: nothing else will be hovered.
+      if (!event.relatedTarget && !event.buttons) updateHiding(null);
     },
     true,
   );
+
+  // The end of a text selection that went out of the card.
+  // A click on selected text clears the selection only after `mouseup`.
+  document.addEventListener('mouseup', (event) => setTimeout(() => updateHiding(event.target)), true);
 
   // Tap Ctrl alone: pin the shown preview, or close the last pinned one when nothing is shown.
   const pinKeyTap = createModifierTapDetector('Control');
@@ -701,6 +774,15 @@ export function initializeHoverPreviews() {
     'keyup',
     (event) => {
       if (!pinKeyTap.keyup(event)) return;
+      const waiting = LEVELS().find((level) => level.candidate);
+      if (waiting) {
+        const { token } = waiting;
+        // Not opened yet: open it right away and pin it, unless the mouse leaves meanwhile.
+        openCandidate(waiting).then(() => {
+          if (waiting.token === token && isShown(waiting)) pinLevel(waiting);
+        });
+        return;
+      }
       if (!pinVisiblePreview()) closeFrozenPreview(getTopFrozenRoot());
     },
     true,
@@ -721,6 +803,7 @@ export function initializeHoverPreviews() {
       if (!anchor || !getProviderForAnchor(anchor)) return;
 
       longPressState = {
+        startedAt: performance.now(),
         x: event.clientX,
         y: event.clientY,
         timer: setTimeout(() => {
@@ -740,7 +823,17 @@ export function initializeHoverPreviews() {
     },
     true,
   );
-  ['pointerup', 'pointercancel', 'dragstart'].forEach((type) => document.addEventListener(type, cancelLongPress, true));
+  ['pointerup', 'pointercancel'].forEach((type) => document.addEventListener(type, cancelLongPress, true));
+  // A held hand is never quite still and the browser would start dragging the link after a few pixels.
+  // Only a drag right after the press is meant as one.
+  document.addEventListener(
+    'dragstart',
+    (event) => {
+      if (longPressState && performance.now() - longPressState.startedAt > DRAG_INTENT_MS) event.preventDefault();
+      else cancelLongPress();
+    },
+    true,
+  );
 
   document.addEventListener(
     'click',
@@ -760,6 +853,15 @@ export function initializeHoverPreviews() {
         return;
       }
 
+      if (event.target instanceof Element && event.target.closest('[data-cc-hover-pin]')) {
+        event.preventDefault();
+        event.stopPropagation();
+        const card = getPreviewRootFromTarget(event.target);
+        const level = LEVELS().find(({ root }) => root === card);
+        if (level) pinLevel(level);
+        return;
+      }
+
       const button = event.target instanceof Element ? event.target.closest('[data-cc-hover-poster-dir]') : null;
       const root = getPreviewRootFromTarget(button);
       if (!button || !root) return;
@@ -776,7 +878,12 @@ export function initializeHoverPreviews() {
     (event) => {
       const root = getPreviewRootFromTarget(event.target);
       const handle =
-        event.target instanceof Element ? event.target.closest('.cc-hover-preview-top, .cc-hover-preview-title') : null;
+        event.target instanceof Element
+          ? event.target.closest(
+              '.cc-hover-preview-top, .cc-hover-preview-card:not(:has(.cc-hover-preview-top)) > .cc-hover-preview-title',
+            )
+          : null;
+      bringToFront(root);
       if (!root || !handle || !isFrozenRoot(root)) return;
       if (event.target instanceof Element && event.target.closest('a, button')) return;
 
@@ -817,24 +924,16 @@ export function initializeHoverPreviews() {
     true,
   );
 
-  document.addEventListener(
-    'pointerdown',
+  // The link moved away from under the mouse; a card under the mouse and the pinned ones stay.
+  window.addEventListener(
+    'scroll',
     (event) => {
-      if (frozenPreviewRoots.length === 0) return;
-
-      const clickedInsidePreview = [previewRoot, secondaryPreviewRoot, ...frozenPreviewRoots].some((root) =>
-        root?.contains(event.target),
-      );
-      if (clickedInsidePreview) return;
-      // Pressing on the link whose preview is shown may be a long-press to pin another one.
-      if (activeAnchor?.contains(event.target)) return;
-
-      clearAllPreviews();
+      if (event.target !== document) return;
+      if (LEVELS().some((level) => isShown(level) && level.root.matches(':hover'))) return;
+      clearActivePreview();
     },
     true,
   );
-
-  window.addEventListener('scroll', positionPreview, true);
   window.addEventListener(HOVER_PREVIEW_SETTINGS_CHANGED_EVENT, refreshActivePreview);
 
   cleanExpiredCache();
