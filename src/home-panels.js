@@ -72,7 +72,7 @@ const PANEL_HEADERS_SELECTOR = `
   .page-content .updated-box-banner-mobile p
 `;
 
-/** Panels that can be hidden: { header, wrapper (what gets hidden), title, key (stable title), isVideo } */
+/** Panels that can be hidden: { header, wrapper (what gets hidden), title, label, key (stable title), isVideo } */
 export function findHomePanels() {
   const panels = [...document.querySelectorAll(PANEL_HEADERS_SELECTOR)].flatMap((header) => {
     const isVideo = header.classList.contains('updated-box-homepage-video');
@@ -90,7 +90,10 @@ export function findHomePanels() {
     const column = header.closest('.column');
     const isAlone = column && column.querySelectorAll(':scope > :not(.cc-home-cover)').length <= 1;
     const key = normalizeHomePanelTitle(title);
-    return [{ header, wrapper: isAlone ? column : box, title, key, sharedKey: key, isVideo }];
+    // "Nenechte si ujít na" + the link "prima+"
+    const linkText = isVideo ? '' : [...header.querySelectorAll(':scope > a')].map((a) => a.textContent.trim()).join(' ');
+    const label = `${title} ${linkText}`.trim();
+    return [{ header, wrapper: isAlone ? column : box, title, label, key, sharedKey: key, isVideo }];
   });
 
   // "Nové recenze <mých oblíbenců>" and "Nové recenze <spřízněných duší>" differ only in the link:
@@ -143,20 +146,17 @@ function createPanelButton(className, text, title, onClick) {
  * @param {() => string[]} options.getHiddenList - returns the live array of hidden panel titles
  * @param {(key: string) => void} [options.onHidePanel] - the hide button was clicked; no buttons without it
  * @param {() => void} [options.onEdit] - the edit button was clicked
- * @param {() => boolean} [options.isEditing] - in the edit mode hidden panels are only greyed out
  * @returns {() => void} routine that shows/hides panels and injects the buttons; safe to call repeatedly
  */
-export function createHomePanelsVisibilitySync({ getHiddenList, onHidePanel, onEdit, isEditing = () => false }) {
+export function createHomePanelsVisibilitySync({ getHiddenList, onHidePanel, onEdit }) {
   return () => {
     const enabled = getFeatureState(HIDE_HOME_PANELS_KEY, true);
     const hiddenList = getHiddenList();
-    const editing = isEditing();
 
     findHomePanels().forEach((panel) => {
       const { header, wrapper, key, isVideo } = panel;
       const isHidden = enabled && isHomePanelHidden(hiddenList, panel);
-      wrapper.style.display = isHidden && !editing ? 'none' : '';
-      wrapper.classList.toggle('cc-home-off', isHidden && editing);
+      wrapper.style.display = isHidden ? 'none' : '';
 
       const btnClass = isVideo ? 'cc-hide-video-btn' : 'cc-hide-panel-btn';
       if (!onHidePanel || header.querySelector(`.${btnClass}`)) return;

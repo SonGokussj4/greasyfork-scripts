@@ -34,7 +34,7 @@ import * as galleryLinks from './gallery-links.js';
 import { applyHiddenReviewers } from './hidden-reviewers.js';
 import { logActivity, runLogged } from './activity-log.js';
 import * as discussions from './discussions.js';
-import { applyHomeLayout, isEditingHome, isOnHomepage, openHomeEdit, openHomeEditFromUrl } from './home-layout.js';
+import { applyHomeLayout, isOnHomepage, openHomeEdit, openHomeEditFromUrl } from './home-layout.js';
 import { createHomePanelsVisibilitySync, migrateHiddenHomePanels, setHomePanelHidden } from './home-panels.js';
 import {
   delay,
@@ -215,7 +215,6 @@ export class Csfd {
         this.updateCachedLists();
       },
       onEdit: openHomeEdit,
-      isEditing: isEditingHome,
     });
     // Save reference so event listeners can call it without recreating it
     this._syncVisibility = () => {

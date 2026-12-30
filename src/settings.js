@@ -11,6 +11,7 @@ import {
   GALLERY_IMAGE_LINKS_ENABLED_KEY,
   HIDDEN_PANELS_LIST_KEY,
   HOME_PANELS_ORDER_KEY,
+  HOME_TRAILERS_WIDE_KEY,
   HIDDEN_PANELS_UPDATED_EVENT,
   HIDE_HOME_PANELS_KEY,
   HIDE_REVIEWS_SECTION_COLLAPSED_KEY,
@@ -1002,6 +1003,7 @@ async function addSettingsButton() {
     localStorage.removeItem(HIDE_HOME_PANELS_KEY);
     localStorage.removeItem(HIDDEN_PANELS_LIST_KEY);
     localStorage.removeItem(HOME_PANELS_ORDER_KEY);
+    localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
     localStorage.removeItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY);
     localStorage.removeItem('cc_hide_panels_collapsed');
     localStorage.removeItem('cc_dev_mode');

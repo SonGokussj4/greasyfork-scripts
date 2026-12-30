@@ -62,11 +62,13 @@ describe('homepage panel hiding', () => {
 describe('homepage panel order', () => {
   let layout;
   let panels;
+  let grid;
 
   beforeAll(async () => {
     const load = (file) => import(pathToFileURL(path.resolve(__dirname, `../src/${file}`)).href);
     layout = await load('home-layout.js');
     panels = await load('home-panels.js');
+    grid = await load('home-grid.js');
   });
 
   beforeEach(() => {
@@ -97,8 +99,8 @@ describe('homepage panel order', () => {
       .join(' ');
 
   test('keys missing in the order are put behind the one they follow', () => {
-    expect(layout.mergeOrder(['C', 'A'], ['A', 'B', 'C', 'D'])).toEqual(['C', 'D', 'A', 'B']);
-    expect(layout.mergeOrder(['B'], ['A', 'B'])).toEqual(['A', 'B']);
+    expect(grid.mergeOrder(['C', 'A'], ['A', 'B', 'C', 'D'])).toEqual(['C', 'D', 'A', 'B']);
+    expect(grid.mergeOrder(['B'], ['A', 'B'])).toEqual(['A', 'B']);
   });
 
   test('an untouched page keeps the layout of ČSFD', () => {
@@ -109,7 +111,7 @@ describe('homepage panel order', () => {
 
   test('a moved panel stays moved, an ad follows its neighbour, moving it back clears the order', () => {
     renderHomepage();
-    layout.moveHomePanel('D', 'A', false);
+    layout.setHomeOrder(['D', 'A', 'B', 'C', 'Nové recenze mých oblíbenců', 'Nové recenze spřízněných duší']);
     expect(order()).toBe('D A B ad C');
 
     renderHomepage();
@@ -117,14 +119,14 @@ describe('homepage panel order', () => {
     expect(order()).toBe('D A B ad C');
     expect(document.querySelector('.main-homepage').classList.contains('cc-home-grid')).toBe(true);
 
-    layout.moveHomePanel('D', 'C', true);
+    layout.setHomeOrder(['A', 'B', 'C', 'D', 'Nové recenze mých oblíbenců', 'Nové recenze spřízněných duší']);
     expect(layout.readHomeOrder()).toEqual([]);
   });
 
   test('the order remembers a panel that is not on the page today', () => {
     localStorage.setItem('cc_home_panels_order', JSON.stringify(['B', 'Vánoce', 'A', 'C', 'D']));
     renderHomepage();
-    layout.moveHomePanel('D', 'C', false);
+    layout.setHomeOrder(['B', 'A', 'D', 'C', 'Nové recenze mých oblíbenců', 'Nové recenze spřízněných duší']);
     expect(layout.readHomeOrder().slice(0, 5)).toEqual(['B', 'Vánoce', 'A', 'D', 'C']);
   });
 
@@ -148,23 +150,59 @@ describe('homepage panel order', () => {
     expect(sections.map((el) => el.style.display)).toEqual(['none', '']);
   });
 
-  test('the edit mode shows hidden panels greyed out and hides them again at the end', () => {
-    localStorage.setItem('cc_hidden_panels_list', JSON.stringify(['A']));
+  const items = (text) =>
+    text.split(' ').map((key) => ({ key, kind: { T: 'trailers', s: 'side', F: 'full' }[key[0]] || 'half' }));
+  const keys = (list) => list.map(({ key }) => key).join(' ');
+  const cells = (text, options) =>
+    grid.packItems(grid.sizeItems(items(text), options)).map((c) => `${c.key}:${c.row},${c.column},${c.span}`).join(' ');
+
+  test('trailers leave room for the boxes that follow them, otherwise take the full width', () => {
+    expect(cells('T s1 s2 a b')).toBe('T:0,0,7 s1:0,7,3 s2:1,7,3 a:2,0,5 b:2,5,5');
+    // The boxes stay beside the trailers even with a free place above.
+    expect(cells('a T s1 s2 b')).toBe('a:0,0,5 T:1,0,7 s1:1,7,3 s2:2,7,3 b:0,5,5');
+    expect(cells('T s1 a')).toBe('T:0,0,7 s1:0,7,3 a:1,0,5');
+    expect(cells('T a s1')).toBe('T:0,0,10 a:1,0,5 s1:1,5,5');
+    expect(cells('T s1 s2', { isWide: true })).toBe('T:0,0,10 s1:1,0,5 s2:1,5,5');
+    expect(cells('T s1 a', { isNarrow: true })).toBe('T:0,0,10 s1:1,0,10 a:2,0,10');
+  });
+
+  test('a dragged panel lands in the place nearest to the mouse, trailers with their boxes', () => {
+    const size = { width: 1000, rowHeight: 100 };
+    const dropAt = (text, key, x, y) => keys(grid.findDropOrder(items(text), key, { x, y }, size));
+    expect(dropAt('a b F c d', 'd', 250, 50)).toBe('d a b F c');
+    expect(dropAt('a b F c d', 'a', 740, 260)).toBe('b F c d a');
+    // Almost no movement keeps the order.
+    expect(dropAt('a b F c d', 'a', 260, 60)).toBe('a b F c d');
+    // Under the trailers does not mean between them and their boxes.
+    expect(dropAt('T s1 s2 a b c', 'c', 250, 210)).toBe('T s1 s2 c a b');
+    expect(dropAt('T s1 s2 a b F', 'T', 350, 390)).toBe('a b F T s1 s2');
+    expect(dropAt('T s1 s2 a b', 's1', 750, 250)).toMatch(/^T s2 a s1/);
+    expect(keys(grid.toVisualOrder(items('a F b')))).toBe('a b F');
+  });
+
+  test('the edit mode lists hidden panels in the bar, undo brings them back', () => {
     renderHomepage();
     const csfd = new Csfd(document.body);
     csfd.initHomePanels();
+    const sync = () => {
+      csfd.updateCachedLists();
+      csfd._syncVisibility();
+    };
     const first = document.querySelector('.column');
-    expect(first.style.display).toBe('none');
 
     layout.openHomeEdit();
-    csfd._syncVisibility();
+    sync();
+    first.querySelector('.cc-home-toggle').click();
+    sync();
+    expect(first.style.display).toBe('none');
+    expect(document.querySelector('.cc-home-hidden-list').textContent.trim()).toBe('A');
+
+    document.querySelector('[data-cc-home-undo]').click();
+    sync();
     expect(first.style.display).toBe('');
-    expect(first.classList.contains('cc-home-off')).toBe(true);
-    expect(first.querySelector('.cc-home-toggle').textContent).toContain('vrátit');
+    expect(document.querySelector('.cc-home-hidden').hidden).toBe(true);
 
     layout.closeHomeEdit();
-    csfd._syncVisibility();
-    expect(first.style.display).toBe('none');
-    expect(document.querySelector('.cc-home-cover')).toBeNull();
+    expect(document.querySelector('.cc-home-cover, .cc-home-edit-bar')).toBeNull();
   });
 });

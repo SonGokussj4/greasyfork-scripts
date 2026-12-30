@@ -5,12 +5,29 @@
  * and groups dissolve into it (`display: contents`) and the panels get a CSS `order`, so gaps left by
  * hidden panels close by themselves. An untouched page keeps ČSFD's own layout.
  *
- * A "unit" is what the grid places: a column, a section of a group, or the whole first row (trailers
- * with the boxes beside them, which ČSFD positions together). Its key is the title of its first panel;
- * units without a title (ads) stay behind the unit they follow on the page.
+ * A "unit" is what the grid places: a column, a section of a group or a small box beside the trailers.
+ * Its key is the title of its panel; units without a title (ads) stay behind the unit they follow on
+ * the page and are left out of the edit mode. Widths and places are computed in home-grid.js.
  */
-import { HIDDEN_PANELS_UPDATED_EVENT, HIDE_HOME_PANELS_KEY, HOME_PANELS_ORDER_KEY } from './config.js';
+import {
+  HIDDEN_PANELS_LIST_KEY,
+  HIDDEN_PANELS_UPDATED_EVENT,
+  HIDE_HOME_PANELS_KEY,
+  HOME_PANELS_ORDER_KEY,
+  HOME_TRAILERS_WIDE_KEY,
+} from './config.js';
 import { logActivity } from './activity-log.js';
+import {
+  GRID_COLUMNS,
+  TRAILERS_COLUMNS,
+  countSideBoxes,
+  findDropOrder,
+  listMoves,
+  mergeOrder,
+  packItems,
+  sizeItems,
+  toVisualOrder,
+} from './home-grid.js';
 import {
   createHomePanelsVisibilitySync,
   findHomePanels,
@@ -24,13 +41,33 @@ import { getFeatureState } from './utils.js';
 
 const EDIT_CLASS = 'cc-home-edit';
 const EDIT_HASH = '#cc-upravit';
+const STORED_KEYS = [HOME_PANELS_ORDER_KEY, HIDDEN_PANELS_LIST_KEY, HOME_TRAILERS_WIDE_KEY];
 // The page is held back at most this long while its panels are being put in place.
 const MAX_HOLD_MS = 500;
 const DRAG_THRESHOLD_PX = 5;
 const SCROLL_EDGE_PX = 70;
+const REFLOW_MS = 140;
+// Height of a panel in the edit mode with the space under it, see .cc-home-unit in style.css.
+const EDIT_ROW_PX = 166;
+// After hiding a panel the next one slides under the mouse, a double click must not hide it too.
+const TOGGLE_PAUSE_MS = 300;
 
-let previousOrder = null;
+const svg = (paths) =>
+  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const ICONS = Object.freeze({
+  move: svg('<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>'),
+  eye: svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeOff: svg(
+    '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20L20 4"/>',
+  ),
+  width: svg('<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>'),
+  undo: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
+});
+
+let undoStack = [];
 let dragState = null;
+let lastToggleAt = 0;
+let lastTrailersSpan = TRAILERS_COLUMNS;
 
 export function isOnHomepage() {
   return location.pathname === '/' || location.pathname === '';
@@ -49,15 +86,14 @@ export function readHomeOrder() {
   }
 }
 
-/** `order` completed with the keys only `others` has, each behind the key it follows there. */
-export function mergeOrder(order, others) {
-  const merged = [...order];
-  let previous = null;
-  others.forEach((key) => {
-    if (!merged.includes(key)) merged.splice(previous === null ? 0 : merged.indexOf(previous) + 1, 0, key);
-    previous = key;
-  });
-  return merged;
+const areTrailersWide = () => localStorage.getItem(HOME_TRAILERS_WIDE_KEY) === 'true';
+// ČSFD stacks its columns from this width down.
+const NARROW_QUERY = '(max-width: 750px)';
+const isNarrow = () => Boolean(window.matchMedia?.(NARROW_QUERY).matches);
+const getLayoutOptions = () => ({ isWide: areTrailersWide(), isNarrow: isNarrow() });
+
+function isCustomized() {
+  return readHomeOrder().length > 0 || readHiddenHomePanels().length > 0 || areTrailersWide();
 }
 
 /** Units in page order. */
@@ -66,22 +102,46 @@ function getUnits() {
   if (!main) return [];
 
   const elements = [...main.children].flatMap((child) => {
-    if (child.matches('script, style, link')) return [];
-    const isDissolved = child.matches('.row:not(.row-fixheight-first), .updated-box-group');
-    return isDissolved ? [...child.children] : [child];
+    if (child.matches('script, style, link, .cc-home-width')) return [];
+    if (!child.matches('.row, .updated-box-group')) return [child];
+    return [...child.children].flatMap((column) =>
+      child.matches('.row-fixheight-first') && column.matches('.column-30') ? [...column.children] : [column],
+    );
   });
 
   const panels = findHomePanels();
   const seen = new Set();
   return elements.map((element) => {
-    const ownPanels = element.matches('.updated-box-banner, .updated-box-banner-mobile')
-      ? []
-      : panels.filter(({ wrapper }) => element.contains(wrapper));
-    const candidate = ownPanels[0]?.key;
-    const key = candidate && !seen.has(candidate) ? candidate : null;
+    const panel = element.matches('.updated-box-banner, .updated-box-banner-mobile')
+      ? null
+      : panels.find(({ wrapper }) => element.contains(wrapper) || wrapper.contains(element));
+    const key = panel && !seen.has(panel.key) ? panel.key : null;
     if (key) seen.add(key);
-    return { element, key, panels: ownPanels };
+
+    let kind = element.matches('.column-half') ? 'half' : 'full';
+    if (panel?.isVideo) kind = 'trailers';
+    else if (element.parentElement.matches('.row-fixheight-first > .column-30')) kind = 'side';
+    return { element, key, kind, panel: key ? panel : null };
   });
+}
+
+/** All units with a title in the order to be shown, hidden ones included. */
+function getOrderedUnits(units) {
+  const titled = units.filter(({ key }) => key);
+  const pageKeys = titled.map(({ key }) => key);
+  const stored = dragState?.order || (getFeatureState(HIDE_HOME_PANELS_KEY, true) ? readHomeOrder() : []);
+  const order = stored.length > 0 ? mergeOrder(stored, pageKeys) : pageKeys;
+  return titled.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+}
+
+function isUnitShown({ element, panel }) {
+  return panel?.wrapper.style.display !== 'none' && getComputedStyle(element).display !== 'none';
+}
+
+function getShownItems() {
+  return getOrderedUnits(getUnits())
+    .filter(isUnitShown)
+    .map(({ key, kind }) => ({ key, kind }));
 }
 
 /** Puts the panels in the stored order. Safe to call repeatedly, also on a page still being loaded. */
@@ -89,60 +149,74 @@ export function applyHomeLayout() {
   const main = document.querySelector('.main-homepage');
   if (!main) return;
 
-  const order = readHomeOrder();
-  const isEnabled = getFeatureState(HIDE_HOME_PANELS_KEY, true);
-  const isCustom = isEnabled && (order.length > 0 || readHiddenHomePanels().length > 0);
-  main.classList.toggle('cc-home-grid', isCustom || isEditingHome());
+  const isGrid = isEditingHome() || (getFeatureState(HIDE_HOME_PANELS_KEY, true) && isCustomized());
+  main.classList.toggle('cc-home-grid', isGrid);
 
   const units = getUnits();
-  const pageKeys = units.map(({ key }) => key).filter(Boolean);
-  const finalOrder = isEnabled && order.length > 0 ? mergeOrder(order, pageKeys) : pageKeys;
-
-  let previousKey = null;
-  units.forEach(({ element, key, panels }) => {
-    if (key) previousKey = key;
-    element.style.order = String(finalOrder.indexOf(previousKey) + 1);
-    if (element.matches('.row-fixheight-first')) {
-      const trailers = panels.find(({ isVideo }) => isVideo);
-      const isWithout = trailers?.wrapper.style.display === 'none';
-      const wasWithout = element.classList.contains('cc-home-without-trailers');
-      element.classList.toggle('cc-home-without-trailers', isWithout);
-      // ČSFD's slider measures itself only on resize; one that started hidden has no width yet.
-      if (wasWithout && !isWithout) window.dispatchEvent(new Event('resize'));
-    }
+  const ordered = getOrderedUnits(units);
+  let previous = null;
+  units.forEach((unit) => {
+    if (unit.key) previous = unit;
+    unit.element.style.order = isGrid ? String(ordered.indexOf(previous) + 1) : '';
   });
 
-  if (isEditingHome()) renderEditControls(units);
+  // Everything but the trailers with their boxes is placed by the grid itself.
+  const placed = isGrid
+    ? packItems(
+        sizeItems(
+          units.filter(isUnitShown).sort((a, b) => a.element.style.order - b.element.style.order),
+          getLayoutOptions(),
+        ),
+      )
+    : [];
+  const trailers = placed.find(({ kind }) => kind === 'trailers');
+  units.forEach(({ element, kind }) => {
+    if (kind !== 'trailers' && kind !== 'side') return;
+    const item = placed.find((candidate) => candidate.element === element);
+    const isFixed = item && trailers?.span < GRID_COLUMNS && (item === trailers || item.isDocked);
+    element.classList.toggle('cc-home-side', kind === 'side');
+    element.style.gridColumn = item ? `${isFixed ? `${item.column + 1} / ` : ''}span ${item.span}` : '';
+    element.style.gridRow = item ? `${isFixed ? `${item.row + 1} / ` : ''}span ${item.rows}` : '';
+    if (kind === 'trailers') element.dataset.ccRows = item ? String(item.rows) : '';
+  });
+  refreshTrailersSlider(trailers?.span ?? TRAILERS_COLUMNS);
+
+  if (isEditingHome()) renderEditControls(units, ordered.filter(isUnitShown));
+}
+
+/** ČSFD's slider (slick) ignores a resize without a new window width, this event makes it measure itself. */
+function refreshTrailersSlider(span) {
+  if (dragState || span === lastTrailersSpan) return;
+  lastTrailersSpan = span;
+  requestAnimationFrame(() => window.dispatchEvent(new Event('orientationchange')));
 }
 
 function saveOrder(order) {
-  if (order.length > 0) trySetItem(HOME_PANELS_ORDER_KEY, JSON.stringify(order));
-  else localStorage.removeItem(HOME_PANELS_ORDER_KEY);
+  const pageKeys = getUnits()
+    .map(({ key }) => key)
+    .filter(Boolean);
+  const full = mergeOrder(order, mergeOrder(readHomeOrder(), pageKeys));
+  const isOriginal = pageKeys.join('\n') === full.filter((key) => pageKeys.includes(key)).join('\n');
+  if (isOriginal) localStorage.removeItem(HOME_PANELS_ORDER_KEY);
+  else trySetItem(HOME_PANELS_ORDER_KEY, JSON.stringify(full));
 }
 
-/** Moves the panel in front of or behind another one. */
-export function moveHomePanel(key, targetKey, isAfter) {
-  if (key === targetKey) return;
-  const pageKeys = getUnits()
-    .map((unit) => unit.key)
-    .filter(Boolean);
-  const order = mergeOrder(readHomeOrder(), pageKeys).filter((item) => item !== key);
-  order.splice(order.indexOf(targetKey) + (isAfter ? 1 : 0), 0, key);
-
-  const isOriginal = pageKeys.join('\n') === order.filter((item) => pageKeys.includes(item)).join('\n');
-  previousOrder = null;
-  saveOrder(isOriginal ? [] : order);
-  logActivity('settings', `Homepage panel moved: "${key}" ${isAfter ? 'after' : 'before'} "${targetKey}"`);
+/** Stores the order of the shown panels; hidden and absent ones keep their neighbours. */
+export function setHomeOrder(keys, movedKey = '') {
+  remember();
+  saveOrder(keys);
+  if (movedKey) logActivity('settings', `Homepage panel moved: "${movedKey}" to position ${keys.indexOf(movedKey) + 1}`);
   applyHomeLayout();
-  updateEditBar();
 }
 
 // ── Start without a flash ────────────────────────────────────────────────────
 
 /** Hides and orders the panels while the page is still coming, before it is painted. */
 export function startHomeLayoutEarly() {
-  if (!isOnHomepage() || document.readyState !== 'loading' || !getFeatureState(HIDE_HOME_PANELS_KEY, true)) return;
-  if (readHomeOrder().length === 0 && readHiddenHomePanels().length === 0) return;
+  if (!isOnHomepage()) return;
+  window.matchMedia?.(NARROW_QUERY).addEventListener?.('change', applyHomeLayout);
+  if (document.readyState !== 'loading' || !getFeatureState(HIDE_HOME_PANELS_KEY, true)) return;
+  if (!isCustomized()) return;
 
   const hold = document.createElement('style');
   hold.textContent = '.main-homepage { visibility: hidden !important; }';
@@ -182,6 +256,27 @@ export function startHomeLayoutEarly() {
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 
+const takeSnapshot = () => STORED_KEYS.map((key) => localStorage.getItem(key));
+
+/** To be called before every change that "Zpět" takes back. */
+function remember() {
+  if (isEditingHome()) undoStack.push(takeSnapshot());
+}
+
+function undo() {
+  const snapshot = undoStack.pop();
+  if (!snapshot) return;
+  STORED_KEYS.forEach((key, index) => {
+    if (snapshot[index] === null) localStorage.removeItem(key);
+    else trySetItem(key, snapshot[index]);
+  });
+  animateReflow(notifyPanelsChanged);
+}
+
+function notifyPanelsChanged() {
+  window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
+}
+
 /** Opens the edit mode; from another page goes to the homepage first. */
 export function openHomeEdit() {
   if (!isOnHomepage()) {
@@ -190,39 +285,45 @@ export function openHomeEdit() {
   }
   if (isEditingHome() || !getFeatureState(HIDE_HOME_PANELS_KEY, true)) return;
 
+  undoStack = [];
   document.body.classList.add(EDIT_CLASS);
-  previousOrder = null;
   const bar = document.createElement('div');
   bar.className = 'cc-home-edit-bar';
   bar.innerHTML = `
-    <span class="cc-home-edit-hint">Panely lze přetáhnout, skrýt i vrátit</span>
-    <button type="button" data-cc-home-original></button>
-    <button type="button" class="is-primary" data-cc-home-done>Hotovo</button>`;
+    <div class="cc-home-hidden" hidden><span>Skryté:</span><div class="cc-home-hidden-list"></div></div>
+    <div class="cc-home-edit-actions">
+      <span class="cc-home-edit-hint">Panely lze přetáhnout, oko je skryje</span>
+      <button type="button" data-cc-home-undo title="Vzít zpět poslední změnu (Ctrl+Z)">${ICONS.undo}Zpět</button>
+      <button type="button" data-cc-home-original title="Rozložení podle ČSFD, skryté panely zůstanou skryté">Původní pořadí</button>
+      <button type="button" class="is-primary" data-cc-home-done>Hotovo</button>
+    </div>
+    <div class="cc-home-live" aria-live="polite"></div>`;
   bar.querySelector('[data-cc-home-done]').addEventListener('click', closeHomeEdit);
+  bar.querySelector('[data-cc-home-undo]').addEventListener('click', undo);
   bar.querySelector('[data-cc-home-original]').addEventListener('click', () => {
-    const order = readHomeOrder();
-    saveOrder(previousOrder || []);
-    previousOrder = previousOrder ? null : order;
-    applyHomeLayout();
-    updateEditBar();
+    remember();
+    localStorage.removeItem(HOME_PANELS_ORDER_KEY);
+    localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
+    animateReflow(applyHomeLayout);
   });
   document.body.appendChild(bar);
-  updateEditBar();
   document.addEventListener('keydown', handleEditKeydown, true);
 
-  window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
+  notifyPanelsChanged();
   document.querySelector('.main-homepage')?.scrollIntoView({ block: 'start' });
 }
 
 export function closeHomeEdit() {
   if (!isEditingHome()) return;
   endDrag();
+  undoStack = [];
   document.body.classList.remove(EDIT_CLASS);
-  document.querySelector('.cc-home-edit-bar')?.remove();
-  document.querySelectorAll('.cc-home-cover').forEach((cover) => cover.remove());
-  document.querySelectorAll('.cc-home-unit').forEach((unit) => unit.classList.remove('cc-home-unit'));
+  document.querySelectorAll('.cc-home-edit-bar, .cc-home-cover, .cc-home-width').forEach((element) => element.remove());
+  document.querySelectorAll('.cc-home-unit, .cc-home-unnamed').forEach((element) => {
+    element.classList.remove('cc-home-unit', 'cc-home-unnamed');
+  });
   document.removeEventListener('keydown', handleEditKeydown, true);
-  window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
+  notifyPanelsChanged();
 }
 
 /** Called once the panels are ready: the edit mode asked for from another page. */
@@ -233,117 +334,209 @@ export function openHomeEditFromUrl() {
 }
 
 function handleEditKeydown(event) {
-  if (event.key !== 'Escape') return;
+  const isUndo = event.key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && !event.shiftKey;
+  if (event.key !== 'Escape' && !isUndo) return;
+  if (isUndo && event.target.matches?.('input, textarea')) return;
+  event.preventDefault();
   event.stopPropagation();
-  if (dragState) endDrag();
+  if (dragState) cancelDrag();
+  else if (isUndo) undo();
   else closeHomeEdit();
 }
 
-function updateEditBar() {
-  const button = document.querySelector('[data-cc-home-original]');
-  if (!button) return;
-  button.textContent = previousOrder ? 'Vrátit moje pořadí' : 'Původní pořadí';
-  button.disabled = !previousOrder && readHomeOrder().length === 0;
-}
-
-function createButton(className, text, title) {
+function createIconButton(className, icon, title, label) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = className;
-  button.textContent = text;
+  button.innerHTML = icon;
   button.title = title;
+  button.setAttribute('aria-label', label);
   return button;
 }
 
-function renderEditControls(units) {
-  const hiddenList = readHiddenHomePanels();
-
-  units.forEach(({ element, key, panels }) => {
-    if (!key) return;
-    element.classList.add('cc-home-unit');
-
-    let cover = element.querySelector(':scope > .cc-home-cover');
-    if (!cover) {
-      cover = document.createElement('div');
-      cover.className = 'cc-home-cover';
-      cover.addEventListener('pointerdown', startDrag);
-      const handle = createButton('cc-home-handle', '⠿ přesunout', 'Přetáhnout myší nebo posunout šipkami');
-      handle.addEventListener('keydown', moveByKey);
-      cover.append(handle);
-      element.append(cover);
-    }
-    cover.dataset.ccKey = key;
-
-    // Kept while nothing changes, so that a click does not lose the focused button.
-    const state = panels.map((panel) => `${panel.key}:${isHomePanelHidden(hiddenList, panel)}`).join('|');
-    if (cover.dataset.ccState === state) return;
-    cover.dataset.ccState = state;
-    cover.querySelectorAll('.cc-home-toggle').forEach((button) => button.remove());
-    panels.forEach((panel) => {
-      const isHidden = isHomePanelHidden(hiddenList, panel);
-      const action = isHidden ? 'vrátit' : 'skrýt';
-      const button = createButton(
-        'cc-home-toggle',
-        `${isHidden ? '↩' : '✕'} ${panels.length > 1 ? `${action}: ${panel.title}` : action}`,
-        '',
-      );
-      button.classList.toggle('is-hidden', isHidden);
-      button.addEventListener('click', () => setHomePanelHidden(panel.key, !isHidden));
-      cover.append(button);
-    });
-  });
+function toggleHidden(key, isHidden, event) {
+  if (performance.now() - lastToggleAt < TOGGLE_PAUSE_MS) return;
+  lastToggleAt = performance.now();
+  remember();
+  animateReflow(() => setHomePanelHidden(key, isHidden));
+  // The button is gone with its panel; keyboard users continue from "Zpět".
+  if (event.detail === 0) document.querySelector('[data-cc-home-undo]')?.focus();
 }
 
-/** Keys in the order seen on the screen. */
-function getVisibleKeys() {
-  return getUnits()
-    .filter(({ key }) => key)
-    .sort((a, b) => Number(a.element.style.order) - Number(b.element.style.order))
-    .map(({ key }) => key);
+function renderEditControls(units, shown) {
+  units.forEach(({ element, key, panel }) => {
+    element.classList.toggle('cc-home-unit', Boolean(key));
+    element.classList.toggle('cc-home-unnamed', !key);
+    if (!key || element.querySelector(':scope > .cc-home-cover')) return;
+
+    const cover = document.createElement('div');
+    cover.className = 'cc-home-cover';
+    cover.dataset.ccKey = key;
+    cover.addEventListener('pointerdown', startDrag);
+    const header = document.createElement('div');
+    header.className = 'cc-home-cover-header';
+    const title = document.createElement('span');
+    title.textContent = panel.label;
+    const handle = createIconButton('cc-home-handle', ICONS.move, 'Přesunout', `Přesunout ${panel.label}, šipkami`);
+    handle.addEventListener('keydown', moveByKey);
+    const eye = createIconButton('cc-home-toggle', ICONS.eye, 'Skrýt', `Skrýt ${panel.label}`);
+    eye.addEventListener('click', (event) => toggleHidden(key, true, event));
+    header.append(handle, title, eye);
+    cover.append(header);
+    element.append(cover);
+  });
+
+  renderHiddenList(units);
+  renderWidthHandle(shown);
+  const isChanged = readHomeOrder().length > 0 || areTrailersWide();
+  const setDisabled = (selector, isDisabled) => {
+    const button = document.querySelector(selector);
+    if (button) button.disabled = isDisabled;
+  };
+  setDisabled('[data-cc-home-original]', !isChanged);
+  setDisabled('[data-cc-home-undo]', undoStack.length === 0);
+}
+
+function renderHiddenList(units) {
+  const list = document.querySelector('.cc-home-hidden-list');
+  if (!list) return;
+  const hiddenList = readHiddenHomePanels();
+  const hidden = units.filter(({ panel }) => panel && isHomePanelHidden(hiddenList, panel));
+  list.parentElement.hidden = hidden.length === 0;
+  list.replaceChildren(
+    ...hidden.map(({ key, panel }) => {
+      const button = createIconButton('', ICONS.eyeOff, 'Vrátit na stránku', `Vrátit ${panel.label}`);
+      button.prepend(panel.label);
+      button.addEventListener('click', (event) => toggleHidden(key, false, event));
+      return button;
+    }),
+  );
+}
+
+function announce(text) {
+  const live = document.querySelector('.cc-home-live');
+  if (live) live.textContent = text;
+}
+
+/** Lets the panels slide to where `change` puts them. */
+function animateReflow(change) {
+  const covers = [...document.querySelectorAll('.cc-home-cover')];
+  const canAnimate = covers[0]?.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!canAnimate) {
+    change();
+    return;
+  }
+  const getPlace = (cover) => cover.parentElement.getBoundingClientRect();
+  const before = covers.map(getPlace);
+  covers.forEach((cover) => cover.parentElement.getAnimations().forEach((animation) => animation.cancel()));
+  change();
+  covers.forEach((cover, index) => {
+    const now = getPlace(cover);
+    const x = before[index].left - now.left;
+    const y = before[index].top - now.top;
+    if (!now.width || !before[index].width || (!x && !y)) return;
+    cover.parentElement.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], {
+      duration: REFLOW_MS,
+      easing: 'ease-out',
+    });
+  });
 }
 
 function moveByKey(event) {
   const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
   if (!step) return;
   event.preventDefault();
-  const { ccKey } = event.currentTarget.parentElement.dataset;
-  const keys = getVisibleKeys();
-  const target = keys[keys.indexOf(ccKey) + step];
-  if (!target) return;
-  moveHomePanel(ccKey, target, step > 0);
-  event.currentTarget.scrollIntoView({ block: 'nearest' });
+  const handle = event.currentTarget;
+  const key = handle.closest('.cc-home-cover').dataset.ccKey;
+  const options = getLayoutOptions();
+  const items = toVisualOrder(getShownItems(), options);
+  const getPosition = (order) => order.findIndex((item) => item.key === key);
+  // Dense packing may put the panel back where it was, take the first move that is seen.
+  const order = listMoves(items, key, options)
+    .filter(({ shift }) => shift * step > 0)
+    .sort((a, b) => Math.abs(a.shift) - Math.abs(b.shift))
+    .map((move) => toVisualOrder(move.order, options))
+    .find((candidate) => (getPosition(candidate) - getPosition(items)) * step > 0);
+  if (!order) return;
+
+  animateReflow(() => setHomeOrder(order.map((item) => item.key), key));
+  handle.focus();
+  handle.scrollIntoView({ block: 'nearest' });
+  announce(`${key}, pozice ${getPosition(order) + 1} z ${order.length}`);
 }
 
+// ── Dragging ─────────────────────────────────────────────────────────────────
+
 function startDrag(event) {
-  if (event.button !== 0 || event.target.closest('.cc-home-toggle')) return;
-  // A finger on the panel scrolls the page, on the handle it drags.
+  if (event.button !== 0 || dragState || event.target.closest('.cc-home-toggle')) return;
+  // A finger on the panel scrolls the page, on the arrows it drags.
   if (event.pointerType === 'touch' && !event.target.closest('.cc-home-handle')) return;
 
   const cover = event.currentTarget;
   const { clientX: x, clientY: y } = event;
-  dragState = { cover, key: cover.dataset.ccKey, x, y, startX: x, startY: y };
+  dragState = { cover, key: cover.dataset.ccKey, x, y, startX: x, startY: y, order: null };
   cover.setPointerCapture?.(event.pointerId);
   cover.addEventListener('pointermove', drag);
   cover.addEventListener('pointerup', drop);
-  cover.addEventListener('pointercancel', endDrag);
+  cover.addEventListener('pointercancel', cancelDrag);
 }
 
 function drag(event) {
   if (!dragState) return;
   dragState.x = event.clientX;
   dragState.y = event.clientY;
-  if (!dragState.label) {
-    if (Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY) < DRAG_THRESHOLD_PX) return;
-    dragState.cover.parentElement.classList.add('is-dragged');
-    dragState.label = document.createElement('div');
-    dragState.label.className = 'cc-home-drag-label';
-    dragState.label.textContent = dragState.key.replace(/\s*-$/, '');
-    dragState.line = document.createElement('div');
-    dragState.line.className = 'cc-home-drop-line';
-    document.body.append(dragState.label, dragState.line);
-    dragState.scrollTimer = setInterval(scrollAtEdge, 16);
+  if (!dragState.ghost) {
+    if (Math.hypot(dragState.x - dragState.startX, dragState.y - dragState.startY) < DRAG_THRESHOLD_PX) return;
+    liftCard();
   }
-  updateDropTarget();
+  updateDrag();
+}
+
+/** The card under the mouse is a copy, the panel itself becomes the marked place where it will land. */
+function liftCard() {
+  const { cover, startX, startY } = dragState;
+  const unit = cover.parentElement;
+  const rect = cover.getBoundingClientRect();
+  const ghost = document.createElement('div');
+  ghost.className = 'cc-home-ghost';
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  const copy = copyWithoutBehavior(unit.matches('.column') ? unit.firstElementChild : unit);
+  ghost.append(copy, cover.cloneNode(true));
+  document.body.append(ghost);
+
+  const items = toVisualOrder(getShownItems(), getLayoutOptions());
+  Object.assign(dragState, {
+    ghost,
+    items,
+    startItems: items,
+    order: items.map(({ key }) => key),
+    width: rect.width,
+    height: rect.height,
+    grabX: startX - rect.left,
+    grabY: startY - rect.top,
+    scrollTimer: setInterval(scrollAtEdge, 16),
+  });
+  unit.classList.add('is-slot');
+}
+
+function updateDrag() {
+  const { ghost, x, y, grabX, grabY, width, height, items, key } = dragState;
+  const left = x - grabX;
+  const top = y - grabY;
+  ghost.style.transform = `translate(${left}px, ${top}px)`;
+
+  const main = document.querySelector('.main-homepage').getBoundingClientRect();
+  const next = findDropOrder(
+    items,
+    key,
+    { x: left + width / 2 - main.left, y: top + height / 2 - main.top },
+    { width: main.width, rowHeight: EDIT_ROW_PX, ...getLayoutOptions() },
+  );
+  if (next === items) return;
+  dragState.items = next;
+  dragState.order = next.map((item) => item.key);
+  animateReflow(applyHomeLayout);
 }
 
 function scrollAtEdge() {
@@ -352,48 +545,110 @@ function scrollAtEdge() {
   const speed = y < SCROLL_EDGE_PX ? y - SCROLL_EDGE_PX : Math.max(0, SCROLL_EDGE_PX - fromBottom);
   if (!speed) return;
   window.scrollBy(0, speed / 4);
-  updateDropTarget();
-}
-
-function updateDropTarget() {
-  const { x, y, label, line, cover } = dragState;
-  label.style.left = `${x + 14}px`;
-  label.style.top = `${y + 10}px`;
-
-  const target = document.elementsFromPoint(x, y).find((element) => element.matches('.cc-home-cover'));
-  dragState.target = target && target !== cover ? target : null;
-  line.hidden = !dragState.target;
-  if (!dragState.target) return;
-
-  const rect = target.getBoundingClientRect();
-  const isWide = rect.width > target.closest('.main-homepage').clientWidth * 0.6;
-  dragState.isAfter = isWide ? y > rect.top + rect.height / 2 : x > rect.left + rect.width / 2;
-  const { isAfter } = dragState;
-  const box = isWide
-    ? { left: rect.left, top: (isAfter ? rect.bottom : rect.top) - 2, width: rect.width, height: 4 }
-    : { left: (isAfter ? rect.right : rect.left) - 2, top: rect.top, width: 4, height: rect.height };
-  Object.entries(box).forEach(([name, value]) => {
-    line.style[name] = `${value}px`;
-  });
+  updateDrag();
 }
 
 function drop() {
-  const { key, target, isAfter } = dragState || {};
+  const { items, startItems, key } = dragState;
   endDrag();
-  if (target) moveHomePanel(key, target.dataset.ccKey, isAfter);
+  if (!items) return;
+  const keys = toVisualOrder(items, getLayoutOptions()).map((item) => item.key);
+  if (keys.every((item, index) => item === startItems[index].key)) applyHomeLayout();
+  else setHomeOrder(keys, key);
+}
+
+function cancelDrag() {
+  if (!dragState) return;
+  animateReflow(() => {
+    endDrag();
+    applyHomeLayout();
+  });
 }
 
 function endDrag() {
   if (!dragState) return;
-  const { cover, label, line, scrollTimer } = dragState;
+  const { cover, ghost, scrollTimer } = dragState;
   clearInterval(scrollTimer);
-  label?.remove();
-  line?.remove();
-  cover.parentElement?.classList.remove('is-dragged');
+  ghost?.remove();
+  cover.parentElement?.classList.remove('is-slot');
   cover.removeEventListener('pointermove', drag);
   cover.removeEventListener('pointerup', drop);
-  cover.removeEventListener('pointercancel', endDrag);
+  cover.removeEventListener('pointercancel', cancelDrag);
   dragState = null;
+}
+
+// ── Width of the trailers ────────────────────────────────────────────────────
+
+function setTrailersWide(isWide) {
+  if (isWide === areTrailersWide()) return;
+  remember();
+  if (isWide) trySetItem(HOME_TRAILERS_WIDE_KEY, 'true');
+  else localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
+  logActivity('settings', `Homepage trailers: ${isWide ? 'full width' : 'boxes beside'}`);
+  animateReflow(applyHomeLayout);
+}
+
+/** Handle on the edge of the trailers, only while a box follows them (otherwise they are wide anyway). */
+function renderWidthHandle(shown) {
+  const main = document.querySelector('.main-homepage');
+  let handle = main.querySelector(':scope > .cc-home-width');
+  if (countSideBoxes(shown) === 0 || isNarrow() || dragState) {
+    handle?.remove();
+    return;
+  }
+
+  if (!handle) {
+    handle = createIconButton('cc-home-width', ICONS.width, '', '');
+    let isDragged = false;
+    handle.addEventListener('pointerdown', (event) => {
+      isDragged = false;
+      handle.setPointerCapture?.(event.pointerId);
+      const startX = event.clientX;
+      const move = (moveEvent) => {
+        if (Math.abs(moveEvent.clientX - startX) < DRAG_THRESHOLD_PX) return;
+        isDragged = true;
+        const rect = main.getBoundingClientRect();
+        setTrailersWide((moveEvent.clientX - rect.left) / rect.width > 0.85);
+      };
+      const end = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', end);
+        handle.removeEventListener('pointercancel', end);
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', end);
+      handle.addEventListener('pointercancel', end);
+    });
+    handle.addEventListener('click', () => {
+      if (!isDragged) setTrailersWide(!areTrailersWide());
+      isDragged = false;
+    });
+    handle.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft') setTrailersWide(false);
+      if (event.key === 'ArrowRight') setTrailersWide(true);
+    });
+    main.append(handle);
+  }
+
+  const isWide = areTrailersWide();
+  handle.title = isWide ? 'Zúžit trailery' : 'Trailery na celou šířku';
+  handle.setAttribute('aria-label', handle.title);
+  handle.classList.toggle('is-wide', isWide);
+  const trailers = main.querySelector('.cc-home-unit[data-cc-rows]');
+  handle.style.left = `${trailers.offsetLeft + trailers.offsetWidth}px`;
+  handle.style.top = `${trailers.offsetTop}px`;
+  handle.style.height = `${trailers.offsetHeight}px`;
+}
+
+/** Copy of a panel for looking at only. */
+function copyWithoutBehavior(element) {
+  const copy = element.cloneNode(true);
+  copy
+    .querySelectorAll('script, iframe, video, .cc-home-cover, .cc-hide-panel-btn, .cc-hide-video-btn')
+    .forEach((child) => child.remove());
+  [copy, ...copy.querySelectorAll('[id]')].forEach((child) => child.removeAttribute('id'));
+  copy.style.display = '';
+  return copy;
 }
 
 // ── Preview for the list of hidden panels in the menu ────────────────────────
@@ -415,12 +670,7 @@ export function showHomePanelPreview(title, anchor) {
   const width = isWide ? 1000 : 492;
   const scale = isWide ? PREVIEW_SCALE / 1.6 : PREVIEW_SCALE;
 
-  const copy = box.cloneNode(true);
-  copy
-    .querySelectorAll('script, iframe, video, .cc-home-cover, .cc-hide-panel-btn, .cc-hide-video-btn')
-    .forEach((element) => element.remove());
-  [copy, ...copy.querySelectorAll('[id]')].forEach((element) => element.removeAttribute('id'));
-  copy.style.display = '';
+  const copy = copyWithoutBehavior(box);
 
   const preview = document.createElement('div');
   preview.className = 'cc-home-preview';
