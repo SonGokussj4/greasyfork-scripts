@@ -10214,10 +10214,14 @@
     });
     const hideSoon = () => {
       clearTimeout(timer);
-      timer = setTimeout(hide, HIDE_DELAY_MS);
+      // Nothing to wait for before the card opens; coming back starts over.
+      if (card.hidden) hide();
+      else timer = setTimeout(hide, HIDE_DELAY_MS);
     };
     tbody.addEventListener('pointerout', (event) => {
-      if (event.target.closest('.cc-ratings-table-review-btn')) hideSoon();
+      const button = event.target.closest('.cc-ratings-table-review-btn');
+      // Also fires between the button and the picture inside it, which is not leaving.
+      if (button && !button.contains(event.relatedTarget)) hideSoon();
     });
     card.addEventListener('pointerenter', () => clearTimeout(timer));
     card.addEventListener('pointerleave', hideSoon);

@@ -129,3 +129,33 @@ test('one click chooses a year, a second one a range of years, the next one star
   $('[data-drop="year"] button[data-key="2010"]').click();
   expect(chipLabels()).toEqual(['Rok filmu 2010 – 2019×']);
 });
+
+test('the review card opens although the mouse crosses the picture inside the icon, and closes after leaving', () => {
+  jest.useFakeTimers();
+  const review = { movieId: 1, text: 'Text', html: '<strong>Text</strong>', date: '01.02.2024' };
+  openRatingsTableView({ rows: toModalRows(RECORDS, undefined, [review]), modalTitle: 'Tabulka hodnocení' });
+  const button = $('.cc-ratings-table-review-btn');
+  const picture = button.querySelector('svg');
+  const fire = (type, target, relatedTarget = null) =>
+    target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, relatedTarget }), { pointerType: 'mouse' }));
+  const isOpen = () => !$('.cc-rt-review-card').hidden;
+
+  fire('pointermove', button);
+  fire('pointerout', button, picture);
+  fire('pointermove', picture);
+  jest.advanceTimersByTime(500);
+  expect(isOpen()).toBe(true);
+  expect($('.cc-rt-review-card .cc-review-text').innerHTML).toBe('<strong>Text</strong>');
+
+  fire('pointerout', picture, document.body);
+  jest.advanceTimersByTime(500);
+  expect(isOpen()).toBe(false);
+
+  // Out and back before the card opened.
+  fire('pointermove', button);
+  fire('pointerout', button, document.body);
+  fire('pointermove', button);
+  jest.advanceTimersByTime(500);
+  expect(isOpen()).toBe(true);
+  jest.useRealTimers();
+});
