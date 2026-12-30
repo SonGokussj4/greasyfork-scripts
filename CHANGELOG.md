@@ -5,18 +5,19 @@
 ### Added
 
 - Nová tabulka hodnocení: filtry, hledání i podle českého názvu, graf a export do CSV.
-- Záloha vlastních recenzí (Načíst z ČSFD → Recenze). Najdete je v tabulce i v CSV, a to i když z ČSFD zmizí.
-- Recenze vybraných lidí skryjete ikonou oka přímo u recenze. Jméno může obsahovat mezeru.
-- Na mobilu je u filmu vidět průměr oblíbených a datum vašeho hodnocení.
+- Záloha vlastních recenzí (Načíst z ČSFD → Recenze). Je v tabulce hodnocení i v CSV, a to i po smazání recenze z ČSFD.
+- Recenze vybraných lidí skryje ikona oka přímo u recenze.
+- Na mobilu je u filmu vidět průměr oblíbených a datum vlastního hodnocení.
 
 ### Changed
 
-- Náhledy se neotevřou, když přes odkaz jen přejedete myší.
-- Poslední hodnocení na profilu využijí celou šířku, pokud je vedle prázdná reklama.
+- Náhledy se neotevírají při pouhém přejetí myší přes odkaz.
+- Poslední hodnocení na profilu mají celou šířku, pokud je reklama vedle prázdná.
 
 ### Fixed
 
-- Rozepsaný koncept recenze se nepřepíše, dokud ho neobnovíte nebo nezahodíte.
+- Uložený koncept recenze se nepřepíše novým textem, zůstává do obnovení nebo zahození.
+- Ve skrývání recenzí lze zadat i jméno s mezerou.
 - Hvězdičky na hlavní stránce jsou v rovině s názvem filmu a RESET se projeví hned.
 - Drobné opravy menu, mobilního zobrazení, diskuzí a slovenské galerie.
 

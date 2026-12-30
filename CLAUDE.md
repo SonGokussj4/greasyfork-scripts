@@ -22,7 +22,7 @@ The `prebuild`/`predev`/`prewatch` hooks run `sync-version` then `generate-build
 
 A version-bump commit message is exactly `chore: bump version to x.y.z` with nothing else (see `.github/SKILLS/commit-message/SKILL.md`).
 
-`CHANGELOG.md` is shown to users in the update popup: write each entry in Czech for users (what changed for them, not how), one or two short lines at most, and keep a release to a few entries.
+`CHANGELOG.md` is shown to users in the update popup: write each entry in Czech for users (what changed for them, not how), one or two short lines at most, impersonal ("lze skrýt", "skryje ikona", never addressing the reader: no "najdete", "skryjete", "vaše"), and keep a release to a few entries.
 
 `make setup` / `make login` / `make download-pages` (Python + Playwright under `scripts/`) re-download the ČSFD page fixtures used by tests. Login needs `CSFD_USERNAME` and `CSFD_PASSWORD`.
 
