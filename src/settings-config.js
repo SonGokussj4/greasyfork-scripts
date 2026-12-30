@@ -83,10 +83,10 @@ export const MENU_CONFIG = [
         storageKey: CLICKABLE_HEADER_BOXES_KEY,
         defaultValue: true,
         requiresLogin: false,
-        label: 'Boxy s tlačítkem "VÍCE" jsou klikatelné celé',
+        label: 'Klikací záhlaví boxů s „VÍCE“',
         infoIcon: {
           url: 'https://i.imgur.com/sV23XS2.png',
-          text: 'Boxy obsahující tlačítko "více" jsou klikatelné celé, ne jen "VÍCE".\n\n👉 Klikni pro ukázku',
+          text: 'U boxů s tlačítkem „VÍCE“ jde kliknout na celé záhlaví, ne jen na tlačítko.\n\n👉 Klikni pro ukázku',
         },
         tooltip: '',
         eventName: 'cc-clickable-header-boxes-toggled',
@@ -195,8 +195,8 @@ export const MENU_CONFIG = [
         label: 'Skrýt záložky u filmu',
         tooltip: '',
         infoIcon: {
-          url: '',
-          text: 'Skryje vybrané záložky pod filmem (Přehled, Recenze, Zajímavosti, Videa, Galerie, Hrají, Ocenění, OST, Filmotéka, Diskuze…). Ostatní se pak vejdou na řádek a nemusí se schovávat pod "další".',
+          url: `${HELP_IMAGE_BASE}help/skryt-zalozky-u-filmu.png`,
+          text: 'Skryje vybrané záložky pod filmem. Ostatní se pak vejdou na řádek a neschovávají se pod „další“.\n\n👉 Klikni pro ukázku',
         },
         eventName: FILM_TABS_UPDATED_EVENT,
         groupToggleId: 'cc-film-tabs-group-toggle',
@@ -361,7 +361,7 @@ export const MENU_CONFIG = [
         tooltip: '',
         infoIcon: {
           url: 'https://i.imgur.com/bk53rbW.png',
-          text: 'Skrýt komentáře a recenze uživatelů, které nechcete číst.\n\n👉 Klikni pro ukázku',
+          text: 'Skryje recenze lidí, které nechcete číst. Jméno přidáte tady, nebo ikonou oka u recenze.\n\n👉 Klikni pro ukázku',
         },
         eventName: 'cc-hide-selected-reviews-updated',
         groupToggleId: 'cc-hide-reviews-group-toggle',
@@ -370,15 +370,12 @@ export const MENU_CONFIG = [
         callback: 'updateHideReviewsUI',
         childrenHtml: `
             <label class="cc-form-field">
-                <span title="Zadejte uživatelské jméno a potvrďte klávesou Enter.">Jmena uživatelů (oddělte mezerou)</span>
-                <div class="cc-pill-input-container" id="cc-hide-reviews-pill-container" title="Zadejte jméno uživatele a stiskněte Enter nebo Mezeru">
+                <span>Jména uživatelů (potvrďte Enterem)</span>
+                <div class="cc-pill-input-container" id="cc-hide-reviews-pill-container">
                     <div class="cc-pills" id="cc-hide-reviews-pills"></div>
                     <input type="text" data-bwignore="true" id="cc-hide-reviews-pill-input" placeholder="Přidat jméno..." />
                 </div>
-            </label>
-            <div class="cc-sub-actions" style="margin-top: 6px;">
-                <button type="button" id="cc-hide-reviews-apply" class="cc-button cc-button-red cc-button-small" title="Okamžitě uloží seznam a skryje vybrané recenze.">Uložit jména</button>
-            </div>`,
+            </label>`,
       },
     ],
   },

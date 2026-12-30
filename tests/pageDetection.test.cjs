@@ -59,7 +59,7 @@ describe('page detection', () => {
 
   test('detects gallery pages for both locales', () => {
     expect(csfdAt('/film/9499-the-matrix/galerie/').isOnGalleryPage()).toBe(true);
-    expect(csfdAt('/film/9499-the-matrix/galaria/').isOnGalleryPage()).toBe(true);
+    expect(csfdAt('/film/9499-the-matrix/galeria/').isOnGalleryPage()).toBe(true);
     expect(csfdAt('/film/9499-the-matrix/prehled/').isOnGalleryPage()).toBe(false);
   });
 });

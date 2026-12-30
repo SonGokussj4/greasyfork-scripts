@@ -17,7 +17,7 @@ import { getFeatureState } from './utils.js';
  */
 const HOME_PAGE_PANEL_TITLE_NORMALIZERS = Object.freeze([
   {
-    pattern: /^tv tipy dne\s*-/i,
+    pattern: /^tv tipy d(?:ne|ňa)\s*-/i,
     storageTitle: 'TV tipy dne -',
   },
 ]);
@@ -61,6 +61,7 @@ export function createHomePanelsVisibilitySync({ getHiddenList, onHidePanel }) {
         .page-content .box-header > h2,
         .page-content .updated-box-header > h2,
         .page-content .updated-box-header > p,
+        .page-content .updated-box-header-with-checkbox > h2,
         .updated-box-homepage-video,
         .page-content .updated-box-banner p,
         .page-content .updated-box-banner-mobile p

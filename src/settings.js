@@ -3,6 +3,7 @@ import { initializeRatingsLoader } from './ratings-loader.js';
 import { initializeReviewsLoader } from './reviews-loader.js';
 import { initializeRatingsSync, performCloudSync } from './ratings-sync.js';
 import { clearRatingsCheckReport, initializeRatingsCheckAlerts } from './ratings-check.js';
+import { readHiddenReviewers, saveHiddenReviewers } from './hidden-reviewers.js';
 import { deleteAllDataFromIndexedDB, trySetItem } from './storage.js';
 import {
   ADD_RATINGS_DATE_KEY,
@@ -25,11 +26,8 @@ import {
   REVIEWS_STORE_NAME,
   REVIEWS_UPDATED_EVENT,
   FILM_ACTIONS_HIDE_KEY,
-  CREATOR_ONE_LINE_UPDATED_EVENT,
   MY_DISCUSSIONS_HIDDEN_LIST_KEY,
-  MY_DISCUSSIONS_UPDATED_EVENT,
   FILM_ACTIONS_SECTION_COLLAPSED_KEY,
-  FILM_ACTIONS_UPDATED_EVENT,
   FILM_TABS_HIDE_KEY,
   FILM_TABS_SECTION_COLLAPSED_KEY,
   LINK_ICONS_ENABLED_KEY,
@@ -58,7 +56,6 @@ import { initializeSettingsMenuHover } from './settings-hover.js';
 import { buildStructuredDetailItems, closeOnEscape, createDetailsModalController } from './ui-utils.js';
 import { escapeHtml, extractUserSlug, getFeatureState, getProfileLinkElement } from './utils.js';
 import MENU_CONFIG from './settings-config.js';
-import { FILM_TABS_UPDATED_EVENT } from './film-tabs.js';
 
 let infoToastTimeoutId;
 const MANAGED_LOCAL_STORAGE_PREFIXES = ['cc_', 'CSFD-Compare'];
@@ -213,6 +210,7 @@ function getOrCreateImageModal() {
     }, 200);
   };
 
+  overlay.ccClose = close;
   overlay.querySelector('#cc-image-modal-close').addEventListener('click', close);
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) close();
@@ -228,7 +226,7 @@ function getOrCreateSettingsTooltip() {
   tooltip = document.createElement('div');
   tooltip.id = 'cc-settings-info-tooltip';
   tooltip.className = 'cc-settings-info-tooltip';
-  tooltip.innerHTML = '<div class="cc-settings-info-tooltip-body"></div>';
+  tooltip.innerHTML = '<div class="cc-settings-info-tooltip-body"></div><div class="cc-settings-info-tooltip-arrow"></div>';
   document.body.appendChild(tooltip);
 
   return tooltip;
@@ -251,7 +249,7 @@ function showSettingsTooltip(anchor, text) {
   const viewportPadding = 8;
   const preferredTop = anchorRect.top - tooltipRect.height - 10;
   const top = Math.max(viewportPadding, preferredTop);
-  const preferredLeft = anchorRect.right - tooltipRect.width - 5;
+  const preferredLeft = anchorRect.right - tooltipRect.width + 12;
   const maxLeft = Math.max(viewportPadding, window.innerWidth - tooltipRect.width - viewportPadding);
   const left = Math.min(maxLeft, Math.max(viewportPadding, preferredLeft));
   const anchorCenter = anchorRect.left + anchorRect.width / 2;
@@ -259,7 +257,7 @@ function showSettingsTooltip(anchor, text) {
 
   tooltip.style.left = `${left}px`;
   tooltip.style.top = `${top}px`;
-  tooltip.style.setProperty('--cc-settings-tooltip-arrow-left', `${arrowLeft}px`);
+  tooltip.querySelector('.cc-settings-info-tooltip-arrow').style.left = `${arrowLeft}px`;
 }
 
 function hideSettingsTooltip() {
@@ -383,12 +381,10 @@ async function addSettingsButton() {
   const updateHideReviewsUI = () => {
     const enabled = getBoolSetting(HIDE_SELECTED_REVIEWS_KEY, false);
     const pillInput = queryMenu('#cc-hide-reviews-pill-input');
-    const hideApplyBtn = queryMenu('#cc-hide-reviews-apply');
     const pillContainer = queryMenu('#cc-hide-reviews-pill-container');
     const body = queryMenu('#cc-hide-reviews-group-body');
 
     if (pillInput) pillInput.disabled = !enabled;
-    if (hideApplyBtn) hideApplyBtn.disabled = !enabled;
     if (pillContainer) pillContainer.classList.toggle('is-disabled', !enabled);
     if (body) body.classList.toggle('is-disabled', !enabled);
   };
@@ -517,17 +513,17 @@ async function addSettingsButton() {
               <input type="checkbox" id="${item.id}" ${disabledAttr} />
               <span class="cc-switch-bg"></span>
           </label>
-          <span class="cc-setting-label ${item.infoIcon ? 'cc-grow' : ''}">
+          <label for="${item.id}" class="cc-setting-label ${item.infoIcon ? 'cc-grow' : ''}">
             <span class="cc-setting-label-content ${item.leadingIconSvg ? 'cc-setting-label-content-with-leading-icon' : ''}">
               ${renderLeadingIconHtml(item)}
               <span>${escapeHtml(item.label)}</span>
             </span>
-          </span>
+          </label>
           ${
             item.infoIcon
               ? `
               <div class="cc-setting-icons">
-                  <div class="cc-info-icon" aria-label="${escapeHtml(item.infoIcon.text)}" data-image-url="${escapeHtml(item.infoIcon.url)}">
+                  <div class="cc-info-icon" role="button" tabindex="0" aria-label="${escapeHtml(item.infoIcon.text)}" data-image-url="${escapeHtml(item.infoIcon.url)}">
                       <svg width="14" height="14"><use href="#cc-icon-info"></use></svg>
                   </div>
               </div>`
@@ -546,16 +542,16 @@ async function addSettingsButton() {
       <div class="cc-setting-group ${wrapperClass}" id="${item.id}-group" style="margin-top: 2px;">
           <div class="cc-setting-row" title="${escapeHtml((item.tooltip || '') + titleSuffix)}">
               <label class="cc-switch">
-                  <input type="checkbox" id="${item.id}" ${disabledAttr} />
+                  <input type="checkbox" id="${item.id}" aria-label="${escapeHtml(item.label)}" ${disabledAttr} />
                   <span class="cc-switch-bg"></span>
               </label>
-              <div class="cc-setting-collapse-trigger" id="${item.groupToggleId}" aria-expanded="false">
+              <div class="cc-setting-collapse-trigger" id="${item.groupToggleId}" role="button" tabindex="0" aria-expanded="false">
                   <span class="cc-setting-label cc-grow">${escapeHtml(item.label)}</span>
                   ${
                     item.infoIcon
                       ? `
                       <div class="cc-setting-icons" style="margin-right: 6px;">
-                          <div class="cc-info-icon" aria-label="${escapeHtml(item.infoIcon.text)}" data-image-url="${escapeHtml(item.infoIcon.url)}">
+                          <div class="cc-info-icon" role="button" tabindex="0" aria-label="${escapeHtml(item.infoIcon.text)}" data-image-url="${escapeHtml(item.infoIcon.url)}">
                               <svg width="14" height="14"><use href="#cc-icon-info"></use></svg>
                           </div>
                       </div>`
@@ -600,7 +596,7 @@ async function addSettingsButton() {
     if (!element) return;
 
     element.checked = getBoolSetting(storageKey, defaultValue);
-    togglesTracker.push({ element, storageKey, defaultValue });
+    togglesTracker.push({ element, storageKey, defaultValue, eventName });
 
     const settingName = findMenuSettingLabel(selector.replace(/^#/, '')) || storageKey;
     element.addEventListener('change', () => {
@@ -645,6 +641,11 @@ async function addSettingsButton() {
     };
 
     setCollapsed(getBoolSetting(storageKey, true));
+    toggle.addEventListener('keydown', (e) => {
+      if (e.target !== toggle || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      toggle.click();
+    });
     toggle.addEventListener('click', (e) => {
       // If user click on an info icon, we don't want to toggle the group collapse
       if (e.target.closest('.cc-setting-icons')) return;
@@ -721,13 +722,14 @@ async function addSettingsButton() {
   const pillInput = queryMenu('#cc-hide-reviews-pill-input');
   const pillsWrapper = queryMenu('#cc-hide-reviews-pills');
   const pillContainer = queryMenu('#cc-hide-reviews-pill-container');
-  const hideApplyBtn = queryMenu('#cc-hide-reviews-apply');
 
-  let currentPills = [];
-  try {
-    const saved = localStorage.getItem(HIDE_SELECTED_REVIEWS_LIST_KEY);
-    if (saved) currentPills = JSON.parse(saved);
-  } catch (e) {}
+  let currentPills = readHiddenReviewers();
+
+  /** The list applies right away, there is no separate save button. */
+  const saveReviewerPills = (names) => {
+    if (saveHiddenReviewers(names)) return;
+    showSettingsInfoToast('Seznam se neuložil, úložiště je plné.');
+  };
 
   const renderPills = () => {
     if (!pillsWrapper) return;
@@ -742,8 +744,7 @@ async function addSettingsButton() {
       removeBtn.innerHTML = '&times;';
       removeBtn.onclick = (e) => {
         e.stopPropagation();
-        currentPills.splice(index, 1);
-        renderPills();
+        saveReviewerPills(currentPills.filter((_, i) => i !== index));
       };
 
       pillEl.appendChild(removeBtn);
@@ -754,20 +755,16 @@ async function addSettingsButton() {
   const addPill = (value) => {
     const trimmed = value.trim();
     if (trimmed && !currentPills.some((p) => p.toLowerCase() === trimmed.toLowerCase())) {
-      currentPills.push(trimmed);
-      renderPills();
+      saveReviewerPills([...currentPills, trimmed]);
     }
     if (pillInput) pillInput.value = '';
   };
 
   if (pillInput) {
     pillInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ',' || e.key === ' ') {
+      if (e.key === 'Enter' || e.key === ',') {
         e.preventDefault();
         addPill(pillInput.value);
-      } else if (e.key === 'Backspace' && pillInput.value === '' && currentPills.length > 0) {
-        currentPills.pop();
-        renderPills();
       }
     });
     pillInput.addEventListener('blur', () => addPill(pillInput.value));
@@ -779,15 +776,13 @@ async function addSettingsButton() {
     });
   }
 
-  if (hideApplyBtn) {
-    hideApplyBtn.addEventListener('click', () => {
-      if (pillInput && pillInput.value.trim()) addPill(pillInput.value);
-      if (!saveSetting(HIDE_SELECTED_REVIEWS_LIST_KEY, JSON.stringify(currentPills))) return;
-      logActivity('settings', `Hidden reviews list saved: ${currentPills.length} users`);
-      window.dispatchEvent(new CustomEvent('cc-hide-selected-reviews-updated'));
-      showSettingsInfoToast('Seznam skrytých uživatelů byl uložen.');
-    });
-  }
+  // Also fired by the icon next to a review.
+  window.addEventListener('cc-hide-selected-reviews-updated', (event) => {
+    currentPills = readHiddenReviewers();
+    renderPills();
+    const name = event.detail?.hiddenName;
+    if (name) showSettingsInfoToast(`Recenze uživatele ${name} jsou skryté. Vrátíte je v menu CC.`);
+  });
 
   renderPills();
   updateHoverPreviewUI();
@@ -857,7 +852,7 @@ async function addSettingsButton() {
         window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
         showSettingsInfoToast('Všechny panely byly obnoveny.');
       } else {
-        showSettingsInfoToast('Žádné panely ke smazání.');
+        showSettingsInfoToast('Žádné panely k obnovení.');
       }
     });
   }
@@ -922,6 +917,13 @@ async function addSettingsButton() {
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+
+    // Esc closes one thing at a time: the example image lies over the menu.
+    const imageModal = document.querySelector('#cc-image-preview-overlay.is-open');
+    if (imageModal) {
+      imageModal.ccClose();
+      return;
+    }
 
     const controller = settingsButton.__ccSettingsMenuController;
     if (!controller?.isPinnedOpen?.()) return;
@@ -988,6 +990,7 @@ async function addSettingsButton() {
     localStorage.removeItem(SHOW_RATINGS_SECTION_COLLAPSED_KEY);
     localStorage.removeItem(HIDE_HOME_PANELS_KEY);
     localStorage.removeItem(HIDDEN_PANELS_LIST_KEY);
+    localStorage.removeItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY);
     localStorage.removeItem('cc_hide_panels_collapsed');
     localStorage.removeItem('cc_dev_mode');
     localStorage.removeItem('cc_creator_preview_cache_hours');
@@ -995,9 +998,6 @@ async function addSettingsButton() {
     localStorage.removeItem('cc_creator_preview_show_birth');
     localStorage.removeItem('cc_creator_preview_show_photo_from');
     localStorage.removeItem('cc_creator_preview_section_collapsed');
-
-    currentPills = [];
-    renderPills();
 
     currentPanelPills = [];
     renderPanelPills();
@@ -1010,20 +1010,14 @@ async function addSettingsButton() {
       }),
     );
 
-    window.dispatchEvent(
-      new CustomEvent('cc-gallery-image-links-toggled', {
-        detail: { enabled: true },
-      }),
-    );
-    window.dispatchEvent(new CustomEvent('cc-hide-selected-reviews-updated'));
-    window.dispatchEvent(new CustomEvent(FILM_ACTIONS_UPDATED_EVENT, { detail: { skipSync: true } }));
-    window.dispatchEvent(new CustomEvent(FILM_TABS_UPDATED_EVENT, { detail: { skipSync: true } }));
-    window.dispatchEvent(new CustomEvent('cc-post-permalink-toggled', { detail: { enabled: true } }));
-    localStorage.removeItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY);
-    window.dispatchEvent(new CustomEvent(CREATOR_ONE_LINE_UPDATED_EVENT, { detail: { skipSync: true } }));
-    window.dispatchEvent(new CustomEvent(MY_DISCUSSIONS_UPDATED_EVENT, { detail: { skipSync: true } }));
-    window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
-    window.dispatchEvent(new CustomEvent('cc-ratings-updated', { detail: { skipSync: true } }));
+    // Every switch announces its default, so the page changes without a reload.
+    // Switches that share an event are read from the storage by its listeners.
+    const announced = new Set();
+    togglesTracker.forEach(({ eventName, defaultValue }) => {
+      if (!eventName || announced.has(eventName)) return;
+      announced.add(eventName);
+      window.dispatchEvent(new CustomEvent(eventName, { detail: { enabled: defaultValue, skipSync: true } }));
+    });
     showSettingsInfoToast('Všechna nastavení byla vrácena na výchozí hodnoty.');
   });
 
@@ -1379,6 +1373,15 @@ async function addSettingsButton() {
 
   dropdown?.addEventListener('mouseover', handleInfoIconMouseOver, true);
   dropdown?.addEventListener('mouseout', handleInfoIconMouseOut, true);
+  dropdown?.addEventListener('focusin', (e) => {
+    if (e.target.matches('.cc-info-icon:focus-visible')) handleInfoIconMouseOver(e);
+  });
+  dropdown?.addEventListener('focusout', hideSettingsTooltip);
+  dropdown?.addEventListener('keydown', (e) => {
+    if (!e.target.matches('.cc-info-icon') || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    e.target.click();
+  });
 
   queryMenu('.cc-settings-scroll-region')?.addEventListener('scroll', () => {
     hideSettingsTooltip();

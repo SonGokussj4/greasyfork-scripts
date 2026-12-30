@@ -715,7 +715,7 @@ describe('hover preview parsers', () => {
 
     biographyLink.href = 'https://www.csfd.sk/uzivatel/50912-popluh/biografia/';
     triviaLink.href = 'https://www.csfd.sk/uzivatel/50912-popluh/zaujimavosti/';
-    galleryLink.href = 'https://www.csfd.sk/uzivatel/50912-popluh/galaria/';
+    galleryLink.href = 'https://www.csfd.sk/uzivatel/50912-popluh/galeria/';
     discussionLink.href = 'https://www.csfd.sk/uzivatel/50912-popluh/diskusia/';
 
     expect(userProvider.matches(biographyLink)).toBe(true);

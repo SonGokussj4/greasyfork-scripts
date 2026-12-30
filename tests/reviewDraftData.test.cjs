@@ -130,6 +130,11 @@ describe('isDraftPublished', () => {
     expect(isDraftPublished('Some published review about another film entirely.', langs)).toBe(false);
   });
 
+  test('an edit that adds text to the published review is not published yet', () => {
+    const published = 'This is some long enough review text here.';
+    expect(isDraftPublished(published, { 1: `<p>${published}</p><p>One more paragraph.</p>` })).toBe(false);
+  });
+
   test('false for empty published text', () => {
     expect(isDraftPublished('', { 1: 'anything long enough to compare' })).toBe(false);
   });

@@ -3,8 +3,6 @@ import {
   CLICKABLE_HEADER_BOXES_KEY,
   HIDDEN_PANELS_LIST_KEY,
   HIDDEN_PANELS_UPDATED_EVENT,
-  HIDE_SELECTED_REVIEWS_KEY,
-  HIDE_SELECTED_REVIEWS_LIST_KEY,
   INDEXED_DB_NAME,
   LINK_ICONS_ENABLED_KEY,
   LINK_ICONS_POSITION_KEY,
@@ -33,6 +31,7 @@ import {
 } from './link-icons.js';
 import { deleteItemFromIndexedDB, getAllFromIndexedDB, getSettings, saveToIndexedDB, trySetItem } from './storage.js';
 import * as galleryLinks from './gallery-links.js';
+import { applyHiddenReviewers } from './hidden-reviewers.js';
 import { logActivity, runLogged } from './activity-log.js';
 import * as discussions from './discussions.js';
 import { createHomePanelsVisibilitySync, homePanelsListIncludes } from './home-panels.js';
@@ -84,7 +83,6 @@ export class Csfd {
 
     // OPTIMIZATION: Cache parsed lists to avoid calling JSON.parse in high-frequency DOM operations
     this.cachedHiddenPanelsList = [];
-    this.cachedHiddenReviewsList = [];
     this.updateCachedLists();
   }
 
@@ -94,13 +92,6 @@ export class Csfd {
       this.cachedHiddenPanelsList = JSON.parse(localStorage.getItem(HIDDEN_PANELS_LIST_KEY) || '[]');
     } catch (e) {
       this.cachedHiddenPanelsList = [];
-    }
-
-    try {
-      const raw = localStorage.getItem(HIDE_SELECTED_REVIEWS_LIST_KEY) || '[]';
-      this.cachedHiddenReviewsList = JSON.parse(raw).map((s) => s.toLowerCase());
-    } catch (e) {
-      this.cachedHiddenReviewsList = [];
     }
   }
 
@@ -178,10 +169,9 @@ export class Csfd {
     }
 
     // Dynamic Filter Trigger (runs immediately and whenever the list is updated)
-    await runLogged('feature', 'hide selected reviews', () => this.hideSelectedUserReviews());
+    await runLogged('feature', 'hide selected reviews', () => applyHiddenReviewers());
     window.addEventListener('cc-hide-selected-reviews-updated', () => {
-      this.updateCachedLists(); // Update memory cache
-      runLogged('feature', 'hide selected reviews (list changed)', () => this.hideSelectedUserReviews());
+      runLogged('feature', 'hide selected reviews (list changed)', () => applyHiddenReviewers());
     });
 
     // Initialize Home Panels Hiding
@@ -193,11 +183,10 @@ export class Csfd {
 
     // LIVE DOM REFRESH LISTENER (Triggered by Settings Menu)
     window.addEventListener('cc-ratings-updated', async () => {
-      // 1. Wipe old injected stars specific to your original code
-      // TODO: Older, with design hopping around
-      // document.querySelectorAll('.cc-own-rating, .cc-my-rating-col, .cc-my-rating-cell').forEach((el) => el.remove());
-      document.querySelectorAll('.cc-own-rating-inline').forEach((el) => el.remove());
-      document.querySelectorAll('.cc-own-rating').forEach((el) => el.remove());
+      // 1. Wipe what we added; the "Moje" column stays until the new one is ready, so the table does not jump
+      const oldCells = document.querySelectorAll('.cc-my-rating-col, .cc-my-rating-cell');
+      if (!getFeatureState(SHOW_RATINGS_KEY)) oldCells.forEach((el) => el.remove());
+      document.querySelectorAll('.cc-own-rating-inline, .cc-own-rating').forEach((el) => el.remove());
       document.querySelectorAll('a[data-cc-star-added="true"]').forEach((el) => {
         delete el.dataset.ccStarAdded;
       });
@@ -208,6 +197,7 @@ export class Csfd {
       await this.loadStarsFromIndexedDb();
 
       // 3. Redraw the stars
+      oldCells.forEach((el) => el.remove());
       await this.addStars();
     });
   }
@@ -340,9 +330,12 @@ export class Csfd {
     return '#545454'; // Native CSFD gray/black
   }
 
-  _getPrimaryRatingAverageElement() {
-    return document.querySelector(
-      '.box-rating-container .film-rating-average, .box-rating.box-rating-withtabs > .film-rating-average',
+  /** The percentage box: one in the sidebar, one in the mobile layout. */
+  _getRatingAverageElements() {
+    return Array.from(
+      document.querySelectorAll(
+        '.box-rating-container .film-rating-average, .box-rating.box-rating-withtabs > .film-rating-average, .mobile-film-rating .film-rating-average',
+      ),
     );
   }
 
@@ -459,17 +452,15 @@ export class Csfd {
     });
   }
 
-  _getOrInitRatingContainer() {
-    const avgEl = this._getPrimaryRatingAverageElement();
-    if (!avgEl) return null;
+  /** Wraps the percentages in our own elements, so the original text can be put back later. */
+  _getOrInitRatingContainers() {
+    return this._getRatingAverageElements().map((avgEl) => {
+      if (avgEl.dataset.ccInitialized) return avgEl;
 
-    if (!avgEl.dataset.ccInitialized) {
       avgEl.dataset.ccOriginalText = avgEl.textContent.trim();
       avgEl.dataset.ccOriginalBg = avgEl.style.backgroundColor || '';
       avgEl.dataset.ccOriginalColor = avgEl.style.color || '';
       avgEl.dataset.ccOriginalTitle = avgEl.getAttribute('title') || '';
-
-      avgEl.innerHTML = '';
 
       const mainSpan = document.createElement('span');
       mainSpan.className = 'cc-main-rating';
@@ -483,153 +474,135 @@ export class Csfd {
       favSpan.style.fontWeight = '600';
       favSpan.style.display = 'none';
 
-      avgEl.appendChild(mainSpan);
-      avgEl.appendChild(favSpan);
+      avgEl.replaceChildren(mainSpan, favSpan);
       avgEl.dataset.ccInitialized = 'true';
-    }
-    return avgEl;
+      return avgEl;
+    });
   }
 
-  ratingsEstimate() {
-    const avgEl = this._getOrInitRatingContainer();
-    if (!avgEl) return;
+  /** The mobile layout has no room in the box itself: extra facts go on one small line under it. */
+  _setMobileRatingNote(part, text) {
+    const box = document.querySelector('.mobile-film-rating');
+    if (!box) return;
 
-    // Count the estimate only if the original text contains "? %"
-    if (!avgEl.dataset.ccOriginalText.includes('?')) return;
+    let note = box.querySelector('.cc-mobile-rating-note');
+    if (!note) {
+      if (!text) return;
+      note = document.createElement('div');
+      note.className = 'cc-mobile-rating-note';
+      box.append(note);
+    }
+    note.dataset[part] = text;
+    const parts = [note.dataset.favorites, note.dataset.date].filter(Boolean);
+    note.textContent = parts.join(' · ');
+    if (parts.length === 0) note.remove();
+  }
 
-    // OPTIMIZATION: Replaced 3 array loops (.map.map.filter) with a single fast loop
+  /** ČSFD replaces the rating box after you rate the film; put our additions back. */
+  refreshRatingBox() {
+    if (getFeatureState(RATINGS_ESTIMATE_KEY)) this.ratingsEstimate();
+    if (getFeatureState(ADD_RATINGS_DATE_KEY)) this.addRatingsDate();
+    if (getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return this.ratingsFromFavorites();
+    return undefined;
+  }
+
+  /** Average of star ratings in percent, or null when there is nothing to count. */
+  _averagePercent(starElements) {
     let sum = 0;
     let count = 0;
-    document.querySelectorAll('section.others-rating .star-rating .stars').forEach((starEl) => {
+    for (const starEl of starElements) {
       const num = this._parseRatingFromStars(starEl);
       if (Number.isFinite(num)) {
         sum += num * 20;
         count++;
       }
-    });
-
-    if (count === 0) return;
-    const average = Math.round(sum / count);
-
-    const mainSpan = avgEl.querySelector('.cc-main-rating');
-    if (mainSpan) {
-      mainSpan.textContent = `${average}%`;
     }
+    return count === 0 ? null : { average: Math.round(sum / count), count };
+  }
 
-    avgEl.style.color = '#fff';
-    avgEl.style.backgroundColor = this._getRatingColor(average);
-    avgEl.setAttribute('title', `spočteno z hodnocení: ${count}`);
+  ratingsEstimate() {
+    const unrated = this._getOrInitRatingContainers().filter((avgEl) => avgEl.dataset.ccOriginalText.includes('?'));
+    if (unrated.length === 0) return;
+
+    const result = this._averagePercent(document.querySelectorAll('section.others-rating .star-rating .stars'));
+    if (!result) return;
+
+    for (const avgEl of unrated) {
+      avgEl.querySelector('.cc-main-rating').textContent = `${result.average}%`;
+      avgEl.style.color = '#fff';
+      avgEl.style.backgroundColor = this._getRatingColor(result.average);
+      avgEl.setAttribute('title', `spočteno z hodnocení: ${result.count}`);
+    }
   }
 
   clearRatingsEstimate() {
-    const avgEl = this._getPrimaryRatingAverageElement();
-    if (!avgEl || !avgEl.dataset.ccInitialized) return;
+    for (const avgEl of this._getRatingAverageElements()) {
+      if (!avgEl.dataset.ccInitialized) continue;
 
-    const mainSpan = avgEl.querySelector('.cc-main-rating');
-    if (mainSpan) {
-      mainSpan.textContent = avgEl.dataset.ccOriginalText;
-    }
+      avgEl.querySelector('.cc-main-rating').textContent = avgEl.dataset.ccOriginalText;
+      avgEl.style.color = avgEl.dataset.ccOriginalColor;
+      avgEl.style.backgroundColor = avgEl.dataset.ccOriginalBg;
 
-    avgEl.style.color = avgEl.dataset.ccOriginalColor;
-    avgEl.style.backgroundColor = avgEl.dataset.ccOriginalBg;
-
-    if (avgEl.dataset.ccOriginalTitle) {
-      avgEl.setAttribute('title', avgEl.dataset.ccOriginalTitle);
-    } else {
-      avgEl.removeAttribute('title');
+      if (avgEl.dataset.ccOriginalTitle) {
+        avgEl.setAttribute('title', avgEl.dataset.ccOriginalTitle);
+      } else {
+        avgEl.removeAttribute('title');
+      }
     }
   }
 
   async ratingsFromFavorites() {
-    const avgEl = this._getOrInitRatingContainer();
-    if (!avgEl) return;
+    // Favourite users exist only for a logged-in user, don't ask ČSFD for them otherwise.
+    if (!this.isLoggedIn || this._getRatingAverageElements().length === 0) return;
 
-    // OPTIMIZATION: Single loop instead of .map.map.filter chain
-    let sum = 0;
-    let count = 0;
-    const favoriteStars = await this._getFavoriteRatingsStars();
+    const result = this._averagePercent(await this._getFavoriteRatingsStars());
+    if (!result || !getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return;
 
-    favoriteStars.forEach((starEl) => {
-      const num = this._parseRatingFromStars(starEl);
-      if (Number.isFinite(num)) {
-        sum += num * 20;
-        count++;
-      }
-    });
-
-    if (count === 0) return;
-    const ratingAverage = Math.round(sum / count);
-
-    const favSpan = avgEl.querySelector('.cc-fav-rating');
-    const mainSpan = avgEl.querySelector('.cc-main-rating');
-
-    if (favSpan && mainSpan) {
-      favSpan.textContent = `oblíbení: ${ratingAverage}%`;
+    for (const avgEl of this._getOrInitRatingContainers()) {
+      if (avgEl.closest('.mobile-film-rating')) continue;
+      const favSpan = avgEl.querySelector('.cc-fav-rating');
+      favSpan.textContent = `oblíbení: ${result.average}%`;
       favSpan.style.display = 'inline-block';
-      mainSpan.style.position = 'absolute';
+      avgEl.querySelector('.cc-main-rating').style.position = 'absolute';
     }
+    this._setMobileRatingNote('favorites', `Oblíbení ${result.average} %`);
   }
 
   clearRatingsFromFavorites() {
-    const avgEl = this._getPrimaryRatingAverageElement();
-    if (!avgEl || !avgEl.dataset.ccInitialized) return;
-
-    const favSpan = avgEl.querySelector('.cc-fav-rating');
-    const mainSpan = avgEl.querySelector('.cc-main-rating');
-
-    if (favSpan && mainSpan) {
-      favSpan.style.display = 'none';
-      mainSpan.style.position = 'static';
+    for (const avgEl of this._getRatingAverageElements()) {
+      if (!avgEl.dataset.ccInitialized) continue;
+      avgEl.querySelector('.cc-fav-rating').style.display = 'none';
+      avgEl.querySelector('.cc-main-rating').style.position = 'static';
     }
+    this._setMobileRatingNote('favorites', '');
   }
 
   clearRatingsDate() {
     const caption = document.querySelector('.my-rating h3');
-    if (!caption) return;
-    if (caption.dataset.original) {
+    if (caption?.dataset.original) {
       caption.textContent = caption.dataset.original;
       delete caption.dataset.original;
     }
+    this._setMobileRatingNote('date', '');
   }
 
   addRatingsDate() {
+    const ratingText =
+      document.querySelector('span.stars-rating.initialized')?.getAttribute('title') ||
+      document.querySelector('.mobile-film-rating-detail a span')?.getAttribute('title') ||
+      '';
+    const ratingDate = ratingText.match(/\d{2}\.\d{2}\.\d{4}/)?.[0];
+    if (!ratingDate) {
+      this.clearRatingsDate();
+      return;
+    }
+
     const caption = document.querySelector('.my-rating h3');
-    if (!caption) return;
-
-    if (!caption.dataset.original) {
-      caption.dataset.original = caption.textContent.trim();
-    }
-
-    let ratingText = document.querySelector('span.stars-rating.initialized')?.getAttribute('title') || '';
-    if (!ratingText) {
-      ratingText = document.querySelector('.mobile-film-rating-detail a span')?.getAttribute('title') || '';
-    }
-    const match = ratingText.match(/(\d{2}\.\d{2}\.\d{4})/);
-    if (match) {
-      const ratingDate = match[1];
+    if (caption) {
+      caption.dataset.original ||= caption.textContent.trim();
       caption.innerHTML = `${caption.dataset.original}<br>${ratingDate}`;
     }
-  }
-
-  hideSelectedUserReviews() {
-    const enabled = getFeatureState(HIDE_SELECTED_REVIEWS_KEY, false);
-    const hiddenList = this.cachedHiddenReviewsList; // OPTIMIZATION: Uses memory cache
-
-    document.querySelectorAll('.article-header-review-name').forEach((el) => {
-      const title = el.querySelector('.user-title-name');
-      if (!title) return;
-
-      const name = title.textContent.trim().toLowerCase();
-      const article = el.closest('article');
-
-      if (article) {
-        if (enabled && hiddenList.includes(name)) {
-          article.style.display = 'none';
-        } else {
-          article.style.display = '';
-        }
-      }
-    });
+    this._setMobileRatingNote('date', `hodnoceno ${ratingDate}`);
   }
 
   createCurrentPageRecord({ movieId, urlSlug, parentId, parentName, fullUrl, rating, existingRecord }) {
@@ -807,9 +780,9 @@ export class Csfd {
         return false;
       }
 
-      // Controls, not titles: the film's action panel and the saga "previous / next" arrows
+      // Controls, not titles: the film's action panel, the counts in the mobile rating box and the saga "previous / next" arrows
       // (a star inside .series-control pushes the "next" arrow out of its fixed-size box).
-      if (link.closest('.action-panel, .dropdown-content.control-panel, .series-control')) {
+      if (link.closest('.action-panel, .dropdown-content.control-panel, .series-control, .mobile-film-count')) {
         return false;
       }
 

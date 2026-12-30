@@ -1274,7 +1274,7 @@ export const HOVER_PREVIEW_PROVIDERS = [
     id: 'creator',
     storageKey: HOVER_PREVIEW_CREATOR_ENABLED_KEY,
     settingsId: 'cc-hover-preview-creators',
-    settingsLabel: 'Náhledy csfd tvůrců',
+    settingsLabel: 'Náhledy ČSFD tvůrců',
     settingsInfoIcon: {
       url: 'https://i.imgur.com/oX5vYjZ.png',
       text: 'Zobrazí fotku a základní informace o herci nebo tvůrci.\nCTRL pro ukotvení.\n\n👉 Klikni pro ukázku',
@@ -1301,7 +1301,7 @@ export const HOVER_PREVIEW_PROVIDERS = [
     id: 'user',
     storageKey: HOVER_PREVIEW_USER_ENABLED_KEY,
     settingsId: 'cc-hover-preview-users',
-    settingsLabel: 'Náhledy csfd uživatelů',
+    settingsLabel: 'Náhledy ČSFD uživatelů',
     settingsInfoIcon: {
       url: 'https://i.imgur.com/jg6bUCM.png',
       text: 'Zobrazí avatar a stručné informace o uživateli ČSFD.\nCTRL pro ukotvení.\n\n👉 Klikni pro ukázku',
@@ -1341,10 +1341,10 @@ export const HOVER_PREVIEW_PROVIDERS = [
     id: 'review',
     storageKey: HOVER_PREVIEW_REVIEW_ENABLED_KEY,
     settingsId: 'cc-hover-preview-reviews',
-    settingsLabel: 'Náhledy csfd recenzí',
+    settingsLabel: 'Náhledy ČSFD recenzí',
     settingsInfoIcon: {
-      url: 'https://i.imgur.com/aejN8f7.png',
-      text: 'Zobrazí autora, hodnocení, datum a ukázku z konkrétní recenze ČSFD. CTRL ukotví náhled a rozbalí celou recenzi.',
+      url: 'https://raw.githubusercontent.com/SonGokussj4/greasyfork-scripts/refs/heads/master/images/changelog/0.9.1-nahledy-recenze.png',
+      text: 'Zobrazí autora, hodnocení, datum a ukázku z konkrétní recenze ČSFD. CTRL ukotví náhled a rozbalí celou recenzi.\n\n👉 Klikni pro ukázku',
     },
     matches(anchor) {
       const url = createUrl(anchor.getAttribute('href') || anchor.href || '');
@@ -1376,7 +1376,7 @@ export const HOVER_PREVIEW_PROVIDERS = [
     id: 'film',
     storageKey: HOVER_PREVIEW_FILM_ENABLED_KEY,
     settingsId: 'cc-hover-preview-films',
-    settingsLabel: 'Náhledy csfd filmů / seriálů / epizod',
+    settingsLabel: 'Náhledy ČSFD filmů / seriálů / epizod',
     settingsInfoIcon: {
       url: 'https://i.imgur.com/aejN8f7.png',
       text: 'Zobrazí plakát a stručné informace o filmu, seriálu nebo epizodě.\nCTRL pro ukotvení.\n\n👉 Klikni pro ukázku',

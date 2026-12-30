@@ -136,11 +136,9 @@ export function isDraftPublished(publishedText, languages) {
       return normalizedPublished === normalizedDraft;
     }
 
-    return (
-      normalizedPublished === normalizedDraft ||
-      normalizedPublished.includes(normalizedDraft) ||
-      normalizedDraft.includes(normalizedPublished)
-    );
+    // A draft longer than the published text is an edit that was not sent yet.
+    const withoutSpaces = (text) => text.replace(/\s/g, '');
+    return withoutSpaces(normalizedPublished).includes(withoutSpaces(normalizedDraft));
   });
 }
 

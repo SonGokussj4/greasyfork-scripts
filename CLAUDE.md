@@ -53,6 +53,8 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/discussions.js` | Self-reply ("Reagovat") button on the user's own forum posts |
 | `src/review-draft.js` | Review draft autosave controller — wires to ČSFD's TinyMCE review form, debounced save to `localStorage`, restore banner, submit/publish detection, clear-on-success |
 | `src/review-draft-data.js` | Pure helpers for review drafts: draft-id derivation, text normalization, publish-match, age/time formatting |
+| `src/hidden-reviewers.js` | "Skrýt recenze lidí": hides the listed people's reviews, adds the eye icon by each reviewer's name |
+| `src/profile-layout.js` | Profile overview: the last-ratings table takes the full row when the ad beside it is empty or blocked |
 | `src/config.js` | All constants, localStorage keys, locale-aware helpers (`getCsfdPathSegment`, `matchesCsfdTextVariant`, etc.) |
 | `src/settings-config.js` | Data-driven `MENU_CONFIG` — the source of truth for settings-menu categories, toggles and groups (rendered by `settings.js`) |
 | `src/storage.js` | IndexedDB singleton wrapper + `localStorage` settings helpers |
@@ -133,6 +135,7 @@ The `cc-maint-reset-btn` handler in `settings.js` removes a fixed list of keys; 
 - ČSFD's review form is `#review-form` (id `review-form`), loaded eagerly (hidden) when editing or lazily via AJAX when clicking `#review-add-button`. A `MutationObserver` on `div.page-content` (re)attaches when the form appears and detaches when it's removed.
 - Three language `<textarea>`s, `name="languages[N][text]"` (N: 1=cz, 2=sk, 3=en), each backed by a TinyMCE editor in an iframe `#<textareaId>_ifr`.
 - **Drafts are keyed by ČSFD's own `data-tinymce-autosave-id`** (e.g. `film-comment-953802`, language suffix stripped); the URL film/season id is the fallback and resolves to the same number. Stored under `REVIEW_DRAFT_STORAGE_PREFIX` in `localStorage`.
+- **A draft on offer is never overwritten**: new text becomes the record, drafts still waiting for Obnovit/Zahodit move to its `older` list (at most 3 are offered). A draft counts as published only when the published review contains its whole text.
 - **Input is captured three ways** — TinyMCE editor events, the contenteditable iframe `body`, and the raw `<textarea>` — because the page's `tinymce` global is unreachable in some userscript sandboxes (e.g. Firefox/Greasemonkey). Reading/writing the iframe body + textarea always works; the editor path is a nicety. Editors initialise late, so attachment polls (`ATTACH_POLL_*`).
 - **Clear-on-success** is detected, not assumed: after submit the user's published review (`article.my-review` → `[data-film-review-content]`/`.comment`) is matched against the saved draft text (`isDraftPublished`, normalized-containment with a min-length guard). The draft is **never** cleared on the submit click alone, so a failed send keeps the text. `reconcileOnLoad()` handles the submit-then-refresh path.
 

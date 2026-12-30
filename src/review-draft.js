@@ -4,7 +4,8 @@
  * Continuously persists a half-written film review to localStorage so it
  * survives refreshes, crashes, power loss and failed submits. When the user
  * reopens the review form a small banner offers to restore (or copy) the saved
- * draft. The draft is cleared automatically once the review is detected at the
+ * draft. A draft on offer is never overwritten: new text is stored next to it
+ * until the user restores or discards it. The draft is cleared automatically once the review is detected at the
  * top of the review list (i.e. the submit actually succeeded).
  *
  * The Csfd page logic stays untouched — this module self-gates on the reviews
@@ -33,6 +34,7 @@ import {
 
 const REVIEWS_PAGE_REGEX = new RegExp(String.raw`/(?:${getCsfdPathSegmentPattern('reviews')})/`, 'i');
 const SAVE_DEBOUNCE_MS = 800;
+const MAX_OFFERED_DRAFTS = 3;
 const ATTACH_POLL_INTERVAL_MS = 300;
 const ATTACH_POLL_MAX_TICKS = 40; // ~12s — TinyMCE can be slow to initialise
 const PUBLISH_CHECK_DELAYS_MS = [700, 1500, 3000, 5000, 8000];
@@ -76,9 +78,10 @@ function createController() {
   let attachPollTimer = null;
   let attachPollTicks = 0;
   let saveTimer = null;
+  let current = null; // { languages, updatedAt } written in this form
+  let offered = []; // drafts from earlier, newest first, waiting for Obnovit or Zahodit
   let indicatorEl = null;
   let bannerEl = null;
-  let submittedSnapshot = null;
   let publishTimers = [];
   let observer = null;
   let observerDebounce = null;
@@ -105,18 +108,31 @@ function createController() {
     }
   }
 
-  function writeDraft(languages) {
+  /** Everything stored for this film, newest first. */
+  function readStoredDrafts() {
+    const record = readDraft();
+    if (!record) return [];
+    return [record, ...(record.older || [])]
+      .map(({ languages, updatedAt }) => ({ languages, updatedAt }))
+      .filter((draft) => draftHasContent(draft.languages));
+  }
+
+  /** The newest text is the record itself, the ones still on offer wait in "older". */
+  function persist(drafts = current ? [current, ...offered] : offered) {
     const key = storageKey();
-    if (!key) return null;
+    if (!key) return;
+    if (drafts.length === 0) {
+      removeDraft();
+      return;
+    }
     const record = {
       id: draftId,
       url: globalThis.location?.pathname || '',
       title: getFilmTitle(),
-      updatedAt: Date.now(),
-      languages,
+      ...drafts[0],
+      older: drafts.slice(1),
     };
     if (!trySetItem(key, JSON.stringify(record))) console.error('[CC] Failed to persist review draft: storage is full');
-    return record;
   }
 
   function removeDraft() {
@@ -171,17 +187,28 @@ function createController() {
     saveTimer = window.setTimeout(doSave, SAVE_DEBOUNCE_MS);
   }
 
+  /** An arrow key or an opened form is not writing: the text is still what ČSFD put there. */
+  function isFormUntouched(languages) {
+    return entries.every((entry) => normalizeReviewText(languages[entry.lang]) === entry.originalText);
+  }
+
   function doSave() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
     if (!enabled || !attachedForm) return;
     const languages = collectLanguages();
-    if (!draftHasContent(languages)) {
-      removeDraft();
-      setStatus('empty');
+    if (!draftHasContent(languages) || isFormUntouched(languages)) {
+      if (current) {
+        current = null;
+        persist();
+      }
+      setStatus('idle');
       return;
     }
-    const record = writeDraft(languages);
+    current = { languages, updatedAt: Date.now() };
+    persist();
     logActivity('draft', `Review draft saved (${draftId})`, 'debug');
-    setStatus('saved', record?.updatedAt);
+    setStatus('saved', current.updatedAt);
   }
 
   // ---- status indicator --------------------------------------------------
@@ -213,7 +240,6 @@ function createController() {
       idle: { cls: 'is-idle', text: '💾 Koncept se ukládá automaticky' },
       saving: { cls: 'is-saving', text: '💾 Ukládám…' },
       saved: { cls: 'is-saved', text: `✓ Koncept uložen${time ? ` v ${formatClockTime(time)}` : ''}` },
-      empty: { cls: 'is-idle', text: '💾 Koncept se ukládá automaticky' },
       submitting: { cls: 'is-saving', text: '↑ Odesílám recenzi…' },
       published: { cls: 'is-saved', text: '✓ Recenze odeslána – koncept smazán' },
       restored: { cls: 'is-saved', text: '✓ Koncept obnoven' },
@@ -225,51 +251,42 @@ function createController() {
   }
 
   // ---- restore banner ----------------------------------------------------
-  function maybeShowBanner() {
-    if (!enabled || !attachedForm) return;
-    const draft = readDraft();
-    if (!draft || !draftHasContent(draft.languages)) {
-      hideBanner();
-      return;
-    }
-    if (bannerEl && attachedForm.contains(bannerEl)) {
-      refreshBannerAge(draft);
-      return;
-    }
-    bannerEl = buildBanner(draft);
-    attachedForm.insertBefore(bannerEl, attachedForm.firstChild);
-    logActivity('draft', `Saved review draft offered for restore (${draftId})`);
-  }
+  function renderBanner() {
+    hideBanner();
+    if (!enabled || !attachedForm || offered.length === 0) return;
 
-  function refreshBannerAge(draft) {
-    const ageEl = bannerEl?.querySelector('.cc-review-draft-banner-age');
-    if (ageEl && draft?.updatedAt) ageEl.textContent = formatDraftAge(draft.updatedAt);
-  }
+    bannerEl = document.createElement('div');
+    bannerEl.className = 'cc-review-draft-banner';
+    bannerEl.innerHTML = offered
+      .map(
+        (draft, index) => `
+      <div class="cc-review-draft-banner-row">
+        <span class="cc-review-draft-banner-icon" aria-hidden="true">📝</span>
+        <span class="cc-review-draft-banner-text">
+          ${index === 0 ? 'Máte uložený rozepsaný koncept' : 'Starší koncept'}
+          (<span class="cc-review-draft-banner-age">${formatDraftAge(draft.updatedAt)}</span>).
+        </span>
+        <span class="cc-review-draft-banner-actions">
+          <button type="button" class="cc-review-draft-btn cc-review-draft-btn-primary" data-cc-draft-action="restore" data-index="${index}">Obnovit</button>
+          <button type="button" class="cc-review-draft-btn" data-cc-draft-action="copy" data-index="${index}">Kopírovat</button>
+          <button type="button" class="cc-review-draft-btn cc-review-draft-btn-ghost" data-cc-draft-action="discard" data-index="${index}">Zahodit</button>
+        </span>
+      </div>`,
+      )
+      .join('');
 
-  function buildBanner(draft) {
-    const banner = document.createElement('div');
-    banner.className = 'cc-review-draft-banner';
-    banner.innerHTML = `
-      <span class="cc-review-draft-banner-icon" aria-hidden="true">📝</span>
-      <span class="cc-review-draft-banner-text">
-        Máte uložený rozepsaný koncept (<span class="cc-review-draft-banner-age">${formatDraftAge(draft.updatedAt)}</span>).
-      </span>
-      <span class="cc-review-draft-banner-actions">
-        <button type="button" class="cc-review-draft-btn cc-review-draft-btn-primary" data-cc-draft-action="restore">Obnovit</button>
-        <button type="button" class="cc-review-draft-btn" data-cc-draft-action="copy">Kopírovat</button>
-        <button type="button" class="cc-review-draft-btn cc-review-draft-btn-ghost" data-cc-draft-action="discard">Zahodit</button>
-      </span>`;
-
-    banner.addEventListener('click', (e) => {
-      const action = e.target.closest('[data-cc-draft-action]')?.getAttribute('data-cc-draft-action');
-      if (!action) return;
+    bannerEl.addEventListener('click', (e) => {
+      const button = e.target.closest('[data-cc-draft-action]');
+      if (!button) return;
       e.preventDefault();
-      if (action === 'restore') restoreDraft();
-      else if (action === 'copy') copyDraft();
-      else if (action === 'discard') discardDraft();
+      const index = Number(button.dataset.index);
+      const action = button.dataset.ccDraftAction;
+      if (action === 'restore') restoreDraft(index);
+      else if (action === 'copy') copyDraft(index);
+      else if (action === 'discard') discardDraft(index);
     });
 
-    return banner;
+    attachedForm.insertBefore(bannerEl, attachedForm.firstChild);
   }
 
   function hideBanner() {
@@ -277,21 +294,22 @@ function createController() {
     bannerEl = null;
   }
 
-  function restoreDraft() {
-    const draft = readDraft();
+  function restoreDraft(index) {
+    doSave(); // text written since the last save
+    const [draft] = offered.splice(index, 1);
     if (!draft) return;
+    // What is in the form now takes the place of the restored draft, so neither text is lost.
+    if (current) offered.unshift(current);
+    current = draft;
     for (const entry of entries) {
       const html = draft.languages?.[entry.lang];
       if (typeof html === 'string') writeLangHtml(entry, html);
     }
+    persist();
     activatePrimaryLanguageTab(draft);
     logActivity('draft', `Review draft restored into the form (${draftId})`);
+    renderBanner();
     setStatus('restored');
-    if (bannerEl) {
-      const textEl = bannerEl.querySelector('.cc-review-draft-banner-text');
-      if (textEl) textEl.textContent = 'Koncept byl vložen do formuláře.';
-      bannerEl.classList.add('is-restored');
-    }
   }
 
   function activatePrimaryLanguageTab(draft) {
@@ -301,8 +319,8 @@ function createController() {
     if (tabLink) tabLink.click();
   }
 
-  function copyDraft() {
-    const draft = readDraft();
+  function copyDraft(index) {
+    const draft = offered[index];
     if (!draft) return;
     const lang = getPrimaryLanguageIndex(draft.languages);
     const text = htmlToPlainText(draft.languages?.[lang] || '');
@@ -334,20 +352,23 @@ function createController() {
     ta.remove();
   }
 
-  function discardDraft() {
+  function discardDraft(index) {
     logActivity('draft', `Review draft discarded by the user (${draftId})`);
-    removeDraft();
-    hideBanner();
-    setStatus('idle');
+    offered.splice(index, 1);
+    persist();
+    renderBanner();
+    if (!current) setStatus('idle');
   }
 
   // ---- submit & publish detection ---------------------------------------
   function onSubmit() {
     if (!enabled || !attachedForm) return;
     const languages = collectLanguages();
-    submittedSnapshot = { at: Date.now(), languages };
     // Persist immediately — the network may drop during submit.
-    if (draftHasContent(languages)) writeDraft(languages);
+    if (draftHasContent(languages)) {
+      current = { languages, updatedAt: Date.now() };
+      persist();
+    }
     logActivity('draft', `Review submitted, waiting for it to appear (${draftId})`);
     setStatus('submitting');
     schedulePublishChecks();
@@ -369,41 +390,42 @@ function createController() {
     const myReview = document.querySelector('article.my-review[data-film-review], article.my-review');
     if (!myReview) return '';
     const contentEl = myReview.querySelector('[data-film-review-content], .comment');
-    return (contentEl || myReview).textContent || '';
+    return (contentEl || myReview).innerHTML;
+  }
+
+  /** Clears the stored drafts whose text is in the published review; the others stay. */
+  function dropPublishedDrafts() {
+    const publishedText = getPublishedReviewText();
+    if (!publishedText) return false;
+    const stored = readStoredDrafts();
+    const unpublished = stored.filter((draft) => !isDraftPublished(publishedText, draft.languages));
+    if (unpublished.length === stored.length) return false;
+
+    const isLeft = (draft) => unpublished.some(({ updatedAt }) => updatedAt === draft.updatedAt);
+    if (current && !isLeft(current)) current = null;
+    offered = offered.filter(isLeft);
+    persist(unpublished);
+    return true;
   }
 
   function checkPublished() {
-    const draft = readDraft();
-    if (!draft) {
-      clearPublishTimers();
-      return true;
-    }
-    const publishedText = getPublishedReviewText();
-    if (!publishedText) return false;
-
-    const languages =
-      submittedSnapshot && draftHasContent(submittedSnapshot.languages)
-        ? submittedSnapshot.languages
-        : draft.languages;
-
-    if (isDraftPublished(publishedText, languages)) {
-      logActivity('draft', `Review published, draft cleared (${draftId})`);
-      removeDraft();
-      hideBanner();
-      setStatus('published');
-      submittedSnapshot = null;
-      clearPublishTimers();
-      return true;
-    }
-    return false;
+    if (!dropPublishedDrafts()) return;
+    logActivity('draft', `Review published, draft cleared (${draftId})`);
+    renderBanner();
+    setStatus('published');
+    clearPublishTimers();
   }
 
   // ---- form wiring -------------------------------------------------------
   function attachToForm(form) {
     if (!enabled || !form) return;
     if (attachedForm === form) {
-      ensureIndicator();
-      maybeShowBanner();
+      // The same form after the feature was switched off and on again.
+      if (!indicatorEl) {
+        setStatus('idle');
+        startAttachPolling();
+        renderBanner();
+      }
       return;
     }
     detachForm();
@@ -416,7 +438,7 @@ function createController() {
     textareas.forEach((textarea) => {
       const lang = parseLanguageIndex(textarea.getAttribute('name'));
       if (!lang || !textarea.id) return;
-      entries.push({ lang, textareaId: textarea.id, textarea });
+      entries.push({ lang, textareaId: textarea.id, textarea, originalText: normalizeReviewText(textarea.defaultValue) });
       // Native textarea fallback (covers the pre-TinyMCE window and sandboxes
       // where the page's tinymce global is unreachable).
       textarea.addEventListener('input', onUserEdit);
@@ -425,9 +447,10 @@ function createController() {
     form.addEventListener('submit', onSubmit);
 
     startAttachPolling();
-    ensureIndicator();
-    setStatus(readDraft() ? 'saved' : 'idle', readDraft()?.updatedAt);
-    maybeShowBanner();
+    setStatus('idle');
+    offered = readStoredDrafts().slice(0, MAX_OFFERED_DRAFTS);
+    if (offered.length > 0) logActivity('draft', `Saved review draft offered for restore (${draftId})`);
+    renderBanner();
   }
 
   function detachForm() {
@@ -446,7 +469,8 @@ function createController() {
     attachedBodies.clear();
     entries = [];
     attachedForm = null;
-    submittedSnapshot = null;
+    current = null;
+    offered = [];
   }
 
   function startAttachPolling() {
@@ -532,20 +556,13 @@ function createController() {
     if (!e.target.closest('#review-add-button, [data-open-review-form]')) return;
     window.setTimeout(() => {
       const form = document.getElementById('review-form');
-      if (form) {
-        attachToForm(form);
-        maybeShowBanner();
-      }
+      if (form) attachToForm(form);
     }, 350);
   }
 
   function reconcileOnLoad() {
-    const draft = readDraft();
-    if (!draft) return;
-    const publishedText = getPublishedReviewText();
-    if (publishedText && isDraftPublished(publishedText, draft.languages)) {
+    if (dropPublishedDrafts()) {
       logActivity('draft', `Review found published after reload, draft cleared (${draftId})`);
-      removeDraft();
     }
   }
 

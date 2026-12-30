@@ -169,7 +169,7 @@ export const CSFD_USER_PROFILE_SUBPATHS = Object.freeze([
   'fanclub',
   'videa',
   'galerie',
-  'galaria',
+  'galeria',
   'zajimavosti',
   'zaujimavosti',
   'biografie',
@@ -181,7 +181,7 @@ export const CSFD_USER_PROFILE_SUBPATHS = Object.freeze([
 export const CSFD_PATH_ALIASES = Object.freeze({
   creator: Object.freeze(['tvurce', 'tvorca']),
   discussion: Object.freeze(['diskuze', 'diskusia', 'diskusie']),
-  gallery: Object.freeze(['galerie', 'galaria']),
+  gallery: Object.freeze(['galerie', 'galeria']),
 });
 
 function escapeRegExp(value) {

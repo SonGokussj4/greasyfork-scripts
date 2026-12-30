@@ -68,6 +68,14 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     z-index: 10020 !important;
 }
 
+@media (max-width: 450px) {
+    .dropdown-content.cc-settings.cc-settings-pinned-root {
+        right: 8px;
+        left: 8px;
+        width: auto;
+    }
+}
+
 .cc-settings-shell {
     display: flex;
     flex-direction: column;
@@ -643,6 +651,13 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     color: var(--cc-color-red);
 }
 
+.cc-setting-collapse-trigger:focus-visible,
+.cc-info-icon:focus-visible {
+    outline: 2px solid var(--cc-color-red);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
 .cc-chevron {
     width: 14px;
     height: 14px;
@@ -815,11 +830,10 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
 }
 
-.cc-settings-info-tooltip-body::after {
-    content: '';
+.cc-settings-info-tooltip-arrow {
     position: absolute;
     top: 100%;
-    left: var(--cc-settings-tooltip-arrow-left, 20px);
+    left: 20px; /* moved over the icon by settings.js */
     transform: translateX(-50%);
     border-width: 5px 5px 0 5px;
     border-style: solid;
@@ -2319,7 +2333,7 @@ body.cc-menu-open .box-video {
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 10002;
+    z-index: 10030; /* over the pinned settings menu */
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -3048,6 +3062,11 @@ h3.film-title-inline .cc-own-rating {
     margin-top: -10px;
 }
 
+/* Creator page gallery: smaller title line */
+.box-photo-film h3.film-title-inline .cc-own-rating {
+    margin-top: -2px;
+}
+
 /* Tables & Cells */
 .cc-my-rating-col,
 .cc-my-rating-cell {
@@ -3088,6 +3107,7 @@ h3.film-title-inline .cc-own-rating {
 }
 
 .cc-gallery-size-host:hover .cc-gallery-size-links,
+.cc-gallery-size-host:focus-within .cc-gallery-size-links,
 .cc-gallery-size-links:hover,
 .cc-gallery-size-links.is-visible {
     display: flex;
@@ -3798,6 +3818,26 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
     background-color: #8b0204;
 }
 
+.cc-hide-panel-btn:focus-visible,
+.cc-hide-video-btn:focus-visible {
+    opacity: 1;
+    outline: 2px solid #000;
+    outline-offset: 2px;
+}
+
+/* No mouse to reveal them with */
+@media (hover: none) {
+    .cc-hide-panel-btn,
+    .cc-hide-video-btn {
+        opacity: 1;
+    }
+
+    .cc-hide-panel-btn {
+        margin-left: 6px;
+        padding: 3px 5px;
+    }
+}
+
 .box-header:hover .cc-hide-panel-btn,
 .updated-box-header:hover .cc-hide-panel-btn,
 .updated-box-homepage-video:hover .cc-hide-video-btn,
@@ -3859,14 +3899,9 @@ body:not(.cc-panels-feature-enabled) .cc-hide-video-btn {
 
 /* https://www.csfd.cz/televize/ */
 /* Fix vertical alignment for stars in TV Tips and other ellipsis headers */
+/* These titles are flex lines, so centre the rating on the title text */
 .film-title-ellipsis .cc-own-rating,
 .film-title-ellipsis .cc-own-rating-foreign-profile {
-    margin-top: -5px;
-}
-
-/* Favorites activity ("X ohodnotila ..."): the title row is a flex line, so centre the rating box on the title text */
-.article-content>h3.film-title-ellipsis .cc-own-rating,
-.article-content>h3.film-title-ellipsis .cc-own-rating-foreign-profile {
     margin-top: 0;
     align-self: center;
 }
@@ -3969,6 +4004,28 @@ body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-li
     text-overflow: ellipsis !important;
 }
 
+/* Narrow screens: a single line would cut every name, so let the tabs take more lines */
+@media (max-width: 650px) {
+    body.cc-show-all-tabs-enabled .creator nav.tab-nav,
+    body.cc-show-all-tabs-enabled .creator-about nav.tab-nav,
+    body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav {
+        height: auto !important;
+    }
+
+    body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list,
+    body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list,
+    body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list {
+        flex-wrap: wrap !important;
+        height: auto !important;
+    }
+
+    body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list .tab-nav-item,
+    body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list .tab-nav-item,
+    body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-nav-item {
+        flex: 1 0 auto !important;
+    }
+}
+
 /* 5. Hide "more" button and menu */
 body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-more,
 body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-more,
@@ -4040,11 +4097,18 @@ body.cc-revert-star-style section.others-rating .star-rating .stars .star-half {
     color: #2e9e5b;
 }
 
-.cc-review-draft-banner {
+.cc-review-draft-banner-row {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 8px 10px;
+}
+
+.cc-review-draft-banner-row + .cc-review-draft-banner-row {
+    margin-top: 8px;
+}
+
+.cc-review-draft-banner {
     margin: 0 0 10px 0;
     padding: 10px 12px;
     border: 1px solid #e3d4a8;
@@ -4097,8 +4161,10 @@ body.cc-revert-star-style section.others-rating .star-rating .stars .star-half {
         color 0.15s ease;
 }
 
-.cc-review-draft-btn:hover {
+.cc-review-draft-btn:hover,
+.cc-review-draft-btn:focus {
     background: #f3ead0;
+    color: #4a4334;
 }
 
 .cc-review-draft-btn-primary {
@@ -4108,8 +4174,10 @@ body.cc-revert-star-style section.others-rating .star-rating .stars .star-half {
     font-weight: 600;
 }
 
-.cc-review-draft-btn-primary:hover {
+.cc-review-draft-btn-primary:hover,
+.cc-review-draft-btn-primary:focus {
     background: #c89b3c;
+    color: #3a3320;
 }
 
 .cc-review-draft-btn-ghost {
@@ -4118,7 +4186,8 @@ body.cc-revert-star-style section.others-rating .star-rating .stars .star-half {
     color: #8a8a8a;
 }
 
-.cc-review-draft-btn-ghost:hover {
+.cc-review-draft-btn-ghost:hover,
+.cc-review-draft-btn-ghost:focus {
     background: rgba(0, 0, 0, 0.06);
     color: #6a6a6a;
 }
@@ -4137,6 +4206,66 @@ body.cc-hide-film-action-fanclub #snippet--actionLinkFanclub,
 body.cc-hide-film-action-lists .action-panel-item:has(> a[href*="modal=filmList"]),
 body.cc-hide-film-action-collection #snippet--actionLinkCollection {
     display: none !important;
+}
+
+/* Hide this reviewer (hidden-reviewers.js) */
+.cc-hide-reviewer-btn {
+    display: inline-flex;
+    align-items: center;
+    height: auto;
+    margin-left: 6px;
+    padding: 2px;
+    border: 0;
+    background: none;
+    color: #999;
+    line-height: 1;
+    vertical-align: middle;
+    cursor: pointer;
+    opacity: 0;
+}
+
+article:hover .cc-hide-reviewer-btn,
+.cc-hide-reviewer-btn:focus-visible {
+    opacity: 1;
+}
+
+.cc-hide-reviewer-btn:hover,
+.cc-hide-reviewer-btn:focus {
+    background: none;
+    color: var(--cc-color-red);
+}
+
+.cc-hide-reviewer-btn:focus-visible {
+    outline: 2px solid var(--cc-color-red);
+}
+
+@media (hover: none) {
+    .cc-hide-reviewer-btn {
+        opacity: 1;
+        padding: 6px;
+    }
+}
+
+/* Favourites' average and rating date in the mobile layout */
+.cc-mobile-rating-note {
+    clear: both;
+    padding: 6px 8px;
+    text-align: center;
+    font-size: 12px;
+    color: #777;
+}
+
+/* Profile overview without an ad (profile-layout.js) */
+.last-ratings.cc-no-ad .column-300 {
+    display: none !important;
+}
+
+.last-ratings.cc-no-ad .column-minus-300 {
+    float: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin-right: 0 !important;
+    padding-right: 6px !important; /* the row reaches 6px over the edge */
 }
 
 /* "Moje diskuze" hiding (my-discussions.js) */
@@ -4180,8 +4309,15 @@ tr.cc-md-hidden-preview .cc-md-btn {
     outline: 2px solid var(--cc-color-red);
 }
 
+.cc-md-btn:focus,
+.cc-md-toggle:focus {
+    background: none;
+    color: #999;
+}
+
 .cc-md-btn:hover,
 .cc-md-toggle:hover {
+    background: none;
     color: var(--cc-color-red);
 }
 

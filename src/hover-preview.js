@@ -29,8 +29,10 @@ let loadingIndicator;
 let pendingLoadingIndicators = 0;
 let longPressState = null;
 let suppressNextClick = false;
+let showTimer = null;
 
 const LONG_PRESS_MS = 450;
+const SHOW_DELAY_MS = 120;
 const LONG_PRESS_MOVE_TOLERANCE_PX = 6;
 const PIN_HINT_HTML =
   '<div class="cc-hover-preview-hint">Připnout: ťukněte na <kbd>Ctrl</kbd> nebo podržte myš na odkazu</div>';
@@ -403,6 +405,12 @@ async function fetchPreviewData(provider, normalizedUrl) {
   return request;
 }
 
+/** Opens the preview after a short rest on the link, so a mouse that only passes over it opens nothing. */
+function schedulePreview(callback) {
+  clearTimeout(showTimer);
+  showTimer = setTimeout(callback, SHOW_DELAY_MS);
+}
+
 async function showPreviewForAnchor(anchor, provider, token) {
   return showPreviewForAnchorInRoot(anchor, provider, token, ensurePreviewRoot(), false);
 }
@@ -492,6 +500,7 @@ async function showPreviewForAnchorInRoot(anchor, provider, token, root, isSecon
 }
 
 function clearActivePreview() {
+  clearTimeout(showTimer);
   restoreSuppressedTitles();
   activeAnchor = null;
   activeProvider = null;
@@ -650,14 +659,18 @@ export function initializeHoverPreviews() {
 
       if (insideFrozenPreview) {
         secondaryHoverToken++;
-        showPreviewForAnchorInRoot(anchor, provider, secondaryHoverToken, ensureSecondaryPreviewRoot(), true);
+        const token = secondaryHoverToken;
+        schedulePreview(() =>
+          showPreviewForAnchorInRoot(anchor, provider, token, ensureSecondaryPreviewRoot(), true),
+        );
         return;
       }
 
       activeAnchor = anchor;
       activeProvider = provider;
       hoverToken++;
-      showPreviewForAnchor(anchor, provider, hoverToken);
+      const token = hoverToken;
+      schedulePreview(() => showPreviewForAnchor(anchor, provider, token));
     },
     true,
   );
@@ -665,6 +678,9 @@ export function initializeHoverPreviews() {
   document.addEventListener(
     'mouseout',
     (event) => {
+      const leftAnchor = getAnchorFromTarget(event.target);
+      if (!leftAnchor?.contains(event.relatedTarget)) clearTimeout(showTimer);
+
       if (secondaryPreviewRoot?.classList.contains('is-visible')) {
         const fromAnchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
         const toAnchor = event.relatedTarget instanceof Element ? event.relatedTarget.closest('a[href]') : null;
