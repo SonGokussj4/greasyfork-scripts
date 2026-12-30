@@ -54,6 +54,9 @@ function formatCount(value) {
 const icon = (paths) =>
   `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
+// Raise when the film preview reads something new, so that older cached films load again.
+const FILM_PREVIEW_PARSER_VERSION = 2;
+
 /** Sections of a film offered as icons under its preview. */
 const FILM_QUICK_LINKS = Object.freeze([
   {
@@ -81,12 +84,28 @@ function formatPlural(count, forms) {
   return `${formatCount(count)} ${form}`;
 }
 
+/** Text of an element whose parts ČSFD divides by dots drawn in CSS. */
+function getDottedText(element) {
+  if (!element) return '';
+  const copy = element.cloneNode(true);
+  copy.querySelectorAll('.bullet').forEach((bullet) => bullet.replaceWith(' · '));
+  return normalizeText(copy.textContent);
+}
+
 /** Tabs of a film page that lead somewhere: ČSFD greys out the empty ones. */
 function parseFilmSections(doc) {
   const tabs = Array.from(doc.querySelectorAll('.tab-nav-item:not(.disabled):not(.not-active) a.tab-link[href]'));
+  // The overview heads its sections "Galerie (172)"; the discussion has none there.
+  const sectionCounts = new Map();
+  doc.querySelectorAll('h2, h3').forEach((heading) => {
+    const match = normalizeText(heading.textContent).match(/^(.+?)\s*\(([\d\s]+)\)$/);
+    if (match) sectionCounts.set(match[1], Number(match[2].replace(/\s/g, '')));
+  });
   const find = (pattern) => {
     const tab = tabs.find((link) => pattern.test(link.getAttribute('href')));
-    return tab ? { label: normalizeText(tab.textContent), href: resolveAssetUrl(tab.getAttribute('href')) } : null;
+    if (!tab) return null;
+    const label = normalizeText(tab.textContent);
+    return { label, href: resolveAssetUrl(tab.getAttribute('href')), count: sectionCounts.get(label) || 0 };
   };
 
   // "Série (2) / Epizody (24)" over the list of episodes
@@ -122,10 +141,11 @@ function renderEpisodesLine({ seriesCount, episodesCount, episodesUrl, locale })
 
 function renderQuickLinks(quickLinks) {
   if (!quickLinks?.length) return '';
-  const links = quickLinks.map(
-    ({ index, label, href }) =>
-      `<a href="${escapeHtml(href)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${FILM_QUICK_LINKS[index].icon}</a>`,
-  );
+  const links = quickLinks.map(({ index, label, href, count }) => {
+    const title = escapeHtml(count ? `${label} (${formatCount(count)})` : label);
+    const badge = count ? `<span>${count > 99 ? '99+' : count}</span>` : '';
+    return `<a href="${escapeHtml(href)}" title="${title}" aria-label="${title}">${FILM_QUICK_LINKS[index].icon}${badge}</a>`;
+  });
   return `<div class="cc-hover-preview-links" data-cc-no-preview>${links.join('')}</div>`;
 }
 
@@ -781,8 +801,8 @@ export function parseFilmPreviewDocument(doc) {
     resolveAssetUrl(doc.querySelector('.film-posters img, #poster img')?.getAttribute('src')) ||
     resolveAssetUrl(schemaData?.image);
   const rating = normalizeText(doc.querySelector('.film-rating-average')?.textContent);
-  const genres = normalizeText(doc.querySelector('.genres')?.textContent);
-  const origin = normalizeText(doc.querySelector('.origin')?.textContent);
+  const genres = getDottedText(doc.querySelector('.genres'));
+  const origin = getDottedText(doc.querySelector('.origin'));
   const ratingCount = schemaData?.aggregateRating?.ratingCount || null;
   const reviewCount = schemaData?.aggregateRating?.reviewCount || null;
   const actorsBlock = findCreatorBlockByRole(doc, 'actors');
@@ -801,6 +821,7 @@ export function parseFilmPreviewDocument(doc) {
     actors,
     directors,
     locale,
+    parserVersion: FILM_PREVIEW_PARSER_VERSION,
     ...parseFilmSections(doc),
     posters: imageUrl ? [{ imageUrl, label: title }] : [],
   };
@@ -1468,8 +1489,7 @@ export const HOVER_PREVIEW_PROVIDERS = [
     },
     normalizeUrl: normalizeFilmUrl,
     getEntityKey: getFilmEntityKey,
-    // Entries from before the quick links
-    isCacheCurrent: (data) => Array.isArray(data?.quickLinks),
+    isCacheCurrent: (data) => data?.parserVersion === FILM_PREVIEW_PARSER_VERSION,
     async fetchData({ url }) {
       const response = await fetch(url);
       if (!response.ok) return null;

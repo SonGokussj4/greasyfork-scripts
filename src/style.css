@@ -3466,9 +3466,21 @@ h3.film-title-inline .cc-own-rating {
 
 .cc-hover-preview-links a {
     display: flex;
-    padding: 5px 10px;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 8px;
     border-radius: 6px;
     color: #777;
+}
+
+.cc-hover-preview-links span {
+    font-size: 10px;
+    line-height: 16px;
+    color: #999;
+}
+
+.cc-hover-preview-links a:hover span {
+    color: inherit;
 }
 
 .cc-hover-preview-links a:hover {

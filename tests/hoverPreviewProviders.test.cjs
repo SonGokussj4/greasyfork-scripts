@@ -147,6 +147,30 @@ describe('hover preview parsers', () => {
     expect(read('movieRated').text).not.toMatch(/epizod/);
   });
 
+  test('film preview shows section counts from the overview and dots between genres', () => {
+    const tab = (path, label) => `<li class="tab-nav-item"><a class="tab-link" href="/film/1-x/${path}/">${label}</a></li>`;
+    const dot = '<span class="bullet"></span>';
+    const doc = new DOMParser().parseFromString(
+      `<html lang="cs"><body><h1>X</h1>
+        <div class="genres"><a>Drama</a> ${dot} Rodinný</div>
+        <div class="origin">USA ${dot} <span>2026 ${dot} </span>150 min</div>
+        <ul>${tab('galerie', 'Galerie')}${tab('videa', 'Videa')}${tab('diskuze', 'Diskuze')}</ul>
+        <h3>Videa <span class="count">(4)</span></h3><h3>Galerie <span class="count">(1&nbsp;172)</span></h3>
+      </body></html>`,
+      'text/html',
+    );
+    const data = hoverPreviewProviders.parseFilmPreviewDocument(doc);
+    const filmProvider = hoverPreviewProviders.HOVER_PREVIEW_PROVIDERS.find((provider) => provider.id === 'film');
+    const card = document.createElement('div');
+    card.innerHTML = filmProvider.render(data);
+    const links = [...card.querySelectorAll('.cc-hover-preview-links a')];
+
+    expect(data.genres).toBe('Drama · Rodinný');
+    expect(data.origin).toBe('USA · 2026 · 150 min');
+    expect(links.map((link) => link.textContent)).toEqual(['99+', '4', '']);
+    expect(links.map((link) => link.title.replace(/\s/g, ' '))).toEqual(['Galerie (1 172)', 'Videa (4)', 'Diskuze']);
+  });
+
   test('film preview reads Slovak sections and episode counts', () => {
     const tab = (path, label) => `<li class="tab-nav-item"><a class="tab-link" href="/film/1-x/${path}/">${label}</a></li>`;
     const doc = new DOMParser().parseFromString(
