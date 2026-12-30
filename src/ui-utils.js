@@ -138,7 +138,7 @@ export function createDetailsModalController({
         <h4 id="${titleId}">${defaultTitle}</h4>
         <button type="button" class="cc-rating-detail-close" aria-label="Zavřít">×</button>
       </div>
-      <div class="cc-rating-detail-body"></div>
+      <div class="cc-rating-detail-body" tabindex="0"></div>
     </div>
   `;
 
@@ -152,6 +152,7 @@ export function createDetailsModalController({
     detailsBody.innerHTML = '';
     appendDetailsRows(detailsBody, rows);
     detailsOverlay.classList.add('is-open');
+    detailsBody.scrollTop = 0;
     opener = document.activeElement;
     closeDetailsBtn.focus();
   };

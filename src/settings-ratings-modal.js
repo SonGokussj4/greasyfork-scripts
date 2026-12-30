@@ -49,8 +49,17 @@ export function invalidateRatingsModalCache() {
 
 let shownUserSlug = '';
 
-/** Ratings in IndexedDB changed: an open table shows them right away. */
-export async function refreshRatingsTable() {
+// Every tab keeps its own cached rows, so the others are told to read the data again.
+const otherTabs = window.BroadcastChannel && new BroadcastChannel('cc-ratings-table');
+if (otherTabs) otherTabs.onmessage = () => reloadRows().catch((error) => console.error('[CC] Ratings table refresh failed:', error));
+
+/** Ratings or reviews in IndexedDB changed: an open table shows them right away, in other tabs too. */
+export function refreshRatingsTable() {
+  otherTabs?.postMessage('changed');
+  return reloadRows();
+}
+
+async function reloadRows() {
   invalidateRatingsModalCache();
   if (!isRatingsTableOpen()) return;
   const rows = await getCachedAllRows(shownUserSlug);

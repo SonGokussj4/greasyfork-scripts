@@ -13,19 +13,22 @@ const INJECTED_SELECTOR = '.cc-link-icon, .cc-own-rating-inline, .cc-own-rating'
 
 const KEPT_TAGS = { STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', U: 'u', S: 's' };
 
+// Our star injection swaps the hyphens in rated film titles for non-breaking ones (addStars in csfd.js).
+const readText = (node) => node.textContent.replaceAll('\u2011', '-');
+
 // Quotes stay readable in the CSV export; only what could start a tag or an entity is escaped.
 const escapeText = (text) => text.replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]);
 
 /** Rebuilt from a list of allowed tags, never copied, so the result is safe to show as HTML. */
 function serializeNode(node) {
-  if (node.nodeType === Node.TEXT_NODE) return escapeText(node.textContent);
+  if (node.nodeType === Node.TEXT_NODE) return escapeText(readText(node));
   if (node.nodeType !== Node.ELEMENT_NODE || node.matches(INJECTED_SELECTOR)) return '';
   if (node.tagName === 'BR') return '\u2028';
   const content = Array.from(node.childNodes, serializeNode).join('');
   if (!content.trim()) return content;
   const tag = KEPT_TAGS[node.tagName];
   if (tag) return `<${tag}>${content}</${tag}>`;
-  if (node.tagName !== 'A') return content;
+  if (node.tagName !== 'A' || !node.hasAttribute('href')) return content;
   let url;
   try {
     url = new URL(node.getAttribute('href'), location.origin);
@@ -60,7 +63,7 @@ export function readReviewText(contentElement) {
   const copy = contentElement.cloneNode(true);
   copy.querySelectorAll(INJECTED_SELECTOR).forEach((element) => element.remove());
   copy.querySelectorAll('br').forEach((element) => element.replaceWith('\u2028'));
-  return copy.textContent
+  return readText(copy)
     .replace(/[^\S\u2028]+/g, ' ')
     .replace(/ ?\u2028 ?/g, '\n')
     .trim();

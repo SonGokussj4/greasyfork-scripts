@@ -140,13 +140,13 @@ export async function fetchRatingsPageDocument(url, options = {}) {
     await delay(delayMs);
   }
 
-  const response = await fetch(url, {
-    credentials: 'include',
-    method: 'GET',
+  const response = await fetch(url, { credentials: 'include' }).catch((error) => {
+    console.error('[CC] Request to ČSFD failed:', error);
+    throw new Error('ČSFD neodpovídá, zkuste to za chvíli');
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to load page (${response.status})`);
+    throw new Error(`ČSFD vrátilo chybu ${response.status}, zkuste to za chvíli`);
   }
 
   const html = await response.text();
@@ -429,6 +429,13 @@ function setLoadButtonMode(button, mode) {
 
   button.disabled = false;
   labelEl.textContent = 'Hodnocení';
+}
+
+/** One load at a time: the other load buttons wait. */
+export function setOtherLoadButtonsDisabled(activeButton, isDisabled) {
+  activeButton.parentElement.querySelectorAll('[id^="cc-load-"]').forEach((button) => {
+    if (button !== activeButton) button.disabled = isDisabled;
+  });
 }
 
 // Ratings loads are no longer resumable; drop state left behind by older versions.
@@ -1099,6 +1106,7 @@ export function initializeRatingsLoader(rootElement) {
         `Loading ratings started${sweepToEnd ? ` (full sweep${needsHalfStarResweep ? ', one-time half-star update' : ''})` : ''}`,
       );
       setLoadButtonMode(loadButton, 'running');
+      setOtherLoadButtonsDisabled(loadButton, true);
       updateProgressUI(progress, { label: 'Načítám nejnovější hodnocení…', current: 0, total: 1 });
 
       const result = await loadRatingsForCurrentUser(
@@ -1133,6 +1141,7 @@ export function initializeRatingsLoader(rootElement) {
       loaderController.isRunning = false;
       loaderController.stopRequested = false;
       setLoadButtonMode(loadButton, 'idle');
+      setOtherLoadButtonsDisabled(loadButton, false);
     }
   };
 
@@ -1146,6 +1155,7 @@ export function initializeRatingsLoader(rootElement) {
       computedLoaderController.pauseRequested = false;
       logActivity('ratings', 'Computing series ratings started');
       setComputedButtonMode('running');
+      setOtherLoadButtonsDisabled(computedButton, true);
 
       const total = Math.max(1, Number.parseInt(resumeState?.unresolvedParents?.length || '1', 10));
       const startIndex = Math.max(0, Number.parseInt(resumeState?.nextIndex || '0', 10));
@@ -1211,6 +1221,7 @@ export function initializeRatingsLoader(rootElement) {
       console.error('[CC] Computed ratings loader failed:', error);
     } finally {
       computedLoaderController.isRunning = false;
+      setOtherLoadButtonsDisabled(computedButton, false);
       computedLoaderController.pauseRequested = false;
       computedLoaderController.pauseReason = 'manual';
 

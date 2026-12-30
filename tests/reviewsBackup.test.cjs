@@ -52,7 +52,7 @@ const reviewArticle = ({ id, text = `Text ${id}`, href = `/film/${id}-film-${id}
 /** Serves a fake reviews list and records which pages were fetched. */
 function mockReviews(reviews, total = reviews.length) {
   const fetched = [];
-  const pageCount = Math.ceil(reviews.length / PER_PAGE);
+  const pageCount = Math.ceil(total / PER_PAGE);
   global.fetch = jest.fn(async (url) => {
     expect(new URL(url).pathname).toBe(`/uzivatel/${USER}/recenze/`);
     const number = Number(new URL(url).searchParams.get('page') || '1');
@@ -87,6 +87,13 @@ describe('reading reviews', () => {
       `<strong>What's</strong> <em>to</em> &lt;img&gt; &amp; "to"<br><a href="${location.origin}/film/9-x/">Arcane</a> odkaz`,
     );
     expect(data.getReviewHtml({ text: 'a < b\nc' })).toBe('a &lt; b<br>c');
+  });
+
+  test('hyphens swapped by the star injection and links without an address', () => {
+    const span = document.createElement('span');
+    span.innerHTML = '<a href="/film/9-x/">Spider\u2011Man</a> <a>odkaz</a>';
+    expect(data.readReviewText(span)).toBe('Spider-Man odkaz');
+    expect(data.readReviewHtml(span)).toBe(`<a href="${location.origin}/film/9-x/">Spider-Man</a> odkaz`);
   });
 
   test('a link to the other ČSFD domain is not a change', () => {
@@ -145,6 +152,12 @@ describe('loading from the profile', () => {
     expect(result).toMatchObject({ endReason: 'stopped', active: 2, markedDeleted: 0 });
     mockReviews(five());
     expect(await loader.loadReviewsForCurrentUser()).toMatchObject({ endReason: 'completed', changed: 3, active: 5 });
+  });
+
+  test('an empty page in the middle is an error, not a finished load', async () => {
+    mockReviews(five().slice(0, 2), 5);
+    await expect(loader.loadReviewsForCurrentUser()).rejects.toThrow('2/3');
+    expect(Object.keys(await stored())).toHaveLength(2);
   });
 
   test('an old rewritten review is found by the full sweep', async () => {

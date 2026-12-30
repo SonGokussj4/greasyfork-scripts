@@ -5,7 +5,7 @@ import {
   RATINGS_TABLE_SEARCH_FIELDS_KEY,
 } from './config.js';
 import { openRatingsCheckModal, syncRatingsCheckAlerts } from './ratings-check.js';
-import { attachReviewCard } from './settings-ratings-modal-review.js';
+import { attachReviewCard, buildStarsHtml } from './settings-ratings-modal-review.js';
 import { createRatingDetailsController } from './settings-ratings-modal-detail.js';
 import { createRatingsCsv, filterRatingsRows, parseDate, sortRows } from './settings-ratings-modal-data.js';
 import { formatItemCount } from './storage-groups.js';
@@ -107,14 +107,13 @@ function buildDropdownHtml(name, label, menuHtml) {
 /** The icon opens the detail with the review; pointing at it shows the review card. */
 function buildReviewButtonHtml(row, rowIndex) {
   if (!row.review) return '';
-  return `<button type="button" class="cc-ratings-table-review-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit recenzi">${REVIEW_ICON}</button>`;
+  return `<button type="button" class="cc-ratings-table-review-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit recenzi: ${escapeHtml(row.name)}">${REVIEW_ICON}</button>`;
 }
 
 function buildRowHtml(row, rowIndex) {
   const name = escapeHtml(row.name || 'Bez názvu');
   const link = (className, content, attributes = '') =>
     `<a class="${className}" href="${escapeHtml(row.url)}" target="_blank" rel="noopener noreferrer"${attributes}>${content}</a>`;
-  const emptyStars = row.ratingValue > 0 ? `<span aria-hidden="true">${'★'.repeat(5 - Math.ceil(row.ratingValue))}</span>` : '';
   const computedClass = row.isComputed ? 'is-computed' : '';
 
   return `
@@ -124,13 +123,13 @@ function buildRowHtml(row, rowIndex) {
           <span class="cc-ratings-square ${row.ratingSquareClass} ${computedClass}" aria-hidden="true"></span>
           ${row.url ? link('cc-ratings-table-name-link', name) : `<span class="cc-ratings-table-name-link">${name}</span>`}
           ${buildReviewButtonHtml(row, rowIndex)}
-          <button type="button" class="cc-ratings-table-details-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit detail" title="Zobrazit detail">${DETAILS_ICON}</button>
-          ${row.url ? link('cc-ratings-table-link-icon cc-script-link-btn', LINK_ICON, ' aria-label="Otevřít na ČSFD" title="Otevřít na ČSFD"') : ''}
+          <button type="button" class="cc-ratings-table-details-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit detail: ${name}" title="Zobrazit detail">${DETAILS_ICON}</button>
+          ${row.url ? link('cc-ratings-table-link-icon cc-script-link-btn', LINK_ICON, ` aria-label="Otevřít na ČSFD: ${name}" title="Otevřít na ČSFD"`) : ''}
         </div>
       </td>
       <td class="cc-ratings-table-type">${escapeHtml(row.typeDisplay)}</td>
       <td class="cc-ratings-table-year">${Number.isFinite(row.yearValue) ? row.yearValue : '—'}</td>
-      <td class="cc-ratings-table-rating ${row.ratingIsOdpad ? 'is-odpad' : ''} ${row.isUnrated ? 'is-unrated' : ''} ${computedClass}">${escapeHtml(row.ratingText)}${emptyStars}</td>
+      <td class="cc-ratings-table-rating ${row.ratingIsOdpad ? 'is-odpad' : ''} ${row.isUnrated ? 'is-unrated' : ''} ${computedClass}">${buildStarsHtml(row)}</td>
       <td class="cc-ratings-table-date">${escapeHtml(row.date || '—')}</td>
     </tr>`;
 }
@@ -383,12 +382,13 @@ function getRatingsTableModal() {
     const activeFilters = getActiveFilters();
     const isFiltered = activeFilters.length > 0 || state.search.trim() !== '';
 
+    reviewCard.hide();
     state.visibleRows = rows;
     state.renderedCount = 0;
     tbody.innerHTML = '';
     if (rows.length) renderMoreRows();
     else {
-      tbody.innerHTML = `<tr><td colspan="3" class="cc-ratings-table-empty"><span>${
+      tbody.innerHTML = `<tr class="is-empty"><td colspan="3" class="cc-ratings-table-empty"><span>${
         isFiltered ? 'Nic neodpovídá hledání a filtrům.' : 'Žádná hodnocení'
       }</span></td></tr>`;
     }
@@ -586,7 +586,7 @@ function getRatingsTableModal() {
   const keepFocusInside = (event) => {
     const layer =
       document.querySelector(OPEN_CHECK_WINDOW) || (detailsController.isOpen() ? detailsController.overlay : overlay);
-    const focusable = [...layer.querySelectorAll('button, input, a[href]')].filter((el) => !el.disabled && el.offsetParent);
+    const focusable = [...layer.querySelectorAll('button, input, a[href], [tabindex="0"]')].filter((el) => !el.disabled && el.offsetParent);
     const [first, last] = [focusable[0], focusable.at(-1)];
     const active = document.activeElement;
     const isLeaving = active === (event.shiftKey ? first : last) || active.matches('[role="dialog"]') || !layer.contains(active);

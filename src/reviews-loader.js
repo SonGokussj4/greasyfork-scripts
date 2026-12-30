@@ -18,6 +18,7 @@ import {
   loaderController,
   parseMaxPaginationPageFromDocument,
   reviewsLoaderController,
+  setOtherLoadButtonsDisabled,
   updateProgressUI,
 } from './ratings-loader.js';
 import { canReconcileDeletions } from './ratings-records.js';
@@ -64,7 +65,10 @@ export async function loadReviewsForCurrentUser(
         : await fetchRatingsPageDocument(buildPageUrl(page, paginationMode), { delayMs: getAllRatingsFetchDelayMs() });
     const pageResult = parseReviewsPage(doc, userSlug);
     unreadable += pageResult.unreadable;
-    if (page > 1 && pageResult.reviews.length === 0) break;
+    if (page > 1 && pageResult.reviews.length === 0) {
+      if (page === totalPages) break;
+      throw new Error(`stránka ${page}/${totalPages} přišla prázdná, zkuste to za chvíli`);
+    }
 
     const lastUpdate = new Date().toISOString();
     const changedReviews = pageResult.reviews
@@ -143,6 +147,7 @@ export function initializeReviewsLoader(rootElement) {
     const sweepToEnd = event.shiftKey === true;
     Object.assign(reviewsLoaderController, { isRunning: true, stopRequested: false });
     setMode('running');
+    setOtherLoadButtonsDisabled(button, true);
     logActivity('reviews', `Loading reviews started${sweepToEnd ? ' (full sweep)' : ''}`);
     updateProgressUI(progress, { label: 'Načítám recenze…', current: 0, total: 1 });
     try {
@@ -165,6 +170,7 @@ export function initializeReviewsLoader(rootElement) {
     } finally {
       reviewsLoaderController.isRunning = false;
       setMode('idle');
+      setOtherLoadButtonsDisabled(button, false);
       window.dispatchEvent(new CustomEvent(REVIEWS_UPDATED_EVENT));
     }
   });

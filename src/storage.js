@@ -105,7 +105,8 @@ export async function saveToIndexedDB(dbName, storeName, data) {
 
     // Manage the state of the entire transaction instead of individual operations
     transaction.oncomplete = () => resolve(true);
-    transaction.onerror = () => {
+    // "abort" also follows every error, and comes alone when the disk is full.
+    transaction.onabort = () => {
       console.error('Error in saveToIndexedDB:', transaction.error);
       reject(transaction.error);
     };
