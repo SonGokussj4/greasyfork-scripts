@@ -120,6 +120,49 @@ describe('hover preview parsers', () => {
     expect(data.actors[0].href).toContain('/tvurce/');
   });
 
+  test('film preview offers only sections the film has and counts seasons and episodes', () => {
+    const filmProvider = hoverPreviewProviders.HOVER_PREVIEW_PROVIDERS.find((provider) => provider.id === 'film');
+    const read = (page) => {
+      const data = hoverPreviewProviders.parseFilmPreviewDocument(loadDocument(`tests/pages/${page}.html`));
+      const card = document.createElement('div');
+      card.innerHTML = filmProvider.render(data);
+      return {
+        links: [...card.querySelectorAll('.cc-hover-preview-links a')].map((link) => link.title),
+        text: card.textContent.replace(/\s+/g, ' '),
+        episodes: card.querySelector('a[href$="/epizody/"]')?.getAttribute('href') || '',
+      };
+    };
+
+    const series = read('seriesComputed');
+    expect(series.links).toEqual(['Galerie', 'Videa', 'Zajímavosti', 'Diskuze']);
+    expect(series.text).toContain('2 série · 24 epizod');
+    expect(series.episodes).toContain('/film/687415-andor/epizody/');
+
+    // The discussion of a season is empty, its tab is grey
+    const season = read('seasonRated');
+    expect(season.links).toEqual(['Galerie', 'Videa', 'Zajímavosti']);
+    expect(season.text).toContain('12 epizod');
+
+    expect(read('tvMovieRated').links).toEqual(['Galerie', 'Zajímavosti', 'Diskuze']);
+    expect(read('movieRated').text).not.toMatch(/epizod/);
+  });
+
+  test('film preview reads Slovak sections and episode counts', () => {
+    const tab = (path, label) => `<li class="tab-nav-item"><a class="tab-link" href="/film/1-x/${path}/">${label}</a></li>`;
+    const doc = new DOMParser().parseFromString(
+      `<html lang="sk"><body><h1>X</h1><ul>${tab('galeria', 'Galéria')}${tab('zaujimavosti', 'Zaujímavosti')}
+        ${tab('diskusia', 'Diskusia')}${tab('epizody', 'Epizódy')}</ul>
+        <div class="box-header"><h3>Séria<span class="count">(1)</span> / Epizódy<span class="count">(3)</span></h3></div>
+      </body></html>`,
+      'text/html',
+    );
+    const data = hoverPreviewProviders.parseFilmPreviewDocument(doc);
+    const filmProvider = hoverPreviewProviders.HOVER_PREVIEW_PROVIDERS.find((provider) => provider.id === 'film');
+
+    expect(data.quickLinks.map(({ label }) => label)).toEqual(['Galéria', 'Zaujímavosti', 'Diskusia']);
+    expect(filmProvider.render(data)).toContain('1 séria · 3 epizódy');
+  });
+
   test('renders multiple directors above actors in film hover preview', () => {
     const doc = loadDocument('tests/pages/seasonRated.html');
     const data = hoverPreviewProviders.parseFilmPreviewDocument(doc);

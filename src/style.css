@@ -3465,6 +3465,27 @@ h3.film-title-inline .cc-own-rating {
     font-size: 10px;
 }
 
+/* Quick links under a film */
+.cc-hover-preview-links {
+    display: flex;
+    justify-content: space-around;
+    margin-top: 7px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.cc-hover-preview-links a {
+    display: flex;
+    padding: 5px 10px;
+    border-radius: 6px;
+    color: #777;
+}
+
+.cc-hover-preview-links a:hover {
+    background: rgba(0, 0, 0, 0.05);
+    color: #ba0305;
+}
+
 .cc-hover-preview-review-header {
     display: flex;
     align-items: center;

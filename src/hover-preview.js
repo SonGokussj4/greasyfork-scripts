@@ -662,7 +662,7 @@ export function initializeHoverPreviews() {
       if (hoveredPreviewRoot && !insideFrozenPreview) return;
 
       const anchor = getAnchorFromTarget(event.target);
-      if (!anchor) return;
+      if (!anchor || anchor.closest('[data-cc-no-preview]')) return;
       if (!insideFrozenPreview && shouldIgnoreAnchor(anchor)) return;
 
       const provider = getProviderForAnchor(anchor);

@@ -51,6 +51,84 @@ function formatCount(value) {
   return Number.isFinite(numericValue) ? new Intl.NumberFormat('cs-CZ').format(numericValue) : normalizeText(value);
 }
 
+const icon = (paths) =>
+  `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+
+/** Sections of a film offered as icons under its preview. */
+const FILM_QUICK_LINKS = Object.freeze([
+  {
+    pattern: /\/(?:galerie|galeria)\/$/i,
+    icon: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/>'),
+  },
+  { pattern: /\/videa\/$/i, icon: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 8.5v7l6-3.5z"/>') },
+  {
+    pattern: /\/(?:zajimavosti|zaujimavosti)\/$/i,
+    icon: icon('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>'),
+  },
+  {
+    pattern: /\/(?:diskuze|diskusie|diskusia)\/$/i,
+    icon: icon('<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/>'),
+  },
+]);
+
+const PLURALS = Object.freeze({
+  cz: { series: ['série', 'série', 'sérií'], episodes: ['epizoda', 'epizody', 'epizod'] },
+  sk: { series: ['séria', 'série', 'sérií'], episodes: ['epizóda', 'epizódy', 'epizód'] },
+});
+
+function formatPlural(count, forms) {
+  const form = count === 1 ? forms[0] : count >= 2 && count <= 4 ? forms[1] : forms[2];
+  return `${formatCount(count)} ${form}`;
+}
+
+/** Tabs of a film page that lead somewhere: ČSFD greys out the empty ones. */
+function parseFilmSections(doc) {
+  const tabs = Array.from(doc.querySelectorAll('.tab-nav-item:not(.disabled):not(.not-active) a.tab-link[href]'));
+  const find = (pattern) => {
+    const tab = tabs.find((link) => pattern.test(link.getAttribute('href')));
+    return tab ? { label: normalizeText(tab.textContent), href: resolveAssetUrl(tab.getAttribute('href')) } : null;
+  };
+
+  // "Série (2) / Epizody (24)" over the list of episodes
+  const heading = Array.from(doc.querySelectorAll('.box-header h3, .updated-box-header h3, .updated-box-header h2'))
+    .map((el) => normalizeText(el.textContent))
+    .find((text) => /^(?:S[ée]ri[ea]|Epiz[oó]dy)\s*\(/i.test(text));
+  const readCount = (pattern) => Number((heading?.match(pattern)?.[1] || '').replace(/\s/g, '')) || 0;
+
+  return {
+    quickLinks: FILM_QUICK_LINKS.map(({ pattern }, index) => ({ index, ...find(pattern) })).filter(({ href }) => href),
+    seriesCount: readCount(/S[ée]ri[ea]\s*\(([\d\s]+)\)/i),
+    episodesCount: readCount(/Epiz[oó]dy\s*\(([\d\s]+)\)/i),
+    episodesUrl: find(/\/epiz[oó]dy\/$/i)?.href || '',
+  };
+}
+
+function renderEpisodesLine({ seriesCount, episodesCount, episodesUrl, locale }) {
+  const forms = PLURALS[locale] || PLURALS.cz;
+  const text = [
+    seriesCount ? formatPlural(seriesCount, forms.series) : '',
+    episodesCount ? formatPlural(episodesCount, forms.episodes) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  if (!text) return '';
+  return renderLine(
+    episodesUrl
+      ? `<a class="cc-hover-preview-link" data-cc-no-preview href="${escapeHtml(episodesUrl)}">${text}</a>`
+      : text,
+    'is-muted',
+  );
+}
+
+function renderQuickLinks(quickLinks) {
+  if (!quickLinks?.length) return '';
+  const links = quickLinks.map(
+    ({ index, label, href }) =>
+      `<a href="${escapeHtml(href)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${FILM_QUICK_LINKS[index].icon}</a>`,
+  );
+  return `<div class="cc-hover-preview-links" data-cc-no-preview>${links.join('')}</div>`;
+}
+
 function resolveAssetUrl(url) {
   if (!url) return null;
   try {
@@ -723,6 +801,7 @@ export function parseFilmPreviewDocument(doc) {
     actors,
     directors,
     locale,
+    ...parseFilmSections(doc),
     posters: imageUrl ? [{ imageUrl, label: title }] : [],
   };
 }
@@ -1102,9 +1181,11 @@ function renderFilmPreview(data) {
   const lines = [
     data.genres ? renderLine(escapeHtml(data.genres), 'is-primary') : '',
     data.origin ? renderLine(escapeHtml(data.origin), 'is-muted') : '',
+    renderEpisodesLine(data),
     directorsLine || actorsLine ? '<div class="cc-hover-preview-divider"></div>' : '',
     directorsLine,
     actorsLine,
+    renderQuickLinks(data.quickLinks),
   ].join('');
 
   return renderCardWithTop({
@@ -1387,6 +1468,8 @@ export const HOVER_PREVIEW_PROVIDERS = [
     },
     normalizeUrl: normalizeFilmUrl,
     getEntityKey: getFilmEntityKey,
+    // Entries from before the quick links
+    isCacheCurrent: (data) => Array.isArray(data?.quickLinks),
     async fetchData({ url }) {
       const response = await fetch(url);
       if (!response.ok) return null;
