@@ -70,7 +70,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/ratings-sync.js` | Cloud sync modal UI + merge/conflict logic |
 | `src/supabase-api.js` | Thin fetch wrappers for the Supabase REST API (token CRUD, upload, download) with 503-retry logic |
 | `src/ratings-records.js` | Pure data helpers: record ID construction, multi-user record reconciliation |
-| `src/hover-preview.js` | Hover card controller (attaches to links, shows/hides the overlay) |
+| `src/hover-preview.js` | Hover card controller: the card opens beside its link (`getCardPosition`) and stands still, so the mouse can enter it; two levels (`primary` for links on the page, `secondary` for links in a card), pinned cards stay until × or Esc |
 | `src/hover-preview-providers.js` | Per-link-type content fetchers (film, creator, user, review, external) |
 | `src/settings.js` | Thin orchestrator — wires settings menu buttons to submodules |
 | `src/settings-ratings-modal.js` | Entry point of the "Tabulka hodnocení" window; caching layer. The table never fetches from ČSFD, it shows only what is in IndexedDB |

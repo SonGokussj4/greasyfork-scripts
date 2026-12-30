@@ -3189,6 +3189,7 @@ h3.film-title-inline .cc-own-rating {
 }
 
 .cc-hover-preview.is-visible {
+    pointer-events: auto;
     opacity: 1;
     transform: translateY(0);
 }
@@ -3233,22 +3234,23 @@ h3.film-title-inline .cc-own-rating {
     }
 }
 
-.cc-hover-preview.is-frozen {
-    pointer-events: auto;
-}
-
+/* A pinned card is dragged by its top bar; its texts can be selected */
 .cc-hover-preview.is-frozen .cc-hover-preview-top,
-.cc-hover-preview.is-frozen .cc-hover-preview-title {
+.cc-hover-preview.is-frozen .cc-hover-preview-card:not(:has(.cc-hover-preview-top)) > .cc-hover-preview-title {
     cursor: grab;
+    user-select: none;
 }
 
-.cc-hover-preview-close {
+.cc-hover-preview-corner-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     position: absolute;
     top: -8px;
     left: -8px;
     z-index: 2;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     padding: 0;
     border: 1px solid rgba(128, 128, 128, 0.45);
     border-radius: 50%;
@@ -3261,7 +3263,12 @@ h3.film-title-inline .cc-own-rating {
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
-.cc-hover-preview-close:hover {
+.cc-hover-preview-corner-btn:focus {
+    background: #fff;
+    color: #555;
+}
+
+.cc-hover-preview-corner-btn:hover {
     background: #ba0305;
     border-color: #ba0305;
     color: #fff;
@@ -3288,7 +3295,7 @@ h3.film-title-inline .cc-own-rating {
 }
 
 .cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-top,
-.cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-title {
+.cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-card:not(:has(.cc-hover-preview-top)) > .cc-hover-preview-title {
     cursor: grabbing;
 }
 
@@ -3300,23 +3307,6 @@ h3.film-title-inline .cc-own-rating {
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
     overflow: hidden;
     position: relative;
-}
-
-.cc-hover-preview.is-stack-leader .cc-hover-preview-card {
-    border-color: rgba(186, 3, 5, 0.55);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24), 0 0 0 2px rgba(186, 3, 5, 0.16);
-}
-
-.cc-hover-preview.is-stack-leader .cc-hover-preview-card::after {
-    content: '';
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #ba0305;
-    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.88);
 }
 
 .cc-hover-preview-card.is-film {

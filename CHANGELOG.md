@@ -12,7 +12,8 @@
 
 ### Changed
 
-- Náhledy se neotevírají při pouhém přejetí myší přes odkaz.
+- Náhled stojí vedle odkazu a lze do něj přejet myší, kliknout na herce nebo označit text. Při pouhém přejetí přes odkaz se neotevře.
+- Náhled připne špendlík v rohu, Ctrl nebo podržení myši na odkazu. Připnuté náhledy zavře jen křížek nebo Esc.
 - Poslední hodnocení na profilu mají celou šířku, pokud je reklama vedle prázdná.
 
 ### Fixed
