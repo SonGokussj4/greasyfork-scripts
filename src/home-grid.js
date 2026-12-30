@@ -34,8 +34,11 @@ export function countSideBoxes(items) {
   return count;
 }
 
-/** Adds `span` (columns), `rows` and `isDocked` (box beside the trailers) to the items. */
-export function sizeItems(items, { isWide = false, isNarrow = false } = {}) {
+/**
+ * Adds `span` (columns), `rows` and `isDocked` (box beside the trailers) to the items. In the edit
+ * mode all rows are equally high and the trailers always take two, so that they can be recognised.
+ */
+export function sizeItems(items, { isWide = false, isNarrow = false, isEditing = false } = {}) {
   const trailersIndex = items.findIndex(({ kind }) => kind === 'trailers');
   const docked = isWide || isNarrow ? 0 : countSideBoxes(items);
   return items.map((item, index) => {
@@ -44,7 +47,10 @@ export function sizeItems(items, { isWide = false, isNarrow = false } = {}) {
     if (isDocked) span = SIDE;
     else if (item.kind === 'trailers' && docked > 0) span = TRAILERS_COLUMNS;
     else if (!isNarrow && (item.kind === 'half' || item.kind === 'side')) span = HALF;
-    return { ...item, span, isDocked, rows: item.kind === 'trailers' && docked > 0 ? docked : 1 };
+    let rows = 1;
+    if (item.kind === 'trailers') rows = isEditing ? 2 : Math.max(docked, 1);
+    else if (isDocked && isEditing && docked === 1) rows = 2;
+    return { ...item, span, isDocked, rows };
   });
 }
 

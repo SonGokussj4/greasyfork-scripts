@@ -95,7 +95,7 @@ const areTrailersWide = () => localStorage.getItem(HOME_TRAILERS_WIDE_KEY) === '
 // ČSFD stacks its columns from this width down.
 const NARROW_QUERY = '(max-width: 750px)';
 const isNarrow = () => Boolean(window.matchMedia?.(NARROW_QUERY).matches);
-const getLayoutOptions = () => ({ isWide: areTrailersWide(), isNarrow: isNarrow() });
+const getLayoutOptions = () => ({ isWide: areTrailersWide(), isNarrow: isNarrow(), isEditing: isEditingHome() });
 
 function isCustomized() {
   return readHomeOrder().length > 0 || readHiddenHomePanels().length > 0 || areTrailersWide();
@@ -169,7 +169,10 @@ export function applyHomeLayout() {
   const placed = isGrid
     ? packItems(
         sizeItems(
-          units.filter(isUnitShown).sort((a, b) => a.element.style.order - b.element.style.order),
+          // Units without a title are not shown in the edit mode, see renderEditControls().
+          units
+            .filter((unit) => (unit.key || !isEditingHome()) && isUnitShown(unit))
+            .sort((a, b) => a.element.style.order - b.element.style.order),
           getLayoutOptions(),
         ),
       )
@@ -182,7 +185,8 @@ export function applyHomeLayout() {
     element.classList.toggle('cc-home-side', kind === 'side');
     element.style.gridColumn = item ? `${isFixed ? `${item.column + 1} / ` : ''}span ${item.span}` : '';
     element.style.gridRow = item ? `${isFixed ? `${item.row + 1} / ` : ''}span ${item.rows}` : '';
-    if (kind === 'trailers') element.dataset.ccRows = item ? String(item.rows) : '';
+    element.dataset.ccRows = item ? String(item.rows) : '';
+    element.dataset.ccKind = kind;
   });
   refreshTrailersSlider(trailers?.span ?? TRAILERS_COLUMNS);
 
@@ -758,7 +762,7 @@ function renderWidthHandle(shown) {
   handle.title = isWide ? 'Zúžit trailery' : 'Trailery na celou šířku';
   handle.setAttribute('aria-label', handle.title);
   handle.classList.toggle('is-wide', isWide);
-  const trailers = main.querySelector('.cc-home-unit[data-cc-rows]');
+  const trailers = main.querySelector('.cc-home-unit[data-cc-kind="trailers"]');
   handle.style.left = `${trailers.offsetLeft + trailers.offsetWidth}px`;
   handle.style.top = `${trailers.offsetTop}px`;
   handle.style.height = `${trailers.offsetHeight}px`;
@@ -771,6 +775,7 @@ function copyWithoutBehavior(element) {
     .querySelectorAll('script, iframe, video, .cc-home-cover, .cc-hide-panel-btn, .cc-hide-video-btn')
     .forEach((child) => child.remove());
   [copy, ...copy.querySelectorAll('[id]')].forEach((child) => child.removeAttribute('id'));
+  copy.classList.remove('cc-home-unit', 'is-slot');
   copy.style.display = '';
   return copy;
 }

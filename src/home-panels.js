@@ -72,18 +72,49 @@ const PANEL_HEADERS_SELECTOR = `
   .page-content .updated-box-banner-mobile p
 `;
 
+const WITHOUT_HEADING_SELECTOR = `
+  .page-content .updated-box-header,
+  .page-content .box-header,
+  .page-content .row-fixheight-first > .column-30 > *
+`;
+
+function getOwnText(element) {
+  return [...element.childNodes]
+    .filter((node) => node.nodeType === Node.TEXT_NODE)
+    .map((node) => node.textContent)
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The whole text of a heading, for those with all of it in a link or built in another way. */
+function getWholeText(element) {
+  const copy = element.cloneNode(true);
+  copy
+    .querySelectorAll('button, script, style, .hidden, .tooltip, .updated-box-header-action, .cc-home-cover')
+    .forEach((child) => child.remove());
+  return copy.textContent.replace(/\s+/g, ' ').trim();
+}
+
+/** Headings of panels; every box has to be found, also the ones only shown when logged out ("Registruj se"). */
+function findPanelHeaders() {
+  const headers = [...document.querySelectorAll(PANEL_HEADERS_SELECTOR)].filter(
+    (header) => header.matches('.updated-box-homepage-video') || getWholeText(header),
+  );
+  document.querySelectorAll(WITHOUT_HEADING_SELECTOR).forEach((box) => {
+    if (headers.some((header) => box.contains(header) || header.contains(box))) return;
+    const heading = box.querySelector('h1, h2, h3, header, [class*="header"]') || box;
+    if (getWholeText(heading)) headers.push(heading);
+  });
+  return headers;
+}
+
 /** Panels that can be hidden: { header, wrapper (what gets hidden), title, label, key (stable title), isVideo } */
 export function findHomePanels() {
-  const panels = [...document.querySelectorAll(PANEL_HEADERS_SELECTOR)].flatMap((header) => {
+  const panels = findPanelHeaders().flatMap((header) => {
     const isVideo = header.classList.contains('updated-box-homepage-video');
-    const title = isVideo
-      ? 'Trailery a Videa'
-      : Array.from(header.childNodes)
-          .filter((node) => node.nodeType === Node.TEXT_NODE)
-          .map((node) => node.textContent)
-          .join('')
-          .replace(/\s+/g, ' ')
-          .trim();
+    const ownText = getOwnText(header);
+    const title = isVideo ? 'Trailery a Videa' : ownText || getWholeText(header);
     if (!title || title.length > 60) return [];
 
     const box = header.closest('.box') || header.closest('.updated-box') || header;
@@ -91,7 +122,7 @@ export function findHomePanels() {
     const isAlone = column && column.querySelectorAll(':scope > :not(.cc-home-cover)').length <= 1;
     const key = normalizeHomePanelTitle(title);
     // "Nenechte si ujít na" + the link "prima+"
-    const linkText = isVideo ? '' : [...header.querySelectorAll(':scope > a')].map((a) => a.textContent.trim()).join(' ');
+    const linkText = isVideo || !ownText ? '' : [...header.querySelectorAll(':scope > a')].map((a) => a.textContent.trim()).join(' ');
     const label = `${title} ${linkText}`.trim();
     return [{ header, wrapper: isAlone ? column : box, title, label, key, sharedKey: key, isVideo }];
   });
@@ -102,9 +133,7 @@ export function findHomePanels() {
   panels.forEach(({ key }) => counts.set(key, (counts.get(key) || 0) + 1));
   return panels.map((panel) => {
     if (panel.isVideo || counts.get(panel.key) === 1) return panel;
-    const copy = panel.header.cloneNode(true);
-    copy.querySelectorAll('button').forEach((button) => button.remove());
-    const title = copy.textContent.replace(/\s+/g, ' ').trim();
+    const title = getWholeText(panel.header);
     return title && title.length <= 60 ? { ...panel, title, key: normalizeHomePanelTitle(title) } : panel;
   });
 }

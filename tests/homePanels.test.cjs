@@ -166,6 +166,40 @@ describe('homepage panel order', () => {
     expect(cells('T s1 a', { isNarrow: true })).toBe('T:0,0,10 s1:1,0,10 a:2,0,10');
   });
 
+  test('in the edit mode the trailers always take two rows', () => {
+    const rows = (text) => grid.sizeItems(items(text), { isEditing: true }).map((item) => item.rows).join(' ');
+    expect(rows('T a')).toBe('2 1');
+    expect(rows('T s1 a')).toBe('2 2 1');
+    expect(rows('T s1 s2 a')).toBe('2 1 1 1');
+  });
+
+  test.each([
+    ['h2 with a link', '<header class="updated-box-header"><h2><a href="/registrace/">Registruj se na ČSFD</a></h2></header>'],
+    ['h2 in a link', '<header class="updated-box-header"><a href="/registrace/"><h2>Registruj se na ČSFD</h2></a></header>'],
+    ['another header', '<div class="motivation-header"><strong>Registruj se na ČSFD</strong></div>'],
+  ])('the registration box can be hidden and edited: %s, first look is already right', (_, header) => {
+    document.body.innerHTML = `<div class="page-content"><div class="main-homepage">
+      <div class="banner">Vánoce</div>
+      <div class="row row-fixheight-first">
+        <div class="column column-70"><section class="updated-box-homepage-video"></section></div>
+        <div class="column column-30"><section class="updated-box">${header}<div>Obsah</div></section></div>
+      </div>
+      <div class="row">${column('A')}${column('B')}</div>
+    </div></div>`;
+    const csfd = new Csfd(document.body);
+    csfd.initHomePanels();
+    const box = document.querySelector('.column-30 > section');
+    expect(box.querySelector('.cc-hide-panel-btn')).not.toBeNull();
+
+    layout.openHomeEdit();
+    csfd._syncVisibility();
+    const trailers = document.querySelector('.column-70');
+    expect(box.querySelector('.cc-home-cover-header span').textContent).toBe('Registruj se na ČSFD');
+    expect([trailers.style.gridRow, trailers.style.gridColumn]).toEqual(['1 / span 2', '1 / span 7']);
+    expect([box.style.gridRow, box.style.gridColumn]).toEqual(['1 / span 2', '8 / span 3']);
+    expect(document.querySelector('.cc-home-width')).not.toBeNull();
+  });
+
   test('a dragged panel lands in the place nearest to the mouse, trailers with their boxes', () => {
     const size = { width: 1000, rowHeight: 100 };
     const dropAt = (text, key, x, y) => keys(grid.findDropOrder(items(text), key, { x, y }, size));

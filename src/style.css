@@ -3890,6 +3890,7 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
 
 .box-header:hover .cc-hide-panel-btn,
 .updated-box-header:hover .cc-hide-panel-btn,
+.cc-home-side:hover .cc-hide-panel-btn,
 .updated-box-homepage-video:hover .cc-hide-video-btn,
 .updated-box-banner:hover .cc-hide-panel-btn,
 .updated-box-banner-mobile:hover .cc-hide-panel-btn {
@@ -3904,6 +3905,25 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
 
 .cc-hide-panel-btn.cc-home-edit-btn {
     margin-left: 5px;
+}
+
+/* Narrow red header beside the trailers */
+.row-fixheight-first>.column-30 h2 {
+    white-space: nowrap;
+}
+
+.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn {
+    margin-left: 6px;
+    padding: 3px 5px;
+    background-color: rgba(0, 0, 0, 0.3);
+}
+
+.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn.cc-home-edit-btn {
+    margin-left: 3px;
+}
+
+.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn:hover {
+    background-color: rgba(0, 0, 0, 0.55);
 }
 
 .cc-hide-video-btn.cc-home-edit-btn {
