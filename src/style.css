@@ -4225,7 +4225,7 @@ body.cc-hide-film-action-collection #snippet--actionLinkCollection {
     opacity: 0;
 }
 
-article:hover .cc-hide-reviewer-btn,
+.article-header-review:hover .cc-hide-reviewer-btn,
 .cc-hide-reviewer-btn:focus-visible {
     opacity: 1;
 }
