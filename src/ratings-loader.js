@@ -1,7 +1,6 @@
 import {
   INDEXED_DB_NAME,
   NUM_RATINGS_PER_PAGE,
-  PROFILE_LINK_SELECTOR,
   RATINGS_STORE_NAME,
   getCsfdPathSegment,
   getCsfdPathSegmentPattern,

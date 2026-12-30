@@ -87,7 +87,6 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/link-icons.js` | Configurable link-icon injection into page text |
 | `src/ui-utils.js` | Shared DOM helpers |
 | `src/utils.js` | Generic pure utilities |
-| `src/env.js` | Runtime environment detection |
 
 ### Data flow for ratings
 

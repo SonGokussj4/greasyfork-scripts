@@ -8,6 +8,7 @@
 import { HIDDEN_PANELS_LIST_KEY, HIDDEN_PANELS_UPDATED_EVENT, HIDE_HOME_PANELS_KEY } from './config.js';
 import { logActivity } from './activity-log.js';
 import { trySetItem } from './storage.js';
+import { showSettingsInfoToast } from './ui-utils.js';
 import { getFeatureState } from './utils.js';
 
 /**
@@ -45,21 +46,29 @@ export function homePanelsListIncludes(hiddenList, title) {
 export function readHiddenHomePanels() {
   try {
     const list = JSON.parse(localStorage.getItem(HIDDEN_PANELS_LIST_KEY) || '[]');
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list) ? list.filter((title) => typeof title === 'string' && title) : [];
   } catch {
     return [];
   }
 }
 
-/** Hides the panel or shows it again and tells the page and the menu. */
+/** Stores a change of the homepage and tells the user when it does not fit. */
+export function storeHomeSetting(key, value) {
+  const isStored = trySetItem(key, value);
+  if (!isStored) showSettingsInfoToast('Změna se neuložila, úložiště je plné.');
+  return isStored;
+}
+
+/** Hides the panel or shows it again and tells the page and the menu. Returns false when it was not stored. */
 export function setHomePanelHidden(key, isHidden) {
   const list = readHiddenHomePanels();
-  if (homePanelsListIncludes(list, key) === isHidden) return;
+  if (homePanelsListIncludes(list, key) === isHidden) return true;
 
   const next = isHidden ? [...list, key] : list.filter((title) => !homePanelsListIncludes([title], key));
-  trySetItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(next));
-  logActivity('settings', `Homepage panel ${isHidden ? 'hidden' : 'shown again'}: "${key}" (${next.length} hidden)`);
+  const isStored = storeHomeSetting(HIDDEN_PANELS_LIST_KEY, JSON.stringify(next));
+  if (isStored) logActivity('settings', `Homepage panel ${isHidden ? 'hidden' : 'shown again'}: "${key}" (${next.length} hidden)`);
   window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
+  return isStored;
 }
 
 const PANEL_HEADERS_SELECTOR = `
@@ -191,17 +200,19 @@ function createPanelButton(className, text, title, onClick) {
  *
  * @param {object} options
  * @param {() => string[]} options.getHiddenList - returns the live array of hidden panel titles
- * @param {(key: string) => void} [options.onHidePanel] - the hide button was clicked; no buttons without it
+ * @param {(panel: object) => void} [options.onHidePanel] - the hide button was clicked; no buttons without it
  * @param {() => void} [options.onEdit] - the edit button was clicked
- * @returns {() => void} routine that shows/hides panels and injects the buttons; safe to call repeatedly
+ * @returns {() => object[]} routine that shows/hides panels, injects the buttons and returns findHomePanels();
+ *   safe to call repeatedly
  */
 export function createHomePanelsVisibilitySync({ getHiddenList, onHidePanel, onEdit }) {
   return () => {
     const enabled = getFeatureState(HIDE_HOME_PANELS_KEY, true);
     const hiddenList = getHiddenList();
 
-    findHomePanels().forEach((panel) => {
-      const { header, wrapper, key, isVideo, isBanner } = panel;
+    const panels = findHomePanels();
+    panels.forEach((panel) => {
+      const { header, wrapper, isVideo, isBanner } = panel;
       const isHidden = enabled && isHomePanelHidden(hiddenList, panel);
       wrapper.style.display = isHidden ? 'none' : '';
 
@@ -213,7 +224,7 @@ export function createHomePanelsVisibilitySync({ getHiddenList, onHidePanel, onE
         [label, tooltip] = ['skrýt banner', 'Skrýt tento i příští bannery na tomto místě'];
         header.classList.add('cc-home-banner');
       }
-      const buttons = [createPanelButton(btnClass, label, tooltip, () => onHidePanel(key))];
+      const buttons = [createPanelButton(btnClass, label, tooltip, () => onHidePanel(panel))];
       if (onEdit) {
         buttons.push(createPanelButton(`${btnClass} cc-home-edit-btn`, '⠿', 'Upravit stránku: přesunout a skrýt panely', onEdit));
       }
@@ -245,5 +256,6 @@ export function createHomePanelsVisibilitySync({ getHiddenList, onHidePanel, onE
 
       row.style.display = allHidden ? 'none' : '';
     });
+    return panels;
   };
 }

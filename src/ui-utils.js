@@ -193,3 +193,37 @@ export function createDetailsModalController({
     isOpen: () => detailsOverlay.classList.contains('is-open'),
   };
 }
+
+let infoToastTimeoutId;
+
+/** Short message at the top of the page that goes away by itself. */
+export function showSettingsInfoToast(message) {
+  let toastEl = document.querySelector('#cc-settings-info-toast');
+  if (!toastEl) {
+    toastEl = document.createElement('div');
+    toastEl.id = 'cc-settings-info-toast';
+    Object.assign(toastEl.style, {
+      position: 'fixed',
+      left: '50%',
+      top: '70px',
+      transform: 'translateX(-50%)',
+      zIndex: '10060',
+      padding: '8px 12px',
+      borderRadius: '8px',
+      background: 'rgba(40, 40, 40, 0.94)',
+      color: '#fff',
+      fontSize: '12px',
+      boxShadow: '0 8px 20px rgba(0, 0, 0, 0.28)',
+      display: 'none',
+    });
+    document.body.appendChild(toastEl);
+  }
+
+  toastEl.textContent = message;
+  toastEl.style.display = 'block';
+
+  clearTimeout(infoToastTimeoutId);
+  infoToastTimeoutId = window.setTimeout(() => {
+    toastEl.style.display = 'none';
+  }, 1800);
+}

@@ -34,6 +34,7 @@ import {
   isHomePanelHidden,
   readHiddenHomePanels,
   setHomePanelHidden,
+  storeHomeSetting,
 } from './home-panels.js';
 import { trySetItem } from './storage.js';
 import { getFeatureState } from './utils.js';
@@ -88,7 +89,7 @@ export function isEditingHome() {
 export function readHomeOrder() {
   try {
     const order = JSON.parse(localStorage.getItem(HOME_PANELS_ORDER_KEY) || '[]');
-    return Array.isArray(order) ? order : [];
+    return Array.isArray(order) ? order.filter((key) => typeof key === 'string' && key) : [];
   } catch {
     return [];
   }
@@ -111,7 +112,7 @@ function isCustomized() {
 }
 
 /** Units in page order. */
-function getUnits() {
+function getUnits(panels = findHomePanels()) {
   const main = document.querySelector('.main-homepage');
   if (!main) return [];
 
@@ -123,7 +124,6 @@ function getUnits() {
     );
   });
 
-  const panels = findHomePanels();
   const seen = new Set();
   return elements.map((element) => {
     const panel = element.matches('.updated-box-banner, .updated-box-banner-mobile')
@@ -159,14 +159,20 @@ function getShownItems() {
 }
 
 /** Puts the panels in the stored order. Safe to call repeatedly, also on a page still being loaded. */
-export function applyHomeLayout() {
+export function applyHomeLayout(panels) {
   const main = document.querySelector('.main-homepage');
   if (!main) return;
 
-  const isGrid = isEditingHome() || (getFeatureState(HIDE_HOME_PANELS_KEY, true) && isCustomized());
+  const isEnabled = getFeatureState(HIDE_HOME_PANELS_KEY, true);
+  // Switched off in the menu while editing: closing comes back here.
+  if (isEditingHome() && !isEnabled) {
+    closeHomeEdit();
+    return;
+  }
+  const isGrid = isEditingHome() || (isEnabled && isCustomized());
   main.classList.toggle('cc-home-grid', isGrid);
 
-  const units = getUnits();
+  const units = getUnits(panels);
   const ordered = getOrderedUnits(units);
   let previous = null;
   units.forEach((unit) => {
@@ -216,7 +222,7 @@ function saveOrder(order) {
   const full = mergeOrder(order, mergeOrder(readHomeOrder(), pageKeys));
   const isOriginal = pageKeys.join('\n') === full.filter((key) => pageKeys.includes(key)).join('\n');
   if (isOriginal) localStorage.removeItem(HOME_PANELS_ORDER_KEY);
-  else trySetItem(HOME_PANELS_ORDER_KEY, JSON.stringify(full));
+  else storeHomeSetting(HOME_PANELS_ORDER_KEY, JSON.stringify(full));
 }
 
 /** Stores the order of the shown panels; hidden and absent ones keep their neighbours. */
@@ -232,7 +238,14 @@ export function setHomeOrder(keys, movedKey = '') {
 /** Hides and orders the panels while the page is still coming, before it is painted. */
 export function startHomeLayoutEarly() {
   if (!isOnHomepage()) return;
-  window.matchMedia?.(NARROW_QUERY).addEventListener?.('change', applyHomeLayout);
+  window.matchMedia?.(NARROW_QUERY).addEventListener?.('change', () => applyHomeLayout());
+  // Another tab changed the homepage: taking back older steps here would wipe that change.
+  window.addEventListener('storage', ({ key }) => {
+    if (!STORED_KEYS.includes(key)) return;
+    endDrag();
+    undoStack = [];
+    notifyPanelsChanged();
+  });
   if (document.readyState !== 'loading' || !getFeatureState(HIDE_HOME_PANELS_KEY, true)) return;
   if (!isCustomized()) return;
 
@@ -241,11 +254,10 @@ export function startHomeLayoutEarly() {
   document.documentElement.appendChild(hold);
 
   const sync = createHomePanelsVisibilitySync({ getHiddenList: readHiddenHomePanels });
-  const apply = () => {
-    sync();
-    applyHomeLayout();
-  };
+  const apply = () => applyHomeLayout(sync());
 
+  // At every change, although the page is held: laying it out once at the end was measured to be slower
+  // (the browser first lays out the panels in ČSFD's order), waiting for the next frame made them flash.
   let holdTimer = null;
   const release = () => {
     clearTimeout(holdTimer);
@@ -287,6 +299,7 @@ function undo() {
 
 function restoreLastSnapshot() {
   const snapshot = undoStack.pop();
+  if (!snapshot) return;
   STORED_KEYS.forEach((key, index) => {
     if (snapshot[index] === null) localStorage.removeItem(key);
     else trySetItem(key, snapshot[index]);
@@ -306,6 +319,7 @@ export function openHomeEdit() {
   }
   if (isEditingHome() || !getFeatureState(HIDE_HOME_PANELS_KEY, true)) return;
 
+  const isByKeyboard = document.activeElement?.matches('button:focus-visible');
   undoStack = [];
   document.body.classList.add(EDIT_CLASS);
   const bar = document.createElement('div');
@@ -362,6 +376,7 @@ export function openHomeEdit() {
 
   notifyPanelsChanged();
   document.querySelector('.main-homepage')?.scrollIntoView({ block: 'start' });
+  if (isByKeyboard) document.querySelector('.cc-home-handle')?.focus({ preventScroll: true });
 }
 
 export function closeHomeEdit() {
@@ -373,6 +388,7 @@ export function closeHomeEdit() {
   document.querySelectorAll('.cc-home-edit-bar, .cc-home-cover, .cc-home-width').forEach((element) => element.remove());
   document.querySelectorAll('.cc-home-unit, .cc-home-unnamed').forEach((element) => {
     element.classList.remove('cc-home-unit', 'cc-home-unnamed');
+    setContentInert(element, false);
   });
   document.removeEventListener('keydown', handleEditKeydown, true);
   notifyPanelsChanged();
@@ -385,9 +401,24 @@ export function openHomeEditFromUrl() {
   openHomeEdit();
 }
 
+/** Links under the cover must not be reachable by Tab. */
+function setContentInert(unit, isInert) {
+  [...unit.children].forEach((child) => {
+    if (!child.matches('.cc-home-cover')) child.inert = isInert;
+  });
+}
+
+/** A window (table of ratings, …) opened from the menu lies over the edit mode. */
+function isUnderWindow() {
+  const bar = document.querySelector('.cc-home-edit-bar');
+  const { left, width, bottom } = bar.getBoundingClientRect();
+  const top = document.elementFromPoint?.(left + width / 2, bottom - 4);
+  return Boolean(top) && !bar.contains(top) && !top.closest('.cc-home-ghost');
+}
+
 function handleEditKeydown(event) {
   const isUndo = event.key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && !event.shiftKey;
-  if (event.key !== 'Escape' && !isUndo) return;
+  if ((event.key !== 'Escape' && !isUndo) || isUnderWindow()) return;
   if (isUndo && event.target.matches?.('input, textarea')) return;
   event.preventDefault();
   event.stopPropagation();
@@ -435,6 +466,7 @@ function renderEditControls(units, shown) {
     eye.addEventListener('click', (event) => toggleHidden(key, true, event));
     header.append(handle, title, eye);
     cover.append(header);
+    setContentInert(element, true);
     element.append(cover);
   });
 
@@ -445,6 +477,9 @@ function renderEditControls(units, shown) {
     const button = document.querySelector(selector);
     if (button) button.disabled = isDisabled;
   };
+  // A change that was not stored (full storage) leaves nothing to take back.
+  const current = JSON.stringify(takeSnapshot());
+  while (undoStack.length > 0 && JSON.stringify(undoStack.at(-1)) === current) undoStack.pop();
   setDisabled('[data-cc-home-original]', !isChanged);
   setDisabled('[data-cc-home-undo]', undoStack.length === 0);
 }
@@ -775,7 +810,7 @@ function setTrailersWide(isWide) {
   remember();
   const isDefault = isWide === (countSideBoxes(items) === 0);
   if (isDefault) localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
-  else trySetItem(HOME_TRAILERS_WIDE_KEY, String(isWide));
+  else storeHomeSetting(HOME_TRAILERS_WIDE_KEY, String(isWide));
   logActivity('settings', `Homepage trailers: ${isWide ? 'full' : 'original'} width`);
   animateReflow(applyHomeLayout);
 }

@@ -1,7 +1,6 @@
 import {
   ADD_RATINGS_DATE_KEY,
   CLICKABLE_HEADER_BOXES_KEY,
-  HIDDEN_PANELS_LIST_KEY,
   HIDDEN_PANELS_UPDATED_EVENT,
   INDEXED_DB_NAME,
   LINK_ICONS_ENABLED_KEY,
@@ -29,13 +28,14 @@ import {
   LINK_ICON_BLOCKED_LINK_CLOSEST_SELECTORS,
   refreshConfiguredLinkIcons,
 } from './link-icons.js';
-import { deleteItemFromIndexedDB, getAllFromIndexedDB, getSettings, saveToIndexedDB, trySetItem } from './storage.js';
+import { deleteItemFromIndexedDB, getAllFromIndexedDB, getSettings, saveToIndexedDB } from './storage.js';
 import * as galleryLinks from './gallery-links.js';
 import { applyHiddenReviewers } from './hidden-reviewers.js';
 import { logActivity, runLogged } from './activity-log.js';
 import * as discussions from './discussions.js';
 import { applyHomeLayout, isOnHomepage, openHomeEdit, openHomeEditFromUrl } from './home-layout.js';
-import { createHomePanelsVisibilitySync, migrateHiddenHomePanels, setHomePanelHidden } from './home-panels.js';
+import { showSettingsInfoToast } from './ui-utils.js';
+import { createHomePanelsVisibilitySync, migrateHiddenHomePanels, readHiddenHomePanels, setHomePanelHidden } from './home-panels.js';
 import {
   delay,
   extractUserSlug,
@@ -81,19 +81,6 @@ export class Csfd {
     this.userSlug = undefined;
     this.favoriteRatingsModalUrl = undefined;
     this.favoriteRatingsModalDocument = undefined;
-
-    // OPTIMIZATION: Cache parsed lists to avoid calling JSON.parse in high-frequency DOM operations
-    this.cachedHiddenPanelsList = [];
-    this.updateCachedLists();
-  }
-
-  // OPTIMIZATION: One method to update all memory-cached local storage lists
-  updateCachedLists() {
-    try {
-      this.cachedHiddenPanelsList = JSON.parse(localStorage.getItem(HIDDEN_PANELS_LIST_KEY) || '[]');
-    } catch (e) {
-      this.cachedHiddenPanelsList = [];
-    }
   }
 
   getCurrentUser() {
@@ -177,7 +164,6 @@ export class Csfd {
 
     // Initialize Home Panels Hiding
     window.addEventListener(HIDDEN_PANELS_UPDATED_EVENT, () => {
-      this.updateCachedLists(); // Update memory cache
       if (typeof this._syncVisibility === 'function') this._syncVisibility();
     });
     await runLogged('feature', 'home panels', () => this.initHomePanels());
@@ -206,20 +192,18 @@ export class Csfd {
   initHomePanels() {
     if (!isOnHomepage()) return;
     migrateHiddenHomePanels();
-    this.updateCachedLists();
 
     const syncPanels = createHomePanelsVisibilitySync({
-      getHiddenList: () => this.cachedHiddenPanelsList,
-      onHidePanel: (key) => {
-        setHomePanelHidden(key, true);
-        this.updateCachedLists();
+      getHiddenList: readHiddenHomePanels,
+      onHidePanel: ({ key, label }) => {
+        if (!setHomePanelHidden(key, true)) return;
+        showSettingsInfoToast(`Panel „${label}“ je skrytý. Vrátit ho lze tužkou v menu CC.`);
       },
       onEdit: openHomeEdit,
     });
     // Save reference so event listeners can call it without recreating it
     this._syncVisibility = () => {
-      syncPanels();
-      applyHomeLayout();
+      applyHomeLayout(syncPanels());
     };
 
     this._syncVisibility();
@@ -751,9 +735,7 @@ export class Csfd {
 
     const isCreatorPage = this.isOnCreatorPage();
     const isUserReviewsPage = this.isOnUserReviewsPage();
-    const isUserOverviewPage = this.isOnUserOverviewPage();
     const isOtherUser = this.isOnOtherUserProfilePage();
-    const isForeignProfile = isOtherUser && (isUserReviewsPage || isUserOverviewPage);
     const isOwnProfile = this.isOnUserProfilePage() && !isOtherUser;
 
     // Links containing 'page' or 'comment' query parameters (usually pagination or comment links)

@@ -66,7 +66,6 @@ export function initializeSettingsMenuHover(menuButton) {
   let pinnedOpen = false;
   let dragCleanup;
   const dropdown = menuButton.querySelector('.dropdown-content.cc-settings');
-  const menuLink = menuButton.querySelector('.csfd-compare-menu');
   const originalDropdownParent = dropdown?.parentNode;
   const originalDropdownNextSibling = dropdown?.nextSibling || null;
 

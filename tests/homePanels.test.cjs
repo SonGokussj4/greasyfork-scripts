@@ -145,7 +145,6 @@ describe('homepage panel order', () => {
     ]);
 
     panels.setHomePanelHidden('Nové recenze spřízněných duší', false);
-    csfd.updateCachedLists();
     csfd._syncVisibility();
     expect(sections.map((el) => el.style.display)).toEqual(['none', '']);
   });
@@ -222,12 +221,30 @@ describe('homepage panel order', () => {
     expect(keys(grid.toVisualOrder(items('a F b')))).toBe('a b F');
   });
 
+  test('damaged lists are ignored', () => {
+    localStorage.setItem('cc_hidden_panels_list', '{"a":1}');
+    expect(panels.readHiddenHomePanels()).toEqual([]);
+    localStorage.setItem('cc_hidden_panels_list', '[null, 3, "", "Novinky"]');
+    expect(panels.readHiddenHomePanels()).toEqual(['Novinky']);
+  });
+
+  test('switching the feature off closes the edit mode', () => {
+    renderHomepage();
+    const csfd = new Csfd(document.body);
+    csfd.initHomePanels();
+    layout.openHomeEdit();
+    expect(layout.isEditingHome()).toBe(true);
+    localStorage.setItem('cc_hide_home_panels', 'false');
+    csfd._syncVisibility();
+    expect(layout.isEditingHome()).toBe(false);
+    expect(document.querySelector('.cc-home-cover, .cc-home-edit-bar, [inert]')).toBeNull();
+  });
+
   test('the edit mode lists hidden panels in the bar, undo brings them back', () => {
     renderHomepage();
     const csfd = new Csfd(document.body);
     csfd.initHomePanels();
     const sync = () => {
-      csfd.updateCachedLists();
       csfd._syncVisibility();
     };
     const first = document.querySelector('.column');

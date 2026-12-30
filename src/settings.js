@@ -6,8 +6,6 @@ import { clearRatingsCheckReport, initializeRatingsCheckAlerts } from './ratings
 import { readHiddenReviewers, saveHiddenReviewers } from './hidden-reviewers.js';
 import { deleteAllDataFromIndexedDB, trySetItem } from './storage.js';
 import {
-  ADD_RATINGS_DATE_KEY,
-  CLICKABLE_HEADER_BOXES_KEY,
   GALLERY_IMAGE_LINKS_ENABLED_KEY,
   HIDDEN_PANELS_LIST_KEY,
   HOME_PANELS_ORDER_KEY,
@@ -37,10 +35,7 @@ import {
   LINK_ICONS_POSITION_KEY,
   RATINGS_TABLE_SEARCH_FIELDS_KEY,
   RATINGS_CHECK_REPORT_KEY,
-  RATINGS_ESTIMATE_KEY,
-  RATINGS_FROM_FAVORITES_KEY,
   SETTINGSNAME,
-  SHOW_ALL_CREATOR_TABS_KEY,
   SHOW_RATINGS_IN_DIARIES_KEY,
   SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY,
   SHOW_RATINGS_IN_REVIEWS_KEY,
@@ -56,11 +51,10 @@ import { buildStorageUsageHtml, formatStorageSize, getEntrySize, getStorageUsage
 import { invalidateRatingsTotalCache, refreshRatingsBadges } from './settings-badges.js';
 import { invalidateRatingsModalCache, openRatingsTableModal, refreshRatingsTable } from './settings-ratings-modal.js';
 import { initializeSettingsMenuHover } from './settings-hover.js';
-import { buildStructuredDetailItems, closeOnEscape, createDetailsModalController } from './ui-utils.js';
+import { buildStructuredDetailItems, closeOnEscape, createDetailsModalController, showSettingsInfoToast } from './ui-utils.js';
 import { escapeHtml, extractUserSlug, getFeatureState, getProfileLinkElement } from './utils.js';
 import MENU_CONFIG from './settings-config.js';
 
-let infoToastTimeoutId;
 const MANAGED_LOCAL_STORAGE_PREFIXES = ['cc_', 'CSFD-Compare'];
 
 // ==========================================
@@ -114,37 +108,6 @@ function findMenuConfigItem(itemId) {
   }
 
   return null;
-}
-
-function showSettingsInfoToast(message) {
-  let toastEl = document.querySelector('#cc-settings-info-toast');
-  if (!toastEl) {
-    toastEl = document.createElement('div');
-    toastEl.id = 'cc-settings-info-toast';
-    Object.assign(toastEl.style, {
-      position: 'fixed',
-      left: '50%',
-      top: '70px',
-      transform: 'translateX(-50%)',
-      zIndex: '10060',
-      padding: '8px 12px',
-      borderRadius: '8px',
-      background: 'rgba(40, 40, 40, 0.94)',
-      color: '#fff',
-      fontSize: '12px',
-      boxShadow: '0 8px 20px rgba(0, 0, 0, 0.28)',
-      display: 'none',
-    });
-    document.body.appendChild(toastEl);
-  }
-
-  toastEl.textContent = message;
-  toastEl.style.display = 'block';
-
-  clearTimeout(infoToastTimeoutId);
-  infoToastTimeoutId = window.setTimeout(() => {
-    toastEl.style.display = 'none';
-  }, 1800);
 }
 
 function getManagedLocalStorageEntries() {
@@ -785,7 +748,7 @@ async function addSettingsButton() {
     currentPills = readHiddenReviewers();
     renderPills();
     const name = event.detail?.hiddenName;
-    if (name) showSettingsInfoToast(`Recenze uživatele ${name} jsou skryté. Vrátíte je v menu CC.`);
+    if (name) showSettingsInfoToast(`Recenze uživatele ${name} jsou skryté. Vrátit je lze v menu CC.`);
   });
 
   renderPills();
