@@ -72,6 +72,18 @@ const PANEL_HEADERS_SELECTOR = `
   .page-content .updated-box-banner-mobile p
 `;
 
+// Picture ČSFD sometimes puts at the top (Christmas, anniversaries). One key for all of them.
+const BANNER_TITLE = 'Banner nahoře';
+
+function findBanner() {
+  const known = document.querySelector('.main-homepage .hp-image-box');
+  if (known) return known;
+  // Should ČSFD rename it: a picture without a heading in a row of its own above the trailers.
+  const above = document.querySelector('.main-homepage > .row-fixheight-first')?.previousElementSibling;
+  const isPicture = above?.matches('.row') && above.querySelector('img') && !above.querySelector('h2, header, section');
+  return isPicture ? above.querySelector('.column > *') : null;
+}
+
 const WITHOUT_HEADING_SELECTOR = `
   .page-content .updated-box-header,
   .page-content .box-header,
@@ -97,7 +109,7 @@ function getWholeText(element) {
 }
 
 /** Headings of panels; every box has to be found, also the ones only shown when logged out ("Registruj se"). */
-function findPanelHeaders() {
+function findPanelHeaders(banner) {
   const headers = [...document.querySelectorAll(PANEL_HEADERS_SELECTOR)].filter(
     (header) => header.matches('.updated-box-homepage-video') || getWholeText(header),
   );
@@ -106,15 +118,20 @@ function findPanelHeaders() {
     const heading = box.querySelector('h1, h2, h3, header, [class*="header"]') || box;
     if (getWholeText(heading)) headers.push(heading);
   });
+  if (banner) headers.unshift(banner);
   return headers;
 }
 
-/** Panels that can be hidden: { header, wrapper (what gets hidden), title, label, key (stable title), isVideo } */
+/** Panels that can be hidden: { header, wrapper (what gets hidden), title, label, key (stable title), isVideo, isBanner } */
 export function findHomePanels() {
-  const panels = findPanelHeaders().flatMap((header) => {
+  const banner = findBanner();
+  const panels = findPanelHeaders(banner).flatMap((header) => {
     const isVideo = header.classList.contains('updated-box-homepage-video');
     const ownText = getOwnText(header);
-    const title = isVideo ? 'Trailery a Videa' : ownText || getWholeText(header);
+    const isBanner = header === banner;
+    let title = ownText || getWholeText(header);
+    if (isVideo) title = 'Trailery a Videa';
+    if (isBanner) title = BANNER_TITLE;
     if (!title || title.length > 60) return [];
 
     const box = header.closest('.box') || header.closest('.updated-box') || header;
@@ -122,9 +139,9 @@ export function findHomePanels() {
     const isAlone = column && column.querySelectorAll(':scope > :not(.cc-home-cover)').length <= 1;
     const key = normalizeHomePanelTitle(title);
     // "Nenechte si ujít na" + the link "prima+"
-    const linkText = isVideo || !ownText ? '' : [...header.querySelectorAll(':scope > a')].map((a) => a.textContent.trim()).join(' ');
+    const linkText = isVideo || isBanner || !ownText ? '' : [...header.querySelectorAll(':scope > a')].map((a) => a.textContent.trim()).join(' ');
     const label = `${title} ${linkText}`.trim();
-    return [{ header, wrapper: isAlone ? column : box, title, label, key, sharedKey: key, isVideo }];
+    return [{ header, wrapper: isAlone ? column : box, title, label, key, sharedKey: key, isVideo, isBanner }];
   });
 
   // "Nové recenze <mých oblíbenců>" and "Nové recenze <spřízněných duší>" differ only in the link:
@@ -184,13 +201,18 @@ export function createHomePanelsVisibilitySync({ getHiddenList, onHidePanel, onE
     const hiddenList = getHiddenList();
 
     findHomePanels().forEach((panel) => {
-      const { header, wrapper, key, isVideo } = panel;
+      const { header, wrapper, key, isVideo, isBanner } = panel;
       const isHidden = enabled && isHomePanelHidden(hiddenList, panel);
       wrapper.style.display = isHidden ? 'none' : '';
 
-      const btnClass = isVideo ? 'cc-hide-video-btn' : 'cc-hide-panel-btn';
+      const btnClass = isVideo || isBanner ? 'cc-hide-video-btn' : 'cc-hide-panel-btn';
       if (!onHidePanel || header.querySelector(`.${btnClass}`)) return;
-      const [label, tooltip] = isVideo ? ['skrýt trailery', 'Skrýt Trailery'] : ['skrýt', 'Skrýt tento panel'];
+      let [label, tooltip] = ['skrýt', 'Skrýt tento panel'];
+      if (isVideo) [label, tooltip] = ['skrýt trailery', 'Skrýt Trailery'];
+      if (isBanner) {
+        [label, tooltip] = ['skrýt banner', 'Skrýt tento i příští bannery na tomto místě'];
+        header.classList.add('cc-home-banner');
+      }
       const buttons = [createPanelButton(btnClass, label, tooltip, () => onHidePanel(key))];
       if (onEdit) {
         buttons.push(createPanelButton(`${btnClass} cc-home-edit-btn`, '⠿', 'Upravit stránku: přesunout a skrýt panely', onEdit));

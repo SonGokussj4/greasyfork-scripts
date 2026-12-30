@@ -5,7 +5,8 @@
  *
  * An item is { key, kind }, kind being:
  *   'full' | 'half'   as ČSFD has them
- *   'trailers'        leaves room for the boxes that directly follow it, otherwise takes the full width
+ *   'trailers'        leaves room for the boxes that directly follow it, otherwise takes the full width;
+ *                     the user can choose either (isWide, isKeptNarrow)
  *   'side'            one of the small boxes beside the trailers; anywhere else a half
  */
 export const GRID_COLUMNS = 10;
@@ -38,14 +39,17 @@ export function countSideBoxes(items) {
  * Adds `span` (columns), `rows` and `isDocked` (box beside the trailers) to the items. In the edit
  * mode all rows are equally high and the trailers always take two, so that they can be recognised.
  */
-export function sizeItems(items, { isWide = false, isNarrow = false, isEditing = false } = {}) {
+export function sizeItems(
+  items,
+  { isWide = false, isKeptNarrow = false, isNarrow = false, isEditing = false } = {},
+) {
   const trailersIndex = items.findIndex(({ kind }) => kind === 'trailers');
   const docked = isWide || isNarrow ? 0 : countSideBoxes(items);
   return items.map((item, index) => {
     const isDocked = docked > 0 && index > trailersIndex && index <= trailersIndex + docked;
     let span = GRID_COLUMNS;
     if (isDocked) span = SIDE;
-    else if (item.kind === 'trailers' && docked > 0) span = TRAILERS_COLUMNS;
+    else if (item.kind === 'trailers' && (docked > 0 || (isKeptNarrow && !isNarrow))) span = TRAILERS_COLUMNS;
     else if (!isNarrow && (item.kind === 'half' || item.kind === 'side')) span = HALF;
     let rows = 1;
     if (item.kind === 'trailers') rows = isEditing ? 2 : Math.max(docked, 1);

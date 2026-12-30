@@ -64,6 +64,7 @@ const ICONS = Object.freeze({
     '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20L20 4"/>',
   ),
   width: svg('<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>'),
+  zoom: svg('<circle cx="11" cy="11" r="7"/><path d="M16 16l5 5M11 8v6M8 11h6"/>'),
   chevron: svg('<path d="M6 9l6 6 6-6"/>'),
   undo: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
 });
@@ -91,14 +92,20 @@ export function readHomeOrder() {
   }
 }
 
-const areTrailersWide = () => localStorage.getItem(HOME_TRAILERS_WIDE_KEY) === 'true';
+// 'true' and 'false' are the user's choice, without it the width depends on the boxes beside the trailers.
+const readTrailersChoice = () => localStorage.getItem(HOME_TRAILERS_WIDE_KEY);
 // ČSFD stacks its columns from this width down.
 const NARROW_QUERY = '(max-width: 750px)';
 const isNarrow = () => Boolean(window.matchMedia?.(NARROW_QUERY).matches);
-const getLayoutOptions = () => ({ isWide: areTrailersWide(), isNarrow: isNarrow(), isEditing: isEditingHome() });
+const getLayoutOptions = () => ({
+  isWide: readTrailersChoice() === 'true',
+  isKeptNarrow: readTrailersChoice() === 'false',
+  isNarrow: isNarrow(),
+  isEditing: isEditingHome(),
+});
 
 function isCustomized() {
-  return readHomeOrder().length > 0 || readHiddenHomePanels().length > 0 || areTrailersWide();
+  return readHomeOrder().length > 0 || readHiddenHomePanels().length > 0 || readTrailersChoice() !== null;
 }
 
 /** Units in page order. */
@@ -337,6 +344,7 @@ export function openHomeEdit() {
   });
   // A mouse wheel only scrolls up and down, the cards lie side by side.
   const cards = bar.querySelector('.cc-home-cards');
+  cards.addEventListener('scroll', hideZoom);
   cards.addEventListener(
     'wheel',
     (event) => {
@@ -356,6 +364,7 @@ export function openHomeEdit() {
 export function closeHomeEdit() {
   if (!isEditingHome()) return;
   endDrag();
+  hideZoom();
   undoStack = [];
   document.body.classList.remove(EDIT_CLASS, DRAWER_CLASS);
   document.querySelectorAll('.cc-home-edit-bar, .cc-home-cover, .cc-home-width').forEach((element) => element.remove());
@@ -428,7 +437,7 @@ function renderEditControls(units, shown) {
 
   if (!dragState) renderHiddenCards(units);
   renderWidthHandle(shown);
-  const isChanged = readHomeOrder().length > 0 || areTrailersWide();
+  const isChanged = readHomeOrder().length > 0 || readTrailersChoice() !== null;
   const setDisabled = (selector, isDisabled) => {
     const button = document.querySelector(selector);
     if (button) button.disabled = isDisabled;
@@ -441,6 +450,7 @@ function renderEditControls(units, shown) {
 function renderHiddenCards(units) {
   const cards = document.querySelector('.cc-home-cards');
   if (!cards) return;
+  hideZoom();
   const hiddenList = readHiddenHomePanels();
   const hidden = units.filter(({ panel }) => panel && isHomePanelHidden(hiddenList, panel));
   const absent = hiddenList.filter((title) => !units.some(({ panel }) => panel && isHomePanelHidden([title], panel)));
@@ -485,22 +495,64 @@ function createHiddenCard(key, panel) {
   eye.addEventListener('click', (event) => toggleHidden(key, false, event));
   header.append(title, eye);
 
-  const content = document.createElement('div');
-  content.className = 'cc-home-card-content';
+  let content = document.createElement('div');
   if (panel) {
-    const box = panel.header.closest('.updated-box, .box, .updated-box-homepage-video') || panel.wrapper;
-    const isWide = Boolean(box.closest('.column-100, .updated-box-group'));
-    content.style.width = `${isWide ? 1000 : 492}px`;
-    content.inert = true;
-    content.append(copyWithoutBehavior(box));
+    content = createPanelCopy(panel);
+    const zoom = createIconButton('cc-home-card-zoom', ICONS.zoom, '', `Zvětšit ${label}`);
+    zoom.addEventListener('pointerenter', () => showZoom(panel, card));
+    zoom.addEventListener('pointerleave', hideZoom);
+    // Keyboard and touch
+    zoom.addEventListener('focus', () => showZoom(panel, card));
+    zoom.addEventListener('blur', hideZoom);
+    eye.before(zoom);
     card.addEventListener('pointerdown', startDrag);
     card.classList.add('is-draggable');
   } else {
     content.classList.add('is-empty');
     content.textContent = 'Dnes na stránce není';
   }
+  content.classList.add('cc-home-card-content');
   card.append(content, header);
   return card;
+}
+
+/** Look of the panel in its real width. */
+function createPanelCopy({ header, wrapper, isVideo }) {
+  const box = header.closest('.updated-box, .box, .updated-box-homepage-video') || wrapper;
+  const isWide = isVideo || Boolean(box.closest('.column-100, .updated-box-group'));
+  const copy = document.createElement('div');
+  copy.style.width = `${isWide ? 1000 : 492}px`;
+  copy.inert = true;
+  copy.append(copyWithoutBehavior(box));
+  return copy;
+}
+
+function hideZoom() {
+  document.querySelector('.cc-home-zoom')?.remove();
+}
+
+/** The panel in its real size above its card. */
+function showZoom(panel, card) {
+  hideZoom();
+  if (dragState) return;
+  const zoom = document.createElement('div');
+  zoom.className = 'cc-home-zoom';
+  zoom.setAttribute('aria-hidden', 'true');
+  const copy = createPanelCopy(panel);
+  zoom.append(copy);
+  document.body.append(zoom);
+
+  const margin = 12;
+  const barTop = document.querySelector('.cc-home-edit-bar').getBoundingClientRect().top;
+  const scale = Math.min(1, (window.innerWidth - 2 * margin) / copy.offsetWidth);
+  const width = copy.offsetWidth * scale;
+  copy.style.transform = `scale(${scale})`;
+  zoom.style.width = `${width}px`;
+  zoom.style.height = `${Math.min(copy.offsetHeight * scale, barTop - 2 * margin)}px`;
+  const { left, width: cardWidth } = card.getBoundingClientRect();
+  const centered = left + cardWidth / 2 - width / 2;
+  zoom.style.left = `${Math.max(margin, Math.min(centered, window.innerWidth - width - margin))}px`;
+  zoom.style.bottom = `${window.innerHeight - barTop + margin}px`;
 }
 
 /** The panel's own header hides under the header of the card. */
@@ -707,20 +759,26 @@ function endDrag() {
 
 // ── Width of the trailers ────────────────────────────────────────────────────
 
+function areTrailersWide(items) {
+  return sizeItems(items, getLayoutOptions()).some(({ kind, span }) => kind === 'trailers' && span === GRID_COLUMNS);
+}
+
 function setTrailersWide(isWide) {
-  if (isWide === areTrailersWide()) return;
+  const items = getShownItems();
+  if (isWide === areTrailersWide(items)) return;
   remember();
-  if (isWide) trySetItem(HOME_TRAILERS_WIDE_KEY, 'true');
-  else localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
-  logActivity('settings', `Homepage trailers: ${isWide ? 'full width' : 'boxes beside'}`);
+  const isDefault = isWide === (countSideBoxes(items) === 0);
+  if (isDefault) localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
+  else trySetItem(HOME_TRAILERS_WIDE_KEY, String(isWide));
+  logActivity('settings', `Homepage trailers: ${isWide ? 'full' : 'original'} width`);
   animateReflow(applyHomeLayout);
 }
 
-/** Handle on the edge of the trailers, only while a box follows them (otherwise they are wide anyway). */
+/** Handle on the right edge of the trailers: original or full width. */
 function renderWidthHandle(shown) {
   const main = document.querySelector('.main-homepage');
   let handle = main.querySelector(':scope > .cc-home-width');
-  if (countSideBoxes(shown) === 0 || isNarrow() || dragState) {
+  if (!shown.some(({ kind }) => kind === 'trailers') || isNarrow() || dragState) {
     handle?.remove();
     return;
   }
@@ -748,7 +806,7 @@ function renderWidthHandle(shown) {
       handle.addEventListener('pointercancel', end);
     });
     handle.addEventListener('click', () => {
-      if (!isDragged) setTrailersWide(!areTrailersWide());
+      if (!isDragged) setTrailersWide(!areTrailersWide(getShownItems()));
       isDragged = false;
     });
     handle.addEventListener('keydown', (event) => {
@@ -758,8 +816,8 @@ function renderWidthHandle(shown) {
     main.append(handle);
   }
 
-  const isWide = areTrailersWide();
-  handle.title = isWide ? 'Zúžit trailery' : 'Trailery na celou šířku';
+  const isWide = areTrailersWide(shown);
+  handle.title = isWide ? 'Trailery v původní šířce' : 'Trailery na celou šířku';
   handle.setAttribute('aria-label', handle.title);
   handle.classList.toggle('is-wide', isWide);
   const trailers = main.querySelector('.cc-home-unit[data-cc-kind="trailers"]');

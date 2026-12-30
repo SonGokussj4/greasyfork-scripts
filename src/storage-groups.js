@@ -13,7 +13,7 @@ const KNOWN_KEYS = new Map(
   Object.entries({
     cc_hidden_panels_list: [GLOBAL, 'Seznam skrytých panelů'],
     cc_home_panels_order: [GLOBAL, 'Pořadí panelů na hlavní stránce'],
-    cc_home_trailers_wide: [GLOBAL, 'Trailery na celou šířku'],
+    cc_home_trailers_wide: [GLOBAL, 'Šířka trailerů'],
     cc_hidden_my_discussions: [GLOBAL, 'Seznam skrytých diskuzí'],
     cc_link_icons_position: [GLOBAL, 'Ikony u odkazů: pozice'],
     cc_hide_selected_user_reviews_list: [FILMS, 'Seznam skrytých autorů recenzí'],

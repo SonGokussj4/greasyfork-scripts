@@ -163,6 +163,8 @@ describe('homepage panel order', () => {
     expect(cells('T s1 a')).toBe('T:0,0,7 s1:0,7,3 a:1,0,5');
     expect(cells('T a s1')).toBe('T:0,0,10 a:1,0,5 s1:1,5,5');
     expect(cells('T s1 s2', { isWide: true })).toBe('T:0,0,10 s1:1,0,5 s2:1,5,5');
+    expect(cells('T a b', { isKeptNarrow: true })).toBe('T:0,0,7 a:1,0,5 b:1,5,5');
+    expect(cells('T a', { isKeptNarrow: true, isNarrow: true })).toBe('T:0,0,10 a:1,0,10');
     expect(cells('T s1 a', { isNarrow: true })).toBe('T:0,0,10 s1:1,0,10 a:2,0,10');
   });
 
@@ -179,7 +181,7 @@ describe('homepage panel order', () => {
     ['another header', '<div class="motivation-header"><strong>Registruj se na ČSFD</strong></div>'],
   ])('the registration box can be hidden and edited: %s, first look is already right', (_, header) => {
     document.body.innerHTML = `<div class="page-content"><div class="main-homepage">
-      <div class="banner">Vánoce</div>
+      <div class="row"><div class="column column-100"><div class="hp-image-box"><a><img alt="PF"></a></div></div></div>
       <div class="row row-fixheight-first">
         <div class="column column-70"><section class="updated-box-homepage-video"></section></div>
         <div class="column column-30"><section class="updated-box">${header}<div>Obsah</div></section></div>
@@ -190,6 +192,12 @@ describe('homepage panel order', () => {
     csfd.initHomePanels();
     const box = document.querySelector('.column-30 > section');
     expect(box.querySelector('.cc-hide-panel-btn')).not.toBeNull();
+
+    // The picture at the top is a panel as well.
+    document.querySelector('.hp-image-box .cc-hide-video-btn').click();
+    csfd._syncVisibility();
+    expect(panels.readHiddenHomePanels()).toEqual(['Banner nahoře']);
+    expect(document.querySelector('.column-100').style.display).toBe('none');
 
     layout.openHomeEdit();
     csfd._syncVisibility();

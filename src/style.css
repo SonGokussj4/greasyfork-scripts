@@ -3892,6 +3892,7 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
 .updated-box-header:hover .cc-hide-panel-btn,
 .cc-home-side:hover .cc-hide-panel-btn,
 .updated-box-homepage-video:hover .cc-hide-video-btn,
+.cc-home-banner:hover .cc-hide-video-btn,
 .updated-box-banner:hover .cc-hide-panel-btn,
 .updated-box-banner-mobile:hover .cc-hide-panel-btn {
     opacity: 1;
@@ -4349,6 +4350,28 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
     white-space: nowrap;
 }
 
+.cc-home-banner {
+    position: relative;
+}
+
+.cc-home-zoom {
+    position: fixed;
+    z-index: 10060;
+    border-radius: 8px;
+    background: #f7f7f7;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.cc-home-zoom>* {
+    transform-origin: 0 0;
+}
+
+.dark-mode .cc-home-zoom {
+    background: #212121;
+}
+
 .cc-home-card-content {
     transform-origin: 0 0;
     pointer-events: none;
@@ -4420,6 +4443,19 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
 .cc-home-edit-bar .cc-home-card button svg {
     width: 20px;
     height: 20px;
+}
+
+.cc-home-edit-bar .cc-home-card .cc-home-card-zoom {
+    color: #666;
+    cursor: zoom-in;
+}
+
+.dark-mode .cc-home-edit-bar .cc-home-card .cc-home-card-zoom {
+    color: #bbb;
+}
+
+.cc-home-edit-bar .cc-home-card .cc-home-card-zoom:hover {
+    color: #ba0305;
 }
 
 .cc-home-edit-bar button.is-primary {
