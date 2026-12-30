@@ -35,8 +35,8 @@ export async function syncReviewFromPage() {
     result = 'deleted';
     record = { ...existing, deleted: true, lastUpdate };
   } else {
-    const { text, date } = own;
-    if (!hasReviewChanged(existing, { text, date })) return 'unchanged';
+    const { text, html, date } = own;
+    if (!hasReviewChanged(existing, { html, date })) return 'unchanged';
     result = existing ? 'updated' : 'added';
     record = {
       ...base,
@@ -45,6 +45,7 @@ export async function syncReviewFromPage() {
       type: existing?.type || parsePageType(document),
       date,
       text,
+      html,
       lastUpdate,
     };
   }

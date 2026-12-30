@@ -75,6 +75,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/settings-ratings-modal-data.js` | Pure: row normalization, one-pass filtering with counts per option (`filterRatingsRows`), search (words, `/regex/`), sorting, CSV |
 | `src/settings-ratings-modal-view.js` | Window DOM: filter menus, chips, summary with histogram, table rendered in chunks while scrolling |
 | `src/settings-ratings-modal-detail.js` | Single-rating detail overlay |
+| `src/settings-ratings-modal-review.js` | Card with the formatted review shown over the table when the mouse points at the review icon |
 | `src/settings-version.js` | Version badge, GreasyFork update check, changelog fetch/cache + modal UI |
 | `src/settings-changelog.js` | Pure: version comparison, CHANGELOG.md Markdown→HTML rendering, "what's new" section selection |
 | `src/settings-hover.js` | Header-bar settings menu hover open/close (touches only our menu button so ČSFD's own dropdowns don't all fire) |
@@ -87,7 +88,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 ### Data flow for ratings
 
 - Ratings are stored in IndexedDB (`CC-Ratings` / `ratings` store) as records keyed by a composite ID (`{movieId}-{userSlug}`).
-- The user's reviews live in their own database (`CC-Reviews` / `reviews`, same composite ID): never add a store to `CC-Ratings`, tabs still running an older script version block the upgrade and hang both. Join them by `movieId`; there is no "has review" flag on ratings, because loading replaces whole rating records. Reviews are not cloud-synced. In the CSV the review text is always the last column.
+- The user's reviews live in their own database (`CC-Reviews` / `reviews`, same composite ID): never add a store to `CC-Ratings`, tabs still running an older script version block the upgrade and hang both. Join them by `movieId`; there is no "has review" flag on ratings, because loading replaces whole rating records. Reviews are not cloud-synced. A review keeps plain `text` (for searching) and `html` rebuilt from allowed tags only (shown and exported); records from before `html` existed are filled in by the next normal load. In the CSV the review is always the last column.
 - `ratings-loader.js` scrapes ČSFD pages → saves to IndexedDB → fires `cc-ratings-updated`.
 - `csfd.js` reads from IndexedDB on init and merges into `this.stars` (keyed by numeric movieId).
 - Cloud sync (`ratings-sync.js` + `supabase-api.js`) uses a token-per-user model; conflicts surface a modal before any overwrite.

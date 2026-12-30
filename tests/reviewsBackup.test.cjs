@@ -78,6 +78,22 @@ describe('reading reviews', () => {
     expect(data.readReviewText(span)).toBe('Lepší než Arcane, 85 %\nDruhý řádek');
   });
 
+  test('html keeps bold, italics, links and line breaks, and nothing that could run', () => {
+    const span = document.createElement('span');
+    span.innerHTML = ` <b class="x" onclick="alert(1)">What's</b> <em>to</em> &lt;img&gt; & "to"<br>
+      <span class="cc-link-icon-inline"><span class="cc-link-icon"><svg></svg></span><a href="/film/9-x/" data-cc="1">Arcane</a></span><span class="cc-own-rating-inline">&nbsp;(2)</span>
+      <a href="javascript:alert(1)">odkaz</a><img src=x onerror=alert(1)> `;
+    expect(data.readReviewHtml(span)).toBe(
+      `<strong>What's</strong> <em>to</em> &lt;img&gt; &amp; "to"<br><a href="${location.origin}/film/9-x/">Arcane</a> odkaz`,
+    );
+    expect(data.getReviewHtml({ text: 'a < b\nc' })).toBe('a &lt; b<br>c');
+  });
+
+  test('a link to the other ČSFD domain is not a change', () => {
+    const review = (domain) => ({ date: '1', html: `<a href="https://www.csfd.${domain}/film/9-x/">x</a>` });
+    expect(data.hasReviewChanged(review('cz'), review('sk'))).toBe(false);
+  });
+
   test('a season is stored under its own id with its type and series', () => {
     const doc = new DOMParser().parseFromString(
       reviewArticle({ id: 2, href: 'https://www.csfd.cz/film/1-serial/2-season-1/', info: '<span class="info">série</span>' }),
@@ -107,6 +123,19 @@ describe('loading from the profile', () => {
     fetched = mockReviews([{ id: 6 }, ...five()]);
     expect(await loader.loadReviewsForCurrentUser()).toMatchObject({ endReason: 'in-sync', changed: 1, active: 6 });
     expect(fetched).toEqual([1, 2]);
+  });
+
+  test('reviews stored without formatting are all read again by a normal load', async () => {
+    mockReviews(five());
+    await loader.loadReviewsForCurrentUser();
+    const withoutHtml = Object.values(await stored()).map(({ html, ...review }) => review);
+    await storage.saveToIndexedDB(...DB, withoutHtml);
+    mockReviews(five());
+    let pages = 0;
+    await loader.loadReviewsForCurrentUser(() => (pages += 1), { shouldStop: () => pages >= 1 });
+    mockReviews(five());
+    await loader.loadReviewsForCurrentUser();
+    expect(Object.values(await stored()).every((review) => review.html === review.text)).toBe(true);
   });
 
   test('a stopped load is finished by the next one', async () => {

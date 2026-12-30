@@ -2666,8 +2666,76 @@ body.cc-menu-open .box-video {
     letter-spacing: 0.03em;
 }
 
+.cc-detail-group-title span {
+    float: right;
+    color: #666;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
 .cc-detail-group-body {
     padding: 0 12px;
+}
+
+/* A formatted review: in the detail and in the card over the ratings table. */
+.cc-review-text {
+    padding: 10px 0 12px;
+    color: #222;
+    font-size: 13px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.cc-review-text a {
+    color: var(--cc-color-blue);
+    text-decoration: underline;
+}
+
+.cc-rt-review-card {
+    position: fixed;
+    z-index: 1;
+    box-sizing: border-box;
+    width: min(440px, calc(100vw - 12px));
+    padding: 0 14px;
+    overflow-y: auto;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+}
+
+.cc-rt-review-card[hidden] {
+    display: none;
+}
+
+.cc-rt-review-head {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 3px 10px;
+    padding: 10px 0 8px;
+    border-bottom: 1px solid #ececec;
+    background: #fff;
+    color: #666;
+    font-size: 12px;
+}
+
+.cc-rt-review-head strong {
+    flex: 0 0 100%;
+    color: #222;
+    font-size: 13px;
+}
+
+.cc-rt-review-head strong + span {
+    color: #b8321d;
+    letter-spacing: 1px;
+}
+
+.cc-rt-review-head strong + span.is-dark {
+    color: #000;
 }
 
 .cc-detail-group-body .cc-rating-detail-row:last-child {

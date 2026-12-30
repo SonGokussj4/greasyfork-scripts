@@ -44,7 +44,8 @@ export async function loadReviewsForCurrentUser(
 
   const allStored = await getAllFromIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME);
   const stored = new Map(allStored.filter((review) => review.userSlug === userSlug).map((review) => [review.id, review]));
-  const countActive = () => [...stored.values()].filter((review) => review.deleted !== true).length;
+  const getActive = () => [...stored.values()].filter((review) => review.deleted !== true);
+  const countActive = () => getActive().length;
 
   const seenIds = new Set();
   let loadedPages = 0;
@@ -80,7 +81,10 @@ export async function loadReviewsForCurrentUser(
 
     // Unlike ratings, an old review can be rewritten, so a matching count is not enough to stop.
     const pageUnchanged = pageResult.reviews.length > 0 && changedReviews.length === 0;
-    const isInSync = isSweepInSync({ totalRatings: total, directRatingsCount: active });
+    // Reviews stored before the formatting was saved are read once more.
+    const isInSync =
+      isSweepInSync({ totalRatings: total, directRatingsCount: active }) &&
+      getActive().every((review) => review.html !== undefined);
     if (!sweepToEnd && pageUnchanged && isInSync && page < totalPages) {
       endReason = 'in-sync';
       break;

@@ -198,7 +198,7 @@ describe('settings ratings modal data helpers', () => {
 
     const lines = createRatingsCsv(rows).split('\r\n');
     expect(lines[0].endsWith('"Stav","Datum recenze","Recenze"')).toBe(true);
-    expect(lines[1].endsWith('"direct","01.02.2020","Žlutý ""kůň""\ndruhý řádek"')).toBe(true);
+    expect(lines[1].endsWith('"direct","01.02.2020","Žlutý ""kůň""<br>druhý řádek"')).toBe(true);
     expect(lines[2].endsWith('"direct","",""')).toBe(true);
     expect(lines[4]).toContain('"R3","Film","","","",');
   });

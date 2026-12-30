@@ -1,3 +1,4 @@
+import { openLinksInNewTab } from './reviews-data.js';
 import { createDetailsModalController, formatDetailValue } from './ui-utils.js';
 
 const DETAIL_FIELD_ORDER = Object.freeze([
@@ -66,10 +67,18 @@ function buildGroupedDetailItems(row) {
     'lastUpdate',
     'seriesToken',
     'text',
+    'html',
     'deleted',
   ]);
 
+  const { review } = row || {};
   const groups = [
+    review && {
+      type: 'group',
+      label: 'Recenze',
+      note: review.isDeleted ? `${review.date} · na ČSFD už není` : review.date,
+      html: openLinksInNewTab(review.html),
+    },
     createDetailGroup('Přehled', [
       { key: 'Název', value: row?.name || record.name || '' },
       { key: 'Typ', value: row?.typeDisplay || record.type || '' },
@@ -77,11 +86,6 @@ function buildGroupedDetailItems(row) {
       { key: 'Hodnocení', value: row?.ratingText || formatRecordValue(record.rating) },
       { key: 'Ohodnoceno', value: row?.date || record.date || '' },
       { key: 'Stav', value: createStatusValue(row, record) },
-    ]),
-    createDetailGroup('Recenze', [
-      { key: 'Datum', value: row?.review?.date },
-      { key: 'Stav', value: row?.review?.isDeleted ? 'Na ČSFD už není, tohle je uložená kopie' : '' },
-      { key: 'Text', value: row?.review?.text },
     ]),
     createDetailGroup('Odkazy a vazby', [
       { key: 'ČSFD URL', value: row?.url || record.fullUrl || record.url || '' },

@@ -75,10 +75,21 @@ function appendDetailsRows(container, items) {
       const groupTitleEl = document.createElement('div');
       groupTitleEl.className = 'cc-detail-group-title';
       groupTitleEl.textContent = item.label;
+      if (item.note) {
+        const noteEl = document.createElement('span');
+        noteEl.textContent = item.note;
+        groupTitleEl.append(noteEl);
+      }
 
       const groupBodyEl = document.createElement('div');
       groupBodyEl.className = 'cc-detail-group-body';
       appendDetailsRows(groupBodyEl, item.rows || []);
+      if (item.html) {
+        const textEl = document.createElement('div');
+        textEl.className = 'cc-review-text';
+        textEl.innerHTML = item.html;
+        groupBodyEl.append(textEl);
+      }
 
       groupEl.appendChild(groupTitleEl);
       groupEl.appendChild(groupBodyEl);

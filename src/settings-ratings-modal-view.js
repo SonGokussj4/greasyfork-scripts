@@ -5,6 +5,7 @@ import {
   RATINGS_TABLE_SEARCH_FIELDS_KEY,
 } from './config.js';
 import { openRatingsCheckModal, syncRatingsCheckAlerts } from './ratings-check.js';
+import { attachReviewCard } from './settings-ratings-modal-review.js';
 import { createRatingDetailsController } from './settings-ratings-modal-detail.js';
 import { createRatingsCsv, filterRatingsRows, parseDate, sortRows } from './settings-ratings-modal-data.js';
 import { formatItemCount } from './storage-groups.js';
@@ -12,8 +13,6 @@ import { trySetItem } from './storage.js';
 import { escapeHtml, formatRatingStarsText } from './utils.js';
 
 const SORT_INDICATORS = Object.freeze({ idle: '↕', asc: '▲', desc: '▼' });
-
-const REVIEW_TOOLTIP_LENGTH = 200;
 
 const OPEN_CHECK_WINDOW = '.cc-ratings-check-overlay.visible';
 
@@ -105,12 +104,10 @@ function buildDropdownHtml(name, label, menuHtml) {
     </div>`;
 }
 
-/** The icon opens the detail with the review; its tooltip shows how the review starts. */
+/** The icon opens the detail with the review; pointing at it shows the review card. */
 function buildReviewButtonHtml(row, rowIndex) {
   if (!row.review) return '';
-  const { text, date } = row.review;
-  const start = text.length > REVIEW_TOOLTIP_LENGTH ? `${text.slice(0, REVIEW_TOOLTIP_LENGTH).trimEnd()}…` : text;
-  return `<button type="button" class="cc-ratings-table-review-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit recenzi" title="${escapeHtml(`Recenze ${date}\n${start}`)}">${REVIEW_ICON}</button>`;
+  return `<button type="button" class="cc-ratings-table-review-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit recenzi">${REVIEW_ICON}</button>`;
 }
 
 function buildRowHtml(row, rowIndex) {
@@ -571,9 +568,14 @@ function getRatingsTableModal() {
     });
   });
 
+  const reviewCard = attachReviewCard({ overlay, tbody, getRow: (index) => state.visibleRows[index] });
+  tableWrap.addEventListener('scroll', reviewCard.hideShown);
+
   tbody.addEventListener('click', (event) => {
     const row = state.visibleRows[event.target.closest('[data-row-index]')?.dataset.rowIndex];
-    if (row) detailsController.open(row);
+    if (!row) return;
+    reviewCard.hide();
+    detailsController.open(row);
   });
 
   exportBtn.addEventListener('click', () => downloadCsv(state.visibleRows));
@@ -597,6 +599,7 @@ function getRatingsTableModal() {
   const close = () => {
     clearTimeout(typingTimeout);
     overlay.classList.remove('is-open');
+    reviewCard.hide();
     detailsController.close();
     document.body.classList.remove('cc-ratings-modal-open');
     opener?.focus();
@@ -628,6 +631,7 @@ function getRatingsTableModal() {
       // Chrome would also clear the search field on its own.
       event.preventDefault();
       const openDropdown = getOpenDropdown();
+      if (reviewCard.hide()) return;
       if (detailsController.isOpen()) detailsController.close();
       else if (openDropdown) {
         toggleDropdown(null);

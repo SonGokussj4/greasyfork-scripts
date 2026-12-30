@@ -1,4 +1,5 @@
 import { normalizeCsfdShowType } from './config.js';
+import { getReviewHtml } from './reviews-data.js';
 import { formatRatingStarsText } from './utils.js';
 
 const TYPE_LABELS = Object.freeze({
@@ -114,7 +115,7 @@ export function toModalRows(records, baseOrigin = globalThis.location?.origin ||
       isComputed: record.computed === true,
       isDeleted: record.deleted === true,
       isUnrated,
-      review: review && { text: review.text, date: review.date, isDeleted: review.deleted === true },
+      review: review && { html: getReviewHtml(review), date: review.date, isDeleted: review.deleted === true },
       searchText: {
         name: normalizeRatingsSearchText(record.name),
         local: slugToSearchText(record.url),
@@ -326,7 +327,7 @@ export function createRatingsCsv(rows) {
         row.rawRecord?.movieId || '',
         getCsvStatus(row),
         row.review?.date,
-        row.review?.text,
+        row.review?.html,
       ]
         .map(csvEscape)
         .join(','),
