@@ -180,6 +180,22 @@
             <div class="cc-settings-section">
                 <div class="cc-settings-section-content">
                     <h3 class="cc-section-title" style="margin-top: 0;">Další akce</h3>
+                    <div class="cc-maint-actions cc-dev-only">
+                        <button type="button" class="cc-button cc-button-red cc-button-small"
+                            id="cc-maint-clear-lc-btn" title="Otevře okno pro manuální smazání dat z LocalStorage.">
+                            LC
+                        </button>
+                        <button type="button" class="cc-button cc-button-red cc-button-small"
+                            id="cc-maint-clear-db-btn"
+                            title="Smaže lokální CC hodnocení (IndexedDB). CSFD.cz hodnocení zůstanou nedotčena.">
+                            Smazat hodnocení
+                        </button>
+                        <button type="button" class="cc-button cc-button-red cc-button-small"
+                            id="cc-maint-clear-reviews-btn"
+                            title="Smaže uložené recenze (IndexedDB). Recenze na ČSFD zůstanou nedotčeny.">
+                            Smazat recenze
+                        </button>
+                    </div>
                     <div class="cc-maint-actions" style="width: 100%;">
                         <button type="button" class="cc-button cc-button-black cc-button-small" id="cc-maint-reset-btn"
                             title="Vrátí veškeré přepínače a nastavení tohoto doplňku (včetně skrytých uživatelů) do původního, výchozího stavu.">
@@ -189,21 +205,6 @@
                             title="Zobrazí, co skript naposledy udělal (načítání hodnocení, synchronizace, chyby). Data zůstávají jen v tomto prohlížeči.">
                             Log
                         </button>
-                        <button type="button" class="cc-button cc-button-red cc-button-small cc-dev-only"
-                            id="cc-maint-clear-lc-btn" title="Otevře okno pro manuální smazání dat z LocalStorage.">
-                            LC
-                        </button>
-                        <button type="button" class="cc-button cc-button-red cc-button-small cc-dev-only"
-                            id="cc-maint-clear-db-btn"
-                            title="Smaže lokální CC hodnocení (IndexedDB). CSFD.cz hodnocení zůstanou nedotčena.">
-                            Smazat DB
-                        </button>
-                        <button type="button" class="cc-button cc-button-red cc-button-small cc-dev-only"
-                            id="cc-maint-clear-reviews-btn"
-                            title="Smaže uložené recenze (IndexedDB). Recenze na ČSFD zůstanou nedotčeny.">
-                            Smazat recenze
-                        </button>
-
                         <div style="flex-grow: 1;"></div>
 
                         <button type="button" class="cc-button cc-button-black cc-button-small" id="cc-maint-dev-btn"

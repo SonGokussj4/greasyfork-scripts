@@ -910,8 +910,10 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     display: none !important;
 }
 
-body.cc-dev-mode-active .cc-maint-actions>.cc-dev-only {
-    display: inline-flex !important;
+/* A row of its own, so the row with the DEV button looks the same with DEV on and off. */
+body.cc-dev-mode-active .cc-maint-actions.cc-dev-only {
+    display: flex !important;
+    margin-bottom: 6px;
 }
 
 #cc-maint-dev-btn {
