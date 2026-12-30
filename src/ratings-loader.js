@@ -1254,9 +1254,6 @@ export function initializeRatingsLoader(rootElement) {
     });
   }
 
-  loadButton.title =
-    'Načte hodnocení od nejnovějších a samo skončí, když počet sedí s ČSFD. Kdykoli lze zastavit. Shift+klik: projde všechny stránky.';
-
   loadButton.addEventListener('click', async (event) => {
     if (computedLoaderController.isRunning) {
       return;
