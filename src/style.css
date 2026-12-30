@@ -3876,6 +3876,19 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
     transform: translateY(-2px);
 }
 
+.cc-hide-panel-btn.cc-home-edit-btn {
+    margin-left: 5px;
+}
+
+.cc-hide-video-btn.cc-home-edit-btn {
+    left: 120px;
+}
+
+.cc-home-edit .cc-hide-panel-btn,
+.cc-home-edit .cc-hide-video-btn {
+    display: none;
+}
+
 .cc-hide-video-btn {
     position: absolute;
     top: 10px;
@@ -3896,6 +3909,245 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
 .updated-box--homepage-csfd-cinema .cc-hide-panel-btn {
     transform: translateY(0);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+
+/* Homepage with hidden or moved panels: see home-layout.js */
+.cc-home-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    margin-left: -8px;
+    margin-right: -8px;
+}
+
+.cc-home-grid::before,
+.cc-home-grid::after,
+.cc-home-grid>.row:not(.row-fixheight-first)::before,
+.cc-home-grid>.row:not(.row-fixheight-first)::after {
+    display: none;
+}
+
+.cc-home-grid>.row:not(.row-fixheight-first),
+.cc-home-grid>.updated-box-group {
+    display: contents;
+}
+
+.cc-home-grid>*,
+.cc-home-grid>.row>*,
+.cc-home-grid>.updated-box-group>* {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.main-homepage.cc-home-grid>.row:not(.row-fixheight-first)>.column {
+    float: none;
+    width: auto;
+    margin-bottom: 16px;
+}
+
+.main-homepage.cc-home-grid>.row>.column-half {
+    grid-column: span 1;
+}
+
+.main-homepage.cc-home-grid>.row:not(.row-fixheight-first)>.column>.updated-box:first-child {
+    min-height: 100%;
+    margin-bottom: 0;
+}
+
+.main-homepage.cc-home-grid>.row-fixheight-first {
+    margin: 0 0 16px;
+}
+
+.main-homepage.cc-home-grid>.updated-box-group>.updated-box {
+    margin: 0 8px 16px;
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.main-homepage.cc-home-grid>.row-fixheight-first.cc-home-without-trailers>.column-30 {
+    flex-direction: row;
+    gap: 16px;
+    position: relative;
+    width: 100%;
+    height: auto;
+}
+
+.main-homepage .cc-home-without-trailers>.column-30 .updated-box--homepage-motivation-middle,
+.main-homepage .cc-home-without-trailers>.column-30 .updated-box--homepage-csfd-cinema {
+    flex: 1 1 0;
+    margin-bottom: 0;
+    min-width: 0;
+}
+
+/* Edit mode: low panels, so that more of the page fits on the screen */
+.cc-home-edit .cc-home-unit {
+    position: relative;
+    max-height: 150px;
+    overflow: hidden;
+    min-height: 0;
+}
+
+.cc-home-edit .cc-home-off>:not(.cc-home-cover) {
+    opacity: 0.3;
+    filter: grayscale(1);
+}
+
+.cc-home-edit .cc-home-unit:not(:has(> .cc-home-cover:hover)) .cc-home-cover {
+    border-color: #c9c9c9;
+}
+
+.cc-home-cover {
+    position: absolute;
+    top: 0;
+    right: 8px;
+    bottom: 0;
+    left: 8px;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    justify-content: flex-end;
+    gap: 5px;
+    padding: 8px;
+    border: 2px dashed #ba0305;
+    border-radius: 8px;
+    background: linear-gradient(rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, 0.85));
+    cursor: grab;
+    user-select: none;
+    box-sizing: border-box;
+}
+
+.dark-mode .cc-home-cover {
+    background: none;
+}
+
+.updated-box-group>.cc-home-unit>.cc-home-cover {
+    left: 0;
+    right: 0;
+}
+
+.cc-home-cover button,
+.cc-home-edit-bar button {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid #bbb;
+    border-radius: 13px;
+    background: #fff;
+    color: #333;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 24px;
+    text-transform: none;
+    cursor: pointer;
+}
+
+.cc-home-cover button:hover,
+.cc-home-cover button:focus,
+.cc-home-edit-bar button:hover,
+.cc-home-edit-bar button:focus {
+    border-color: #ba0305;
+    background: #fff;
+    color: #ba0305;
+}
+
+.cc-home-cover .cc-home-handle {
+    cursor: grab;
+    touch-action: none;
+}
+
+.cc-home-cover .cc-home-toggle.is-hidden {
+    border-color: #2e7d32;
+    color: #2e7d32;
+}
+
+.cc-home-edit .cc-home-unit.is-dragged {
+    opacity: 0.4;
+}
+
+.cc-home-drag-label {
+    position: fixed;
+    z-index: 10060;
+    padding: 5px 11px;
+    border-radius: 6px;
+    background: #333;
+    color: #fff;
+    font-size: 13px;
+    pointer-events: none;
+}
+
+.cc-home-drop-line {
+    position: fixed;
+    z-index: 10059;
+    border-radius: 2px;
+    background: #ba0305;
+    pointer-events: none;
+}
+
+.cc-home-edit-bar {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    z-index: 10050;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: calc(100vw - 16px);
+    padding: 9px 14px;
+    border-radius: 24px;
+    background: #333;
+    color: #fff;
+    font-size: 13px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    transform: translateX(-50%);
+    box-sizing: border-box;
+}
+
+.cc-home-edit-bar button {
+    flex: none;
+}
+
+.cc-home-edit-bar button.is-primary {
+    border-color: #ba0305;
+    background: #ba0305;
+    color: #fff;
+}
+
+.cc-home-edit-bar button.is-primary:hover {
+    background: #8b0204;
+}
+
+.cc-home-edit-bar button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.cc-home-preview {
+    position: fixed;
+    z-index: 10060;
+    overflow: hidden;
+    border: 1px solid #bbb;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3);
+    pointer-events: none;
+}
+
+@media screen and (max-width: 750px) {
+    .main-homepage.cc-home-grid {
+        margin-left: -4px;
+        margin-right: -4px;
+        padding-left: 0;
+        padding-right: 0;
+    }
+
+    .main-homepage.cc-home-grid>.row>.column-half {
+        grid-column: 1 / -1;
+    }
+
+    .cc-home-edit-hint {
+        display: none;
+    }
 }
 
 /* Hide the 'Skrýt' buttons when the feature is disabled in settings */

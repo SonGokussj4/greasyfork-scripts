@@ -73,6 +73,7 @@ export const SHOW_RATINGS_SECTION_COLLAPSED_KEY = 'cc_show_ratings_section_colla
 // Homepage panel hiding
 export const HIDE_HOME_PANELS_KEY = 'cc_hide_home_panels';
 export const HIDDEN_PANELS_LIST_KEY = 'cc_hidden_panels_list';
+export const HOME_PANELS_ORDER_KEY = 'cc_home_panels_order';
 export const HIDDEN_PANELS_UPDATED_EVENT = 'cc-hidden-panels-updated';
 
 // feature flags copied from legacy script

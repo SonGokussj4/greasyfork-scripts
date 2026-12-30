@@ -5,6 +5,7 @@ import { delay, getProfileLinkElement } from './utils.js';
 import './style.css';
 import { addSettingsButton } from './settings.js';
 import { setControlsDisabledByLoginState } from './ui-utils.js';
+import { startHomeLayoutEarly } from './home-layout.js';
 import { initializeHoverPreviews } from './hover-preview.js';
 import { applyFilmActionVisibility } from './film-actions.js';
 import { FILM_TABS_UPDATED_EVENT, applyFilmTabsVisibility } from './film-tabs.js';
@@ -40,6 +41,8 @@ function describePage(csfd) {
   console.debug('🟣 Script started');
   installConsoleCapture();
   installErrorCapture();
+
+  runLogged('startup', 'homepage panels before paint', () => startHomeLayoutEarly());
 
   await delay(20);
 

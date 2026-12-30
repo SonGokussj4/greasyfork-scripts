@@ -10,6 +10,7 @@ import {
   CLICKABLE_HEADER_BOXES_KEY,
   GALLERY_IMAGE_LINKS_ENABLED_KEY,
   HIDDEN_PANELS_LIST_KEY,
+  HOME_PANELS_ORDER_KEY,
   HIDDEN_PANELS_UPDATED_EVENT,
   HIDE_HOME_PANELS_KEY,
   HIDE_REVIEWS_SECTION_COLLAPSED_KEY,
@@ -45,6 +46,7 @@ import {
   SHOW_RATINGS_KEY,
   SHOW_RATINGS_SECTION_COLLAPSED_KEY,
 } from './config.js';
+import { hideHomePanelPreview, openHomeEdit, showHomePanelPreview } from './home-layout.js';
 import { initializeVersionUi, openInfoModal, openVersionInfoModal } from './settings-version.js';
 import { openActivityLogModal } from './activity-log-modal.js';
 import { logActivity, logSettingChange } from './activity-log.js';
@@ -814,12 +816,16 @@ async function addSettingsButton() {
         const pillEl = document.createElement('span');
         pillEl.className = 'cc-pill';
         pillEl.textContent = pill;
+        // Not `mouseenter`: the menu does not let that one through (see the handler above).
+        pillEl.addEventListener('pointerenter', () => showHomePanelPreview(pill, pillEl));
+        pillEl.addEventListener('pointerleave', hideHomePanelPreview);
 
         const removeBtn = document.createElement('span');
         removeBtn.className = 'cc-pill-remove';
         removeBtn.innerHTML = '&times;';
         removeBtn.onclick = (e) => {
           e.stopPropagation();
+          hideHomePanelPreview();
           currentPanelPills.splice(index, 1);
           trySetItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(currentPanelPills));
           logActivity('settings', `Homepage panel shown again: "${pill}" (${currentPanelPills.length} hidden)`);
@@ -839,6 +845,11 @@ async function addSettingsButton() {
       currentPanelPills = JSON.parse(localStorage.getItem(HIDDEN_PANELS_LIST_KEY) || '[]');
     } catch (e) {}
     renderPanelPills();
+  });
+
+  queryMenu('#cc-edit-home-btn')?.addEventListener('click', () => {
+    closeSettingsShortcutMenu();
+    openHomeEdit();
   });
 
   const restoreAllPanelsBtn = queryMenu('#cc-restore-all-panels-btn');
@@ -990,6 +1001,7 @@ async function addSettingsButton() {
     localStorage.removeItem(SHOW_RATINGS_SECTION_COLLAPSED_KEY);
     localStorage.removeItem(HIDE_HOME_PANELS_KEY);
     localStorage.removeItem(HIDDEN_PANELS_LIST_KEY);
+    localStorage.removeItem(HOME_PANELS_ORDER_KEY);
     localStorage.removeItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY);
     localStorage.removeItem('cc_hide_panels_collapsed');
     localStorage.removeItem('cc_dev_mode');

@@ -48,7 +48,8 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | Module | Responsibility |
 |---|---|
 | `src/csfd.js` | `Csfd` class — page-specific DOM logic, star injection, ratings parsing, creator tabs, page-type detection; delegates extracted page features below |
-| `src/home-panels.js` | Homepage panel hiding (hide buttons, title normalization, group/row collapse) |
+| `src/home-panels.js` | Homepage panel hiding (finding panels and their stable keys, hide buttons, group/row collapse) |
+| `src/home-layout.js` | Homepage panel order (CSS grid + `order`, ČSFD's DOM is never moved), edit mode with drag and drop, start without a flash (`startHomeLayoutEarly` runs at document-start), small panel preview for the menu |
 | `src/gallery-links.js` | "Open image in size X" links under gallery pictures |
 | `src/discussions.js` | Self-reply ("Reagovat") button on the user's own forum posts |
 | `src/review-draft.js` | Review draft autosave controller — wires to ČSFD's TinyMCE review form, debounced save to `localStorage`, restore banner, submit/publish detection, clear-on-success |

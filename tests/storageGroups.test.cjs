@@ -21,7 +21,7 @@ const summarize = (groups) => groups.map(({ label, entries }) => [label, entries
 
 test('groups keys by menu section and purpose, names them, and keeps unknown keys', () => {
   expect(summarize(mod.groupStorageEntries(ENTRIES))).toEqual([
-    ['Menu: Globální', ['Domácí stránka - skryté panely: sbalená sekce']],
+    ['Menu: Globální', ['Domácí stránka - panely: sbalená sekce']],
     ['Menu: Filmy a seriály', ['Ukázat hodnocení: Ukazovat v recenzích']],
     ['Hodnocení a synchronizace', ['Token synchronizace']],
     ['Rozepsané recenze', ['Papírový tygr']],

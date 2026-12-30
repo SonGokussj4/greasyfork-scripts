@@ -12,6 +12,7 @@ const GROUP_ORDER = [GLOBAL, FILMS, PREVIEWS, CREATORS, RATINGS, DRAFTS, HOVER_C
 const KNOWN_KEYS = new Map(
   Object.entries({
     cc_hidden_panels_list: [GLOBAL, 'Seznam skrytých panelů'],
+    cc_home_panels_order: [GLOBAL, 'Pořadí panelů na hlavní stránce'],
     cc_hidden_my_discussions: [GLOBAL, 'Seznam skrytých diskuzí'],
     cc_link_icons_position: [GLOBAL, 'Ikony u odkazů: pozice'],
     cc_hide_selected_user_reviews_list: [FILMS, 'Seznam skrytých autorů recenzí'],

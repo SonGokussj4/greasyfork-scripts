@@ -34,7 +34,8 @@ import * as galleryLinks from './gallery-links.js';
 import { applyHiddenReviewers } from './hidden-reviewers.js';
 import { logActivity, runLogged } from './activity-log.js';
 import * as discussions from './discussions.js';
-import { createHomePanelsVisibilitySync, homePanelsListIncludes } from './home-panels.js';
+import { applyHomeLayout, isEditingHome, isOnHomepage, openHomeEdit, openHomeEditFromUrl } from './home-layout.js';
+import { createHomePanelsVisibilitySync, migrateHiddenHomePanels, setHomePanelHidden } from './home-panels.js';
 import {
   delay,
   extractUserSlug,
@@ -203,27 +204,29 @@ export class Csfd {
   }
 
   initHomePanels() {
-    if (location.pathname !== '/' && location.pathname !== '') return;
+    if (!isOnHomepage()) return;
+    migrateHiddenHomePanels();
+    this.updateCachedLists();
 
-    // Save reference so event listeners can call it without recreating it
-    this._syncVisibility = createHomePanelsVisibilitySync({
+    const syncPanels = createHomePanelsVisibilitySync({
       getHiddenList: () => this.cachedHiddenPanelsList,
-      onHidePanel: (storageTitle) => {
-        if (!homePanelsListIncludes(this.cachedHiddenPanelsList, storageTitle)) {
-          this.cachedHiddenPanelsList.push(storageTitle);
-          trySetItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(this.cachedHiddenPanelsList));
-          logActivity(
-            'settings',
-            `Homepage panel hidden: "${storageTitle}" (${this.cachedHiddenPanelsList.length} hidden)`,
-          );
-          window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
-        }
+      onHidePanel: (key) => {
+        setHomePanelHidden(key, true);
+        this.updateCachedLists();
       },
+      onEdit: openHomeEdit,
+      isEditing: isEditingHome,
     });
+    // Save reference so event listeners can call it without recreating it
+    this._syncVisibility = () => {
+      syncPanels();
+      applyHomeLayout();
+    };
 
     this._syncVisibility();
     setTimeout(this._syncVisibility, 500);
     setTimeout(this._syncVisibility, 1500);
+    openHomeEditFromUrl();
   }
 
   showAllCreatorTabs() {

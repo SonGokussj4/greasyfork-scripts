@@ -54,11 +54,11 @@ export const MENU_CONFIG = [
         storageKey: 'cc_hide_home_panels',
         defaultValue: true,
         requiresLogin: false,
-        label: 'Domácí stránka - skryté panely',
+        label: 'Domácí stránka - panely',
         tooltip: '',
         infoIcon: {
           url: 'https://i.imgur.com/HkXrw6N.png',
-          text: 'Skryje nechtěné sekce na domovské stránce.\n\n👉 Klikni pro ukázku',
+          text: 'Panely na hlavní stránce lze skrýt a přesunout.\n\n👉 Klikni pro ukázku',
         },
         eventName: 'cc-hidden-panels-updated',
         groupToggleId: 'cc-hide-panels-group-toggle',
@@ -66,6 +66,7 @@ export const MENU_CONFIG = [
         collapsedKey: 'cc_hide_panels_collapsed',
         callback: 'updateHidePanelsUI',
         childrenHtml: `
+            <button type="button" id="cc-edit-home-btn" class="cc-button cc-button-red cc-button-small" style="width: 100%; margin-bottom: 8px;" title="Přesunout, skrýt nebo vrátit panely přímo na hlavní stránce">Upravit hlavní stránku</button>
             <div class="cc-form-field">
                 <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 4px;">
                     <span title="Zde se zobrazují skryté panely. Pro jejich obnovení klikněte na křížek.">Skryté sekce:</span>
