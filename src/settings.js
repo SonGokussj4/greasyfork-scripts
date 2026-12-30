@@ -1,5 +1,6 @@
 import htmlContent from './settings-button-content.html';
 import { initializeRatingsLoader } from './ratings-loader.js';
+import { initializeReviewsLoader } from './reviews-loader.js';
 import { initializeRatingsSync, performCloudSync } from './ratings-sync.js';
 import { clearRatingsCheckReport, initializeRatingsCheckAlerts } from './ratings-check.js';
 import { deleteAllDataFromIndexedDB, trySetItem } from './storage.js';
@@ -20,6 +21,8 @@ import {
   HOVER_PREVIEW_SETTINGS_CHANGED_EVENT,
   INDEXED_DB_NAME,
   RATINGS_STORE_NAME,
+  REVIEWS_STORE_NAME,
+  REVIEWS_UPDATED_EVENT,
   FILM_ACTIONS_HIDE_KEY,
   CREATOR_ONE_LINE_UPDATED_EVENT,
   MY_DISCUSSIONS_HIDDEN_LIST_KEY,
@@ -667,6 +670,7 @@ async function addSettingsButton() {
 
   initializeVersionUi(settingsButton).catch(() => undefined);
   initializeRatingsLoader(settingsButton);
+  initializeReviewsLoader(settingsButton);
   initializeRatingsSync(settingsButton, getCurrentUserSlug);
 
   const cacheSelect = queryMenu('#cc-hover-preview-cache-hours');
@@ -1022,36 +1026,48 @@ async function addSettingsButton() {
     showSettingsInfoToast('Všechna nastavení byla vrácena na výchozí hodnoty.');
   });
 
-  const dbDeleteBtn = settingsButton.querySelector('#cc-maint-clear-db-btn');
-  if (dbDeleteBtn) {
-    dbDeleteBtn.addEventListener('click', async () => {
-      if (!confirm('Opravdu smazat uložená hodnocení z tohoto prohlížeče? Na ČSFD zůstanou a půjdou znovu načíst.')) return;
-      const originalText = dbDeleteBtn.textContent;
+  const bindStoreDeleteButton = (selector, { storeName, question, deletedEvent, logText, doneText }) => {
+    const deleteBtn = settingsButton.querySelector(selector);
+    deleteBtn?.addEventListener('click', async () => {
+      if (!confirm(question)) return;
+      const originalText = deleteBtn.textContent;
 
-      dbDeleteBtn.textContent = 'Mažu...';
-      dbDeleteBtn.style.opacity = '0.5';
-      dbDeleteBtn.style.pointerEvents = 'none';
+      deleteBtn.textContent = 'Mažu...';
+      deleteBtn.style.opacity = '0.5';
+      deleteBtn.style.pointerEvents = 'none';
 
       try {
-        await deleteAllDataFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME);
-        logActivity('ratings', 'All stored ratings deleted (maintenance)', 'warn');
+        await deleteAllDataFromIndexedDB(INDEXED_DB_NAME, storeName);
+        logActivity('ratings', logText, 'warn');
         invalidateRatingsModalCache();
-        window.dispatchEvent(
-          new CustomEvent('cc-ratings-updated', {
-            detail: { skipSync: true },
-          }),
-        );
-        showSettingsInfoToast('Uložená hodnocení byla smazána.');
+        window.dispatchEvent(new CustomEvent(deletedEvent, { detail: { skipSync: true } }));
+        showSettingsInfoToast(doneText);
       } catch (error) {
-        console.error('[CC] Failed to clear ratings store:', error);
-        showSettingsInfoToast('Smazání uložených hodnocení selhalo.');
+        console.error(`[CC] Failed to clear the ${storeName} store:`, error);
+        showSettingsInfoToast('Smazání se nepovedlo.');
       } finally {
-        dbDeleteBtn.textContent = originalText;
-        dbDeleteBtn.style.opacity = '';
-        dbDeleteBtn.style.pointerEvents = '';
+        deleteBtn.textContent = originalText;
+        deleteBtn.style.opacity = '';
+        deleteBtn.style.pointerEvents = '';
       }
     });
-  }
+  };
+
+  bindStoreDeleteButton('#cc-maint-clear-db-btn', {
+    storeName: RATINGS_STORE_NAME,
+    question: 'Opravdu smazat uložená hodnocení z tohoto prohlížeče? Na ČSFD zůstanou a půjdou znovu načíst.',
+    deletedEvent: 'cc-ratings-updated',
+    logText: 'All stored ratings deleted (maintenance)',
+    doneText: 'Uložená hodnocení byla smazána.',
+  });
+  bindStoreDeleteButton('#cc-maint-clear-reviews-btn', {
+    storeName: REVIEWS_STORE_NAME,
+    question:
+      'Opravdu smazat uložené recenze z tohoto prohlížeče? Recenze, které už na ČSFD nejsou, tím ztratíte natrvalo. Ostatní půjdou znovu načíst.',
+    deletedEvent: REVIEWS_UPDATED_EVENT,
+    logText: 'All stored reviews deleted (maintenance)',
+    doneText: 'Uložené recenze byly smazány.',
+  });
 
   let localStorageModal;
   const ensureLocalStorageModal = () => {
@@ -1389,6 +1405,10 @@ async function addSettingsButton() {
   });
 
   initializeSettingsMenuHover(settingsButton);
+
+  window.addEventListener(REVIEWS_UPDATED_EVENT, () => {
+    refreshRatingsTable().catch((err) => console.error('[CC] Failed to refresh the ratings table:', err));
+  });
 
   let autoSyncTimeout;
   window.addEventListener('cc-ratings-updated', (e) => {

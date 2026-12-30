@@ -17,6 +17,7 @@ import {
 import { installClickLogging } from './activity-log-clicks.js';
 import { applyMyDiscussions } from './my-discussions.js';
 import { applyCreatorOneLine } from './creator-filmography.js';
+import { initializeReviewBackup } from './reviews-page.js';
 import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './review-draft.js';
 
 /** Short page description for the log, e.g. "film /film/410649/recenze/" (no user names, see activity-log.js). */
@@ -113,6 +114,7 @@ function describePage(csfd) {
   await runLogged('feature', 'link icons', () => csfd.addConfiguredLinkIcons());
   await runLogged('feature', 'hover previews', () => initializeHoverPreviews());
   await runLogged('feature', 'review draft autosave', () => initializeReviewDraftAutosave());
+  await runLogged('feature', 'review backup', () => initializeReviewBackup());
 
   // CSFD loads some page sections asynchronously (Nette snippets, TV-tips table,
   // etc.).  Re-run addStars once the page is fully loaded and once more a bit

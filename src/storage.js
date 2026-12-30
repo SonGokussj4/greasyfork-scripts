@@ -1,4 +1,4 @@
-import { HOVER_PREVIEW_CACHE_GROUP_PREFIX } from './config.js';
+import { HOVER_PREVIEW_CACHE_GROUP_PREFIX, RATINGS_STORE_NAME, REVIEWS_STORE_NAME } from './config.js';
 
 // Cache for the IndexedDB instance to avoid multiple openings of the same database during the session.
 let dbInstance = null;
@@ -83,6 +83,13 @@ export async function getSettings(settingsName = 'CSFD-Compare-settings', defaul
   }
 }
 
+/** Creates every store the script uses, so the one shared connection never lacks one. */
+function createMissingStores(db, storeName) {
+  for (const name of new Set([RATINGS_STORE_NAME, REVIEWS_STORE_NAME, storeName])) {
+    if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
+  }
+}
+
 export async function initIndexedDB(dbName, storeName) {
   // Singleton pattern: if the database instance is already initialized, return it immediately.
   if (dbInstance) return dbInstance;
@@ -91,26 +98,20 @@ export async function initIndexedDB(dbName, storeName) {
     const openRequest = indexedDB.open(dbName);
 
     openRequest.onupgradeneeded = function (event) {
-      const db = event.target.result;
-      if (!db.objectStoreNames.contains(storeName)) {
-        db.createObjectStore(storeName, { keyPath: 'id' });
-      }
+      createMissingStores(event.target.result, storeName);
     };
 
     openRequest.onsuccess = function () {
       const db = openRequest.result;
 
-      // Handle the situation where the database opened, but the store doesn't exist yet
-      if (!db.objectStoreNames.contains(storeName)) {
+      // Handle the situation where the database opened, but a store doesn't exist yet
+      if (![RATINGS_STORE_NAME, REVIEWS_STORE_NAME, storeName].every((name) => db.objectStoreNames.contains(name))) {
         const nextVersion = db.version + 1;
         db.close(); // We must close the old connection before forcing an upgrade
 
         const upgradeRequest = indexedDB.open(dbName, nextVersion);
         upgradeRequest.onupgradeneeded = function (event) {
-          const upgradedDb = event.target.result;
-          if (!upgradedDb.objectStoreNames.contains(storeName)) {
-            upgradedDb.createObjectStore(storeName, { keyPath: 'id' });
-          }
+          createMissingStores(event.target.result, storeName);
         };
         upgradeRequest.onsuccess = function () {
           resolve(configureDbInstance(upgradeRequest.result));
@@ -161,6 +162,11 @@ export async function getAllFromIndexedDB(dbName, storeName) {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
+}
+
+export async function getItemFromIndexedDB(dbName, storeName, id) {
+  const db = await initIndexedDB(dbName, storeName);
+  return await idbRequestToPromise(db.transaction(storeName, 'readonly').objectStore(storeName).get(id));
 }
 
 export async function deleteItemFromIndexedDB(dbName, storeName, id) {

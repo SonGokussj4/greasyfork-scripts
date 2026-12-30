@@ -115,8 +115,17 @@
                                 </svg></span>
                             <span>Načíst spočtené</span>
                         </button>
+                        <button id="cc-load-reviews-btn" class="cc-button cc-button-outline cc-button-iconed"
+                            title="Zazálohuje vaše recenze z ČSFD do lokální databáze, najdete je v tabulce a v exportu. Kdykoli lze zastavit. Shift+klik: projde všechny stránky, i kvůli starším upraveným recenzím.">
+                            <span class="cc-button-icon" aria-hidden="true"><svg width="14" height="14"
+                                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                                    stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"></path>
+                                </svg></span>
+                            <span>Načíst recenze</span>
+                        </button>
                         <button id="cc-open-ratings-table-btn"
-                            class="cc-button cc-button-outline cc-button-iconed cc-span-all"
+                            class="cc-button cc-button-outline cc-button-iconed"
                             title="Otevře přehlednou tabulku všech vašich hodnocení s vyhledáváním, filtrováním a řazením.">
                             <span class="cc-button-icon" aria-hidden="true"><svg width="14" height="14"
                                     viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -128,7 +137,7 @@
                                     <line x1="3" y1="12" x2="3.01" y2="12"></line>
                                     <line x1="3" y1="18" x2="3.01" y2="18"></line>
                                 </svg></span>
-                            <span>Tabulka všech hodnocení</span>
+                            <span>Tabulka hodnocení</span>
                             <span class="cc-ratings-check-alert" hidden
                                 title="Poslední kontrola hodnocení našla rozdíl. Detail v tabulce pod tlačítkem Kontrola.">!</span>
                         </button>
@@ -187,6 +196,11 @@
                             id="cc-maint-clear-db-btn"
                             title="Smaže lokální CC hodnocení (IndexedDB). CSFD.cz hodnocení zůstanou nedotčena.">
                             Smazat DB
+                        </button>
+                        <button type="button" class="cc-button cc-button-red cc-button-small cc-dev-only"
+                            id="cc-maint-clear-reviews-btn"
+                            title="Smaže uložené recenze (IndexedDB). Recenze na ČSFD zůstanou nedotčeny.">
+                            Smazat recenze
                         </button>
 
                         <div style="flex-grow: 1;"></div>

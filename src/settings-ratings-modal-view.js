@@ -13,6 +13,8 @@ import { escapeHtml, formatRatingStarsText } from './utils.js';
 
 const SORT_INDICATORS = Object.freeze({ idle: '↕', asc: '▲', desc: '▼' });
 
+const REVIEW_TOOLTIP_LENGTH = 200;
+
 const OPEN_CHECK_WINDOW = '.cc-ratings-check-overlay.visible';
 
 const COLUMNS = [
@@ -27,7 +29,10 @@ const SEARCH_FIELDS = [
   ['name', 'Název'],
   ['local', 'Český / slovenský název'],
   ['parent', 'Název seriálu'],
+  ['review', 'Text recenze'],
 ];
+// Words in reviews would bury the title, so searching them is the user's choice.
+const DEFAULT_SEARCH_FIELDS = ['name', 'local', 'parent'];
 
 const TYPE_OPTIONS = [
   ['movie', 'Film'],
@@ -39,6 +44,11 @@ const TYPE_OPTIONS = [
 const RATING_OPTIONS = [
   ...[5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map((rating) => [String(rating), formatRatingStarsText(rating)]),
   ['0', 'Odpad!'],
+];
+
+const REVIEW_OPTIONS = [
+  ['with', 'S recenzí'],
+  ['without', 'Bez recenze'],
 ];
 
 const RATING_LABELS = Object.fromEntries(RATING_OPTIONS);
@@ -54,6 +64,12 @@ const DETAILS_ICON = `
 const LINK_ICON = `
   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
     <path d="M9 8H6.5C5.1 8 4 9.1 4 10.5V17.5C4 18.9 5.1 20 6.5 20H13.5C14.9 20 16 18.9 16 17.5V15M10 14L20 4M14 4H20V10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+`;
+
+const REVIEW_ICON = `
+  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <path d="M20 15.5A1.5 1.5 0 0 1 18.5 17H8L4 21V5.5A1.5 1.5 0 0 1 5.5 4H18.5A1.5 1.5 0 0 1 20 5.5ZM8 8.5H16M8 12.5H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 `;
 
@@ -89,6 +105,14 @@ function buildDropdownHtml(name, label, menuHtml) {
     </div>`;
 }
 
+/** The icon opens the detail with the review; its tooltip shows how the review starts. */
+function buildReviewButtonHtml(row, rowIndex) {
+  if (!row.review) return '';
+  const { text, date } = row.review;
+  const start = text.length > REVIEW_TOOLTIP_LENGTH ? `${text.slice(0, REVIEW_TOOLTIP_LENGTH).trimEnd()}…` : text;
+  return `<button type="button" class="cc-ratings-table-review-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit recenzi" title="${escapeHtml(`Recenze ${date}\n${start}`)}">${REVIEW_ICON}</button>`;
+}
+
 function buildRowHtml(row, rowIndex) {
   const name = escapeHtml(row.name || 'Bez názvu');
   const link = (className, content, attributes = '') =>
@@ -102,13 +126,14 @@ function buildRowHtml(row, rowIndex) {
         <div class="cc-ratings-table-name-row">
           <span class="cc-ratings-square ${row.ratingSquareClass} ${computedClass}" aria-hidden="true"></span>
           ${row.url ? link('cc-ratings-table-name-link', name) : `<span class="cc-ratings-table-name-link">${name}</span>`}
+          ${buildReviewButtonHtml(row, rowIndex)}
           <button type="button" class="cc-ratings-table-details-btn cc-script-link-btn" data-row-index="${rowIndex}" aria-label="Zobrazit detail" title="Zobrazit detail">${DETAILS_ICON}</button>
           ${row.url ? link('cc-ratings-table-link-icon cc-script-link-btn', LINK_ICON, ' aria-label="Otevřít na ČSFD" title="Otevřít na ČSFD"') : ''}
         </div>
       </td>
       <td class="cc-ratings-table-type">${escapeHtml(row.typeDisplay)}</td>
       <td class="cc-ratings-table-year">${Number.isFinite(row.yearValue) ? row.yearValue : '—'}</td>
-      <td class="cc-ratings-table-rating ${row.ratingIsOdpad ? 'is-odpad' : ''} ${computedClass}">${escapeHtml(row.ratingText)}${emptyStars}</td>
+      <td class="cc-ratings-table-rating ${row.ratingIsOdpad ? 'is-odpad' : ''} ${row.isUnrated ? 'is-unrated' : ''} ${computedClass}">${escapeHtml(row.ratingText)}${emptyStars}</td>
       <td class="cc-ratings-table-date">${escapeHtml(row.date || '—')}</td>
     </tr>`;
 }
@@ -160,7 +185,7 @@ const isWholeYear = (from, to) => from % 10000 === 101 && to - from === 1130;
 function loadSearchFields() {
   const saved = (localStorage.getItem(RATINGS_TABLE_SEARCH_FIELDS_KEY) || '').split(',');
   const fields = SEARCH_FIELDS.map(([value]) => value).filter((value) => saved.includes(value));
-  return new Set(fields.length ? fields : SEARCH_FIELDS.map(([value]) => value));
+  return new Set(fields.length ? fields : DEFAULT_SEARCH_FIELDS);
 }
 
 function createRatingsTableModal() {
@@ -188,6 +213,7 @@ function createRatingsTableModal() {
         </div>
         ${buildDropdownHtml('types', 'Typ', buildCheckboxesHtml(TYPE_OPTIONS))}
         ${buildDropdownHtml('ratings', 'Hodnocení', buildCheckboxesHtml(RATING_OPTIONS))}
+        ${buildDropdownHtml('reviews', 'Recenze', buildCheckboxesHtml(REVIEW_OPTIONS))}
         ${buildDropdownHtml('year', 'Rok filmu', buildRangeHtml(YEAR_INPUT, 'Jen „od“ = novější, jen „do“ = starší.', 'Celé desetiletí jedním klikem, víc dvěma (od a do)'))}
         ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml(DATE_INPUT, 'Stačí vyplnit jen jednu stranu, třeba 24/12/2025.', 'Celý rok jedním klikem, víc let dvěma (od a do)'))}
       </div>
@@ -238,6 +264,7 @@ function getRatingsTableModal() {
       search: '',
       types: new Set(),
       ratings: new Set(),
+      reviews: new Set(),
       yearFrom: 0,
       yearTo: 0,
       dateFrom: 0,
@@ -257,6 +284,7 @@ function getRatingsTableModal() {
   const getActiveFilters = () => [
     ...TYPE_OPTIONS.filter(([value]) => state.types.has(value)).map(([value, label]) => ['types', value, label]),
     ...RATING_OPTIONS.filter(([value]) => state.ratings.has(value)).map(([value, label]) => ['ratings', value, label]),
+    ...REVIEW_OPTIONS.filter(([value]) => state.reviews.has(value)).map(([value, label]) => ['reviews', value, label]),
     ...(state.yearFrom || state.yearTo
       ? [['year', '', `Rok filmu ${formatRange(state.yearFrom, state.yearTo)}`]]
       : []),
@@ -301,6 +329,7 @@ function getRatingsTableModal() {
     syncCheckboxes('fields', state.fields);
     syncCheckboxes('types', state.types, result.typeCounts);
     syncCheckboxes('ratings', state.ratings, result.ratingCounts);
+    syncCheckboxes('reviews', state.reviews, result.reviewCounts);
     syncQuickButtons('year', result.decadeCounts, (decade) => [decade, decade + 9]);
     syncQuickButtons('date', result.ratedYearCounts, (year) => [year * 10000 + 101, year * 10000 + 1231]);
 
@@ -309,10 +338,12 @@ function getRatingsTableModal() {
       button.firstElementChild.textContent = value ? `${label}: ${value}` : label;
       button.classList.toggle('is-active', Boolean(value));
     };
-    const isSearchNarrowed = state.fields.size < SEARCH_FIELDS.length;
-    setButton('fields', 'Kde hledat', isSearchNarrowed ? state.fields.size : '');
+    const isDefaultSearch =
+      state.fields.size === DEFAULT_SEARCH_FIELDS.length && DEFAULT_SEARCH_FIELDS.every((field) => state.fields.has(field));
+    setButton('fields', 'Kde hledat', isDefaultSearch ? '' : state.fields.size);
     setButton('types', 'Typ', state.types.size);
     setButton('ratings', 'Hodnocení', state.ratings.size);
+    setButton('reviews', 'Recenze', state.reviews.size);
     // The chips below show the range; here it would not fit.
     for (const name of ['year', 'date']) {
       dropdowns[name].button.classList.toggle('is-active', Boolean(state[`${name}From`] || state[`${name}To`]));
@@ -541,7 +572,7 @@ function getRatingsTableModal() {
   });
 
   tbody.addEventListener('click', (event) => {
-    const row = state.visibleRows[event.target.closest('.cc-ratings-table-details-btn')?.dataset.rowIndex];
+    const row = state.visibleRows[event.target.closest('[data-row-index]')?.dataset.rowIndex];
     if (row) detailsController.open(row);
   });
 

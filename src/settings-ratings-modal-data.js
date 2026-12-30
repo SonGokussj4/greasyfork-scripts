@@ -32,7 +32,8 @@ function normalizeModalType(rawType) {
   return { key: 'movie', label: TYPE_LABELS.movie };
 }
 
-function formatRatingForModal(ratingValue, isDeleted) {
+function formatRatingForModal(ratingValue, isDeleted, isUnrated) {
+  if (isUnrated) return { text: '—', bucket: 'none', isOdpad: false };
   if (isDeleted) return { text: 'SMAZÁNO', bucket: 'unknown', isOdpad: false };
   if (!Number.isFinite(ratingValue)) return { text: 'Odpad!', bucket: '0', isOdpad: true };
   if (ratingValue === 0) return { text: 'Odpad!', bucket: '0', isOdpad: true };
@@ -76,15 +77,26 @@ function buildTypeDisplay(record, { key, label }) {
   return isPartOfSeries && record.seriesToken ? `${label} · ${record.seriesToken}` : label;
 }
 
-export function toModalRows(records, baseOrigin = globalThis.location?.origin || '') {
+/**
+ * Rows for the table: every rating with the user's review of the same title, then the reviewed
+ * titles without a rating.
+ */
+export function toModalRows(records, baseOrigin = globalThis.location?.origin || '', reviews = []) {
   if (!Array.isArray(records)) return [];
 
-  return records.map((record) => {
+  const reviewsByMovieId = new Map(reviews.map((review) => [review.movieId, review]));
+  const ratedIds = new Set(records.filter((record) => record.deleted !== true).map((record) => record.movieId));
+  const unratedReviews = reviews.filter((review) => !ratedIds.has(review.movieId));
+
+  return [...records, ...unratedReviews.map((review) => ({ ...review, date: '', deleted: false }))].map((record, index) => {
+    const isUnrated = index >= records.length;
+    // A deleted rating leaves the review to its own row, which is not hidden with the deleted ones.
+    const review = record.deleted === true ? undefined : reviewsByMovieId.get(record.movieId);
     const normalizedType = normalizeModalType(record.type);
     const typeDisplay = buildTypeDisplay(record, normalizedType);
     const parsedYear = Number.parseInt(record.year, 10);
     const ratingValue = Number.isFinite(record.rating) ? record.rating : NaN;
-    const formattedRating = formatRatingForModal(ratingValue, record.deleted === true);
+    const formattedRating = formatRatingForModal(ratingValue, record.deleted === true, isUnrated);
 
     return {
       name: (record.name || '').trim(),
@@ -101,10 +113,13 @@ export function toModalRows(records, baseOrigin = globalThis.location?.origin ||
       dateSortValue: parseCzechDateToSortableValue(record.date),
       isComputed: record.computed === true,
       isDeleted: record.deleted === true,
+      isUnrated,
+      review: review && { text: review.text, date: review.date, isDeleted: review.deleted === true },
       searchText: {
         name: normalizeRatingsSearchText(record.name),
         local: slugToSearchText(record.url),
         parent: slugToSearchText(record.parentName),
+        review: normalizeRatingsSearchText(review?.text),
       },
       rawRecord: record,
     };
@@ -114,7 +129,7 @@ export function toModalRows(records, baseOrigin = globalThis.location?.origin ||
 function isInScope(row, scope) {
   if (scope === 'deleted') return row.isDeleted;
   if (row.isDeleted) return false;
-  if (scope === 'direct') return !row.isComputed;
+  if (scope === 'direct') return !row.isComputed && !row.isUnrated;
   if (scope === 'computed') return row.isComputed;
   return true;
 }
@@ -181,18 +196,21 @@ export function parseDate(text) {
   return isReal ? year * 10000 + month * 100 + day : 0;
 }
 
+const getReviewKey = (row) => (row.review ? 'with' : 'without');
+
 /**
  * Filters the rows in one pass (their order is kept) and counts what the filter menus offer. The
  * count next to an option says how many rows it would show with all the other filters applied.
  */
 export function filterRatingsRows(
   rows,
-  { scope = 'all', search = '', fields = ['name', 'local', 'parent'], types, ratings, yearFrom, yearTo, dateFrom, dateTo },
+  { scope = 'all', search = '', fields = ['name', 'local', 'parent'], types, ratings, reviews, yearFrom, yearTo, dateFrom, dateTo },
 ) {
   const { test: matchesSearch, isInvalid: isSearchInvalid } = compileSearch(search, fields);
   const facets = [
     { counts: {}, getKey: (row) => row.typeKey, test: (row) => !types?.size || types.has(row.typeKey) },
     { counts: {}, getKey: (row) => row.ratingBucket, test: (row) => !ratings?.size || ratings.has(row.ratingBucket) },
+    { counts: {}, getKey: getReviewKey, test: (row) => !reviews?.size || reviews.has(getReviewKey(row)) },
     {
       counts: {},
       getKey: (row) => Math.floor(row.yearValue / 10) * 10,
@@ -207,6 +225,7 @@ export function filterRatingsRows(
   const visible = [];
   let scopeCount = 0;
   let ratingSum = 0;
+  let ratedCount = 0;
 
   for (const row of rows) {
     if (!isInScope(row, scope)) continue;
@@ -222,16 +241,18 @@ export function filterRatingsRows(
     if (failed.length) continue;
     visible.push(row);
     ratingSum += row.ratingValue || 0;
+    if (!row.isUnrated) ratedCount += 1;
   }
 
-  const [typeCounts, ratingCounts, decadeCounts, ratedYearCounts] = facets.map((facet) => facet.counts);
+  const [typeCounts, ratingCounts, reviewCounts, decadeCounts, ratedYearCounts] = facets.map((facet) => facet.counts);
   return {
     rows: visible,
     scopeCount,
-    average: visible.length && scope !== 'deleted' ? ratingSum / visible.length : NaN,
+    average: ratedCount && scope !== 'deleted' ? ratingSum / ratedCount : NaN,
     isSearchInvalid,
     typeCounts,
     ratingCounts,
+    reviewCounts,
     decadeCounts,
     ratedYearCounts,
   };
@@ -267,8 +288,26 @@ function csvEscape(value) {
   return `"${(value != null ? String(value) : '').replace(/"/g, '""')}"`;
 }
 
+function getCsvStatus(row) {
+  if (row.isUnrated) return 'unrated';
+  if (row.isDeleted) return 'deleted';
+  return row.isComputed ? 'computed' : 'direct';
+}
+
 export function createRatingsCsv(rows) {
-  const header = ['Název', 'Typ', 'Rok', 'Hodnocení', 'Datum hodnocení', 'URL', 'movieID', 'Stav'];
+  // The review is by far the longest value: it stays the last column, whatever else is added.
+  const header = [
+    'Název',
+    'Typ',
+    'Rok',
+    'Hodnocení',
+    'Datum hodnocení',
+    'URL',
+    'movieID',
+    'Stav',
+    'Datum recenze',
+    'Recenze',
+  ];
   const lines = [header.map(csvEscape).join(',')];
 
   for (const row of rows) {
@@ -285,7 +324,9 @@ export function createRatingsCsv(rows) {
         row.date,
         row.rawRecord?.fullUrl || row.url || '',
         row.rawRecord?.movieId || '',
-        row.isDeleted ? 'deleted' : row.isComputed ? 'computed' : 'direct',
+        getCsvStatus(row),
+        row.review?.date,
+        row.review?.text,
       ]
         .map(csvEscape)
         .join(','),

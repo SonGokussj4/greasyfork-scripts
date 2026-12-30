@@ -172,4 +172,34 @@ describe('settings ratings modal data helpers', () => {
     expect(csv).toContain('"computed"');
     expect(csv).toContain('"123"');
   });
+
+  test('reviews: joined to ratings, own rows for unrated titles, last columns of the CSV', () => {
+    const review = (movieId, text, extra = {}) => ({ movieId, name: `R${movieId}`, type: 'movie', text, date: '01.02.2020', ...extra });
+    const rows = toModalRows(
+      [
+        { movieId: 1, name: 'Rated', type: 'movie', rating: 4, date: '03.03.2023' },
+        { movieId: 2, name: 'Plain', type: 'movie', rating: 2 },
+        { movieId: 3, name: 'Unrated later', type: 'movie', rating: null, deleted: true },
+      ],
+      'https://www.csfd.cz',
+      [review(1, 'Žlutý "kůň"\ndruhý řádek'), review(3, 'Zůstala'), review(4, 'Smazaná', { deleted: true })],
+    );
+
+    expect(names(rows, {})).toEqual(['Rated', 'Plain', 'R3', 'R4']);
+    expect(names(rows, { scope: 'direct' })).toEqual(['Rated', 'Plain']);
+    expect(names(rows, { scope: 'deleted' })).toEqual(['Unrated later']);
+    expect(names(rows, { reviews: new Set(['with']) })).toEqual(['Rated', 'R3', 'R4']);
+    expect(names(rows, { reviews: new Set(['without']) })).toEqual(['Plain']);
+    expect(names(rows, { search: 'zluty', fields: ['review'] })).toEqual(['Rated']);
+    expect(names(rows, { search: 'zluty' })).toEqual([]);
+    const result = filterRatingsRows(rows, {});
+    expect(result.average).toBe(3);
+    expect(result.reviewCounts).toEqual({ with: 3, without: 1 });
+
+    const lines = createRatingsCsv(rows).split('\r\n');
+    expect(lines[0].endsWith('"Stav","Datum recenze","Recenze"')).toBe(true);
+    expect(lines[1].endsWith('"direct","01.02.2020","Žlutý ""kůň""\ndruhý řádek"')).toBe(true);
+    expect(lines[2].endsWith('"direct","",""')).toBe(true);
+    expect(lines[4]).toContain('"R3","Film","","","",');
+  });
 });

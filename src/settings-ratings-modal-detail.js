@@ -38,6 +38,7 @@ function createDetailGroup(label, rows) {
 }
 
 function createStatusValue(row, record) {
+  if (row?.isUnrated) return 'Bez hodnocení';
   if (row?.isDeleted) return 'Smazané hodnocení';
   if (row?.isComputed) return 'Spočtené hodnocení';
   if (record?.computed === true) return 'Spočtené hodnocení';
@@ -64,6 +65,8 @@ function buildGroupedDetailItems(row) {
     'userSlug',
     'lastUpdate',
     'seriesToken',
+    'text',
+    'deleted',
   ]);
 
   const groups = [
@@ -74,6 +77,11 @@ function buildGroupedDetailItems(row) {
       { key: 'Hodnocení', value: row?.ratingText || formatRecordValue(record.rating) },
       { key: 'Ohodnoceno', value: row?.date || record.date || '' },
       { key: 'Stav', value: createStatusValue(row, record) },
+    ]),
+    createDetailGroup('Recenze', [
+      { key: 'Datum', value: row?.review?.date },
+      { key: 'Stav', value: row?.review?.isDeleted ? 'Na ČSFD už není, tohle je uložená kopie' : '' },
+      { key: 'Text', value: row?.review?.text },
     ]),
     createDetailGroup('Odkazy a vazby', [
       { key: 'ČSFD URL', value: row?.url || record.fullUrl || record.url || '' },

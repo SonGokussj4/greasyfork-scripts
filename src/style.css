@@ -1681,6 +1681,10 @@ body.cc-version-info-open {
     flex: 0 0 134px;
 }
 
+.cc-ratings-table-modal .cc-rt-drop[data-drop="reviews"] {
+    flex: 0 0 110px;
+}
+
 .cc-ratings-table-modal .cc-rt-drop[data-drop="year"] {
     flex: 0 0 104px;
 }
@@ -2102,6 +2106,7 @@ body.cc-version-info-open {
 }
 
 .cc-ratings-table-modal .cc-ratings-table-link-icon,
+.cc-ratings-table-modal .cc-ratings-table-review-btn,
 .cc-ratings-table-modal .cc-ratings-table-details-btn {
     display: inline-flex;
     align-items: center;
@@ -2118,6 +2123,7 @@ body.cc-version-info-open {
 }
 
 .cc-ratings-table-modal .cc-ratings-table-link-icon:hover,
+.cc-ratings-table-modal .cc-ratings-table-review-btn:hover,
 .cc-ratings-table-modal .cc-ratings-table-details-btn:hover {
     border-color: #999;
     color: var(--cc-color-red);
@@ -2151,6 +2157,11 @@ body.cc-version-info-open {
 
 .cc-ratings-table-modal .cc-ratings-table-rating.is-computed {
     color: #000;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-rating.is-unrated {
+    color: inherit;
+    letter-spacing: 0;
 }
 
 .cc-ratings-table-modal .cc-ratings-square {
@@ -4535,7 +4546,7 @@ article.article-forum:target {
 }
 
 /* Phones: the date goes under the stars, so the name has room; the filters and the detail have type and year. */
-@media (max-width: 700px) {
+@media (max-width: 730px) {
     .cc-ratings-table-modal .cc-ratings-table {
         display: block;
         min-width: 0;
@@ -4650,6 +4661,44 @@ article.article-forum:target {
     }
 }
 
+/* Next to all the filters the search field would be too short. */
+@media (min-width: 841px) and (max-width: 960px) {
+    .cc-ratings-table-modal .cc-rt-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .cc-ratings-table-modal .cc-rt-search {
+        flex-basis: 100%;
+    }
+
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop {
+        flex-grow: 1;
+    }
+
+    .cc-ratings-table-modal .cc-rt-drop[data-drop="types"] .cc-rt-menu {
+        right: auto;
+        left: 0;
+    }
+}
+
+/* Both buttons open the same detail; the title needs the space more. */
+@media (max-width: 760px) {
+    .cc-ratings-table-modal .cc-ratings-table-review-btn + .cc-ratings-table-details-btn {
+        display: none;
+    }
+}
+
+/* A tablet has room for all the filters in one row. */
+@media (min-width: 700px) and (max-width: 840px) {
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop {
+        flex-basis: 0;
+    }
+
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop[data-drop="ratings"] {
+        flex-grow: 1.3;
+    }
+}
+
 /* On a low screen the rows need the space; the rating menu has the same counts. */
 @media (max-width: 960px) and (max-height: 620px) {
     .cc-ratings-table-modal .cc-rt-histogram {
@@ -4694,6 +4743,7 @@ article.article-forum:target {
 
 @media (pointer: coarse) {
     .cc-ratings-table-modal .cc-ratings-table-link-icon,
+    .cc-ratings-table-modal .cc-ratings-table-review-btn,
     .cc-ratings-table-modal .cc-ratings-table-details-btn {
         width: 28px;
         height: 28px;
