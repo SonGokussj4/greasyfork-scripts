@@ -31,6 +31,7 @@ import {
   SHOW_RATINGS_IN_REVIEWS_KEY,
   SHOW_RATINGS_KEY,
   SHOW_RATINGS_SECTION_COLLAPSED_KEY,
+  SHOW_REVIEW_ICONS_KEY,
 } from './config.js';
 import { getLinkIconSettingsItems } from './link-icons.js';
 import { getFilmActionSettingsItems } from './film-actions.js';
@@ -207,6 +208,19 @@ export const MENU_CONFIG = [
         collapsedKey: SHOW_RATINGS_SECTION_COLLAPSED_KEY,
         callback: 'updateShowRatingsUI',
         childrenItems: [
+          {
+            type: 'toggle',
+            id: 'cc-show-review-icons',
+            storageKey: SHOW_REVIEW_ICONS_KEY,
+            defaultValue: true,
+            label: 'Ikona u filmů s vlastní recenzí',
+            tooltip: '',
+            infoIcon: {
+              text: 'Vedle vlastního hodnocení ukáže ikonu, pokud k filmu existuje vlastní recenze. Recenze je nutné nejdřív načíst: Načíst z ČSFD → Recenze.',
+            },
+            eventName: 'cc-ratings-updated',
+            callback: null,
+          },
           {
             type: 'toggle',
             id: 'cc-show-ratings-in-reviews',

@@ -2993,6 +2993,40 @@ body.cc-menu-open .box-video {
     line-height: 1;
 }
 
+.cc-review-icon {
+    display: inline-flex;
+    margin-left: 4px;
+    color: #777;
+    vertical-align: middle;
+}
+
+/* Film page: next to the stars to click, which stay centred */
+.stars-rating .cc-review-icon {
+    position: absolute;
+    margin: 9px 0 0 6px;
+    font-size: 0;
+}
+
+td.star-rating-only {
+    white-space: nowrap;
+}
+
+.cc-review-icon:first-child {
+    margin-left: 0;
+}
+
+.cc-my-rating-cell .cc-review-icon {
+    margin-right: 5px;
+}
+
+.cc-my-rating-cell .cc-review-icon:last-child {
+    margin-right: 0;
+}
+
+.dark-mode .cc-review-icon {
+    color: #aaa;
+}
+
 .cc-own-rating-inline {
     display: inline;
     white-space: nowrap;

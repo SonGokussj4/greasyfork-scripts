@@ -22,6 +22,7 @@ import {
   matchesCsfdTextVariant,
   normalizeCsfdShowType,
   isOnFavoritesActivityPage,
+  REVIEWS_UPDATED_EVENT,
 } from './config.js';
 import { buildRatingRecordId, reconcileUserRatingRecords } from './ratings-records.js';
 import {
@@ -35,6 +36,7 @@ import { applyHiddenReviewers } from './hidden-reviewers.js';
 import { logActivity, runLogged } from './activity-log.js';
 import * as discussions from './discussions.js';
 import { applyHomeLayout, isOnHomepage, openHomeEdit, openHomeEditFromUrl } from './home-layout.js';
+import { addNativeRatingReviewIcons, createReviewIcon, forgetReviewIcons, prepareReviewIcons } from './review-icons.js';
 import { showSettingsInfoToast } from './ui-utils.js';
 import { createHomePanelsVisibilitySync, migrateHiddenHomePanels, readHiddenHomePanels, setHomePanelHidden } from './home-panels.js';
 import {
@@ -69,6 +71,10 @@ const FILM_SECTION_SUFFIX_REGEX = new RegExp(
 );
 // Links pointing to film sub-sections that are not actual film pages
 const NON_FILM_SECTION_REGEX = new RegExp(String.raw`/(?:${GALLERY_PATHS_PATTERN}|videa?|tvurci|obsahy?)/`, 'i');
+
+function getRowMovieId(row) {
+  return getMovieIdFromUrl(row.querySelector('td.name a[href*="/film/"]').getAttribute('href'));
+}
 
 export class Csfd {
   constructor(pageContent) {
@@ -170,24 +176,30 @@ export class Csfd {
     await runLogged('feature', 'home panels', () => this.initHomePanels());
 
     // LIVE DOM REFRESH LISTENER (Triggered by Settings Menu)
-    window.addEventListener('cc-ratings-updated', async () => {
-      // 1. Wipe what we added; the "Moje" column stays until the new one is ready, so the table does not jump
-      const oldCells = document.querySelectorAll('.cc-my-rating-col, .cc-my-rating-cell');
-      if (!getFeatureState(SHOW_RATINGS_KEY)) oldCells.forEach((el) => el.remove());
-      document.querySelectorAll('.cc-own-rating-inline, .cc-own-rating').forEach((el) => el.remove());
-      document.querySelectorAll('a[data-cc-star-added="true"]').forEach((el) => {
-        delete el.dataset.ccStarAdded;
-      });
+    window.addEventListener('cc-ratings-updated', () => this.redrawRatings());
+    window.addEventListener(REVIEWS_UPDATED_EVENT, () => this.redrawRatings());
+  }
 
-      // 2. Reload your original DB logic
-      const settings = await getSettings(SETTINGSNAME);
-      this.stars = settings?.stars || {};
-      await this.loadStarsFromIndexedDb();
+  /** Reads the ratings and reviews again and draws them anew. */
+  async redrawRatings() {
+    const settings = await getSettings(SETTINGSNAME);
+    this.stars = settings?.stars || {};
+    await this.loadStarsFromIndexedDb();
+    forgetReviewIcons();
+    const filmLinks = Array.from(document.querySelectorAll('a[href*="/film/"]'));
+    await prepareReviewIcons(
+      filmLinks.map((link) => getMovieIdFromUrl(link.getAttribute('href'))),
+      this.getResolvedUserSlug(),
+    );
 
-      // 3. Redraw the stars
-      oldCells.forEach((el) => el.remove());
-      await this.addStars();
+    // Wiped only now: the page does not jump, and what another run drew from the old data meanwhile goes too.
+    document
+      .querySelectorAll('.cc-my-rating-col, .cc-my-rating-cell, .cc-own-rating-inline, .cc-own-rating, .cc-review-icon')
+      .forEach((el) => el.remove());
+    document.querySelectorAll('a[data-cc-star-added="true"]').forEach((el) => {
+      delete el.dataset.ccStarAdded;
     });
+    await this.addStars();
   }
 
   initHomePanels() {
@@ -487,6 +499,7 @@ export class Csfd {
 
   /** ČSFD replaces the rating box after you rate the film; put our additions back. */
   refreshRatingBox() {
+    if (getFeatureState(SHOW_RATINGS_KEY)) this.addNativeReviewIcons();
     if (getFeatureState(RATINGS_ESTIMATE_KEY)) this.ratingsEstimate();
     if (getFeatureState(ADD_RATINGS_DATE_KEY)) this.addRatingsDate();
     if (getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return this.ratingsFromFavorites();
@@ -939,28 +952,19 @@ export class Csfd {
       (row) => row.querySelector('td.name a[href*="/film/"]') && row.querySelector('td.star-rating-only'),
     );
 
+    await prepareReviewIcons(rows.map(getRowMovieId), this.getResolvedUserSlug());
     for (const row of rows) {
       if (row.querySelector('td.cc-my-rating-cell')) continue;
 
       const nameLink = row.querySelector('td.name a[href*="/film/"]');
       const ratingCell = row.querySelector('td.star-rating-only');
       const movieId = getMovieIdFromUrl(nameLink.getAttribute('href'));
-      const ratingRecord = this.stars[movieId];
 
       const myRatingCell = document.createElement('td');
       myRatingCell.className = 'cc-my-rating-cell star-rating-only';
       myRatingCell.style.textAlign = 'right';
 
-      if (ratingRecord && ratingRecord.deleted !== true) {
-        const ratingValue = typeof ratingRecord === 'number' ? ratingRecord : ratingRecord?.rating;
-        const isComputed = ratingRecord?.computed === true;
-        // The 'true' at the end forces the outlined box style
-        const starElement = this.createStarElement(ratingValue, isComputed, ratingRecord?.computedCount, true);
-        if (starElement) {
-          starElement.classList.remove('cc-own-rating');
-          myRatingCell.appendChild(starElement);
-        }
-      }
+      this.fillMyRatingCell(myRatingCell, movieId, true);
       // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
       ratingCell.insertAdjacentElement('afterend', myRatingCell);
     }
@@ -990,6 +994,7 @@ export class Csfd {
 
       if (!rows.length) continue;
 
+      await prepareReviewIcons(rows.map(getRowMovieId), this.getResolvedUserSlug());
       const headerRow = table.querySelector('thead tr');
       if (headerRow && !headerRow.querySelector('.cc-my-rating-col')) {
         const colHeader = document.createElement('th');
@@ -1007,25 +1012,48 @@ export class Csfd {
         const nameLink = row.querySelector('td.name a[href*="/film/"]');
         const ratingCell = row.querySelector('td.star-rating-only');
         const movieId = getMovieIdFromUrl(nameLink.getAttribute('href'));
-        const ratingRecord = this.stars[movieId];
 
         const myRatingCell = document.createElement('td');
         myRatingCell.className = 'cc-my-rating-cell star-rating-only';
         myRatingCell.style.textAlign = 'right';
 
-        if (ratingRecord) {
-          const ratingValue = typeof ratingRecord === 'number' ? ratingRecord : ratingRecord?.rating;
-          const isComputed = ratingRecord?.computed === true;
-          const starElement = this.createStarElement(ratingValue, isComputed, ratingRecord?.computedCount);
-          if (starElement) {
-            starElement.classList.remove('cc-own-rating');
-            myRatingCell.appendChild(starElement);
-          }
-        }
+        this.fillMyRatingCell(myRatingCell, movieId);
         // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
         ratingCell.insertAdjacentElement('afterend', myRatingCell);
       }
     }
+  }
+
+  /** The user's rating of the film with the icon of their review; either may be missing. */
+  createOwnRatingElement(movieId, outlined = false) {
+    const record = this.stars[movieId];
+    const ratingValue = typeof record === 'number' ? record : record?.rating;
+    const stars =
+      record && record.deleted !== true
+        ? this.createStarElement(ratingValue, record.computed === true, record.computedCount, outlined)
+        : undefined;
+    const icon = createReviewIcon(movieId);
+    if (!icon) return stars;
+    if (stars) {
+      stars.append(icon);
+      return stars;
+    }
+
+    const element = document.createElement('span');
+    element.className = 'cc-own-rating';
+    if (outlined) element.classList.add('cc-own-rating-foreign-profile');
+    element.append(icon);
+    return element;
+  }
+
+  fillMyRatingCell(cell, movieId, outlined = false) {
+    const element = this.createOwnRatingElement(movieId, outlined);
+    if (!element) return;
+    element.classList.remove('cc-own-rating');
+    // Before the stars, which are aligned to the right edge of the column.
+    const icon = element.querySelector('.cc-review-icon');
+    if (icon) element.prepend(icon);
+    cell.append(element);
   }
 
   createStarElement(ratingValue, isComputed = false, computedCount = NaN, outlined = false) {
@@ -1171,11 +1199,19 @@ export class Csfd {
     lastTextNode.textContent = `${prefix}${token.replace(/-/g, '\u2011')}${trailingWhitespace}`;
   }
 
+  /** Icons of reviews by the ratings ČSFD shows itself. */
+  async addNativeReviewIcons() {
+    if (this.isOnOtherUserProfilePage()) return;
+    await addNativeRatingReviewIcons(this.getResolvedUserSlug());
+  }
+
   async addStars() {
     if (!getFeatureState(SHOW_RATINGS_KEY)) {
       console.debug('🟣 Ratings not added: SHOW_RATINGS_KEY disabled');
       return;
     }
+
+    await this.addNativeReviewIcons();
 
     if (location.href.match(/\/(zebricky|rebricky)\//)) {
       console.debug('🟣 Ratings not added: on leaderboards page');
@@ -1213,6 +1249,10 @@ export class Csfd {
     const links = this.getCandidateFilmLinks();
     console.debug(`🔵 Found ${links.length} candidate links for adding ratings`);
     console.debug({ links });
+    await prepareReviewIcons(
+      links.map((link) => getMovieIdFromUrl(link.getAttribute('href'))),
+      this.getResolvedUserSlug(),
+    );
     const outlinedOnThisPage = isForeignProfilePage || isOnFavoritesActivityPage();
 
     for (const link of links) {
@@ -1223,18 +1263,7 @@ export class Csfd {
       }
 
       const movieId = getMovieIdFromUrl(link.getAttribute('href'));
-      const ratingRecord = this.stars[movieId];
-      if (!ratingRecord || ratingRecord.deleted === true) continue;
-
-      const ratingValue = typeof ratingRecord === 'number' ? ratingRecord : ratingRecord?.rating;
-      const isComputed = ratingRecord?.computed === true;
-      const starElement = this.createStarElement(
-        ratingValue,
-        isComputed,
-        ratingRecord?.computedCount,
-        outlinedOnThisPage,
-      );
-
+      const starElement = this.createOwnRatingElement(movieId, outlinedOnThisPage);
       if (!starElement) continue;
 
       // Check if we are inside a list item that has a dedicated .time-rating block (TV program pages)

@@ -68,6 +68,7 @@ export const SHOW_RATINGS_KEY = 'cc_show_ratings';
 export const SHOW_RATINGS_IN_REVIEWS_KEY = 'cc_show_ratings_in_reviews';
 export const SHOW_RATINGS_IN_DIARIES_KEY = 'cc_show_ratings_in_diaries';
 export const SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY = 'cc_show_ratings_in_foreign_reviews';
+export const SHOW_REVIEW_ICONS_KEY = 'cc_show_review_icons';
 export const SHOW_RATINGS_SECTION_COLLAPSED_KEY = 'cc_show_ratings_section_collapsed';
 
 // Homepage panel hiding

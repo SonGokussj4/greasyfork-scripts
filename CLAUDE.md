@@ -66,6 +66,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/reviews-data.js` | Pure: reading the user's own reviews from ČSFD pages (list and film page), review records, change detection |
 | `src/reviews-loader.js` | "Načíst z ČSFD → Recenze": newest-first sweep over the user's reviews list, stops at the first unchanged page once the count matches; Shift+click reads everything. Reviews gone from ČSFD keep their text, `deleted: true` |
 | `src/reviews-page.js` | Adds/updates/marks the stored review from the film's review page (no request of its own) |
+| `src/review-icons.js` | Icon by the user's rating of films they reviewed; reads only the reviews of films on the page |
 | `src/ratings-check.js` | "Kontrola" in the ratings table: full read-only sweep of the ČSFD ratings list compared with IndexedDB, report kept in `localStorage` until cleared, "Opravit" writes the fixable differences, "!" alerts on the table and menu buttons |
 | `src/activity-log.js` | Local activity log (levels debug/info/warn/error, debug only with DEV on, 2000 entries, user names and non-ČSFD URLs stripped), `runLogged()` wrapper that logs a feature step as OK/failed, uncaught-error capture, setting-change logging with a 2 s "changed back?" recheck |
 | `src/activity-log-clicks.js` / `src/activity-log-modal.js` | Logging of clicks on CC UI and ČSFD rating stars; the "Log aktivity" modal with level/area filters and a copy header (version, browser, script manager) |

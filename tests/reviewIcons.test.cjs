@@ -1,0 +1,101 @@
+const path = require('path');
+const { pathToFileURL } = require('url');
+
+const load = (file) => import(pathToFileURL(path.resolve(__dirname, '../src', file)).href);
+
+const asyncRequest = (result) => {
+  const request = { result };
+  setTimeout(() => request.onsuccess?.(), 0);
+  return request;
+};
+
+let Csfd;
+let config;
+let icons;
+let reviews;
+
+beforeAll(async () => {
+  // Only what reading single records needs.
+  const store = { get: (id) => asyncRequest(reviews[id]) };
+  const db = {
+    objectStoreNames: { contains: () => true },
+    transaction: () => ({ objectStore: () => store }),
+  };
+  global.indexedDB = { open: () => asyncRequest(db) };
+  ({ Csfd } = await load('csfd.js'));
+  config = await load('config.js');
+  icons = await load('review-icons.js');
+});
+
+afterAll(() => {
+  delete global.indexedDB;
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  icons.forgetReviewIcons();
+  window.history.replaceState({}, '', '/televize/');
+  reviews = {
+    '1-me:10': { date: '01.02.2024' },
+    '1-me:20': { date: '03.02.2024' },
+    '1-me:30': { date: '04.02.2024', deleted: true },
+  };
+  document.body.innerHTML = [10, 20, 30, 40]
+    .map((id) => `<p id="f${id}"><a class="film-title-name" href="/film/${id}-film/">Film</a></p>`)
+    .join('');
+});
+
+async function draw() {
+  const csfd = new Csfd(document.body);
+  csfd.userSlug = '1-me';
+  csfd.stars = { 10: { rating: 4 }, 30: { rating: 3 }, 40: { rating: 2 } };
+  await csfd.addStars();
+  await csfd.addStars();
+}
+
+const count = (selector) => document.querySelectorAll(selector).length;
+
+describe('icon of the own review', () => {
+  test('is next to the rating, or alone at a film without a rating', async () => {
+    await draw();
+    expect(count('#f10 .stars-4')).toBe(1);
+    expect(document.querySelector('#f10 .cc-review-icon').title).toBe('Vlastní recenze (01.02.2024)');
+    expect(count('#f20 .stars')).toBe(0);
+    expect(count('#f20 .cc-review-icon')).toBe(1);
+    expect(count('.cc-review-icon')).toBe(2);
+    expect(count('.cc-own-rating')).toBe(4);
+  });
+
+  test('can be switched off, ratings stay', async () => {
+    localStorage.setItem(config.SHOW_REVIEW_ICONS_KEY, 'false');
+    await draw();
+    expect(count('.cc-review-icon')).toBe(0);
+    expect(count('.cc-own-rating')).toBe(3);
+  });
+
+  test('is also at ratings shown by ČSFD itself: charts, own ratings, search, film page', async () => {
+    const stars = '<span class="star-rating"><span class="stars stars-4"></span></span>';
+    const title = (id) => `<a class="film-title-name" href="/film/${id}-film/">Film</a>`;
+    document.body.innerHTML = `
+      <article>${title(10)}<div class="rating-mine">${stars}</div></article>
+      <article>${title(40)}<div class="rating-mine">${stars}</div></article>
+      <table><thead><tr><th class="rating">Mé hodn.</th></tr></thead>
+        <tbody><tr><td>${title(20)}</td><td class="rating">${stars}</td></tr></tbody></table>`;
+    await icons.addNativeRatingReviewIcons('1-me');
+    await icons.addNativeRatingReviewIcons('1-me');
+    expect(count('.rating-mine .cc-review-icon')).toBe(1);
+    expect(count('td.rating .cc-review-icon')).toBe(1);
+
+    document.body.innerHTML = `<table><tbody><tr><td>${title(10)}</td><td class="star-rating-only">${stars}</td></tr></tbody></table>`;
+    await icons.addNativeRatingReviewIcons('1-me');
+    expect(count('.cc-review-icon')).toBe(0); // ratings of somebody else
+    window.history.replaceState({}, '', '/uzivatel/1-me/hodnoceni/');
+    await icons.addNativeRatingReviewIcons('1-me');
+    expect(count('.star-rating-only .cc-review-icon')).toBe(1);
+
+    window.history.replaceState({}, '', '/film/5-serial/20-serie/prehled/');
+    document.body.innerHTML = '<div class="my-rating"><span class="stars-rating"><a class="star"></a><a class="star"></a></span></div>';
+    await icons.addNativeRatingReviewIcons('1-me');
+    expect(count('.my-rating .cc-review-icon')).toBe(1);
+  });
+});

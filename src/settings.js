@@ -357,14 +357,13 @@ async function addSettingsButton() {
 
   const updateShowRatingsUI = () => {
     const enabled = getBoolSetting(SHOW_RATINGS_KEY, true);
-    const childToggle = queryMenu('#cc-show-ratings-in-reviews');
-    const foreignChildToggle = queryMenu('#cc-show-ratings-in-foreign-reviews');
-    const diariesChildToggle = queryMenu('#cc-show-ratings-in-diaries');
+    const groupConfig = findMenuConfigItem('cc-show-ratings');
     const body = queryMenu('#cc-show-ratings-group-body');
 
-    if (childToggle) childToggle.disabled = !enabled;
-    if (foreignChildToggle) foreignChildToggle.disabled = !enabled;
-    if (diariesChildToggle) diariesChildToggle.disabled = !enabled;
+    for (const child of groupConfig?.childrenItems || []) {
+      const childToggle = queryMenu(`#${child.id}`);
+      if (childToggle) childToggle.disabled = !enabled;
+    }
     if (body) body.classList.toggle('is-disabled', !enabled);
   };
 

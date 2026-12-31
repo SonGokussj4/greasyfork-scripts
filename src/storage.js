@@ -135,6 +135,13 @@ export async function getItemFromIndexedDB(dbName, storeName, id) {
   return await idbRequestToPromise(db.transaction(storeName, 'readonly').objectStore(storeName).get(id));
 }
 
+/** Records in the order of `ids`, undefined for the missing ones. */
+export async function getItemsFromIndexedDB(dbName, storeName, ids) {
+  const db = await initIndexedDB(dbName, storeName);
+  const store = db.transaction(storeName, 'readonly').objectStore(storeName);
+  return Promise.all(ids.map((id) => idbRequestToPromise(store.get(id))));
+}
+
 export async function deleteItemFromIndexedDB(dbName, storeName, id) {
   const db = await initIndexedDB(dbName, storeName);
   const transaction = db.transaction(storeName, 'readwrite');
