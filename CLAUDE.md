@@ -28,6 +28,8 @@ A version-bump commit message is exactly `chore: bump version to x.y.z` with not
 
 Add `SITE=sk` to `make login` / `make download-pages` for csfd.sk (separate login and `tests/snapshots/<date>-sk/`). `make drift-check` downloads fresh CZ and SK pages and runs `tests/selectorContract.test.cjs`, which checks that selectors used by the script's CSS still match the live pages (manual, ~15 requests). The contract suite skips a site that has no snapshot.
 
+`make site-pages` (`SITE=sk` for csfd.sk) refreshes `tests/site/<cz|sk>/`: committed ČSFD pages as they look without the script, one per kind of page (listed in `scripts/site-pages*.txt`), with ČSFD's `styles.min.css`. `scripts/clean-pages.mjs` removes scripts, tokens, private messages and unsent texts, because the repository is public; never commit a page that did not go through it. File names stay the same, so `git diff tests/site` shows what ČSFD changed.
+
 ## Architecture
 
 This is a Greasyfork userscript for csfd.cz / csfd.sk bundled with Rollup into a single IIFE file. There are no runtime dependencies; all code is vanilla JS + CSS.
@@ -110,7 +112,7 @@ Both csfd.**cz** and csfd.**sk** are supported. Path segments and UI labels diff
 
 ### Reference HTML pages
 
-`pages/*.html` are saved snapshots of real ČSFD pages for the current site version. Use them as selector references when targeting page elements. `tests/pages/*.html` are the fixtures the Jest tests load (movie/series/season/episode, rated and unrated).
+`tests/site/cz/*.html` are the current ČSFD pages without the script (see `make site-pages`): the first place to look for selectors and layout. `pages/*.html` are older local snapshots of real ČSFD pages for the current site version. Use them as selector references when targeting page elements. `tests/pages/*.html` are the fixtures the Jest tests load (movie/series/season/episode, rated and unrated).
 
 ### Legacy script
 

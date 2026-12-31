@@ -1,0 +1,7 @@
+# csfd.sk pages for tests/site/sk (make site-pages SITE=sk): only what differs from csfd.cz.
+https://www.csfd.sk/
+https://www.csfd.sk/film/233328-warcraft-prvni-stret/prehlad/
+https://www.csfd.sk/film/233554-nodame-cantabile/recenzie/
+https://www.csfd.sk/uzivatel/78145-songokussj/prehlad/
+https://www.csfd.sk/uzivatel/503990-jeoffrey/hodnotenia/
+https://www.csfd.sk/uzivatel/503990-jeoffrey/recenzie/
