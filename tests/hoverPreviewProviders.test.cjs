@@ -376,6 +376,26 @@ describe('hover preview parsers', () => {
     expect(html).toContain('cc-hover-preview-review-date">27.09.2025<');
   });
 
+  test('a review link in the activity of favourites shows the film, the review is already on the page', () => {
+    const link = document.createElement('a');
+    link.href = '/film/1476388-jedna-bitva-za-druhou/recenze/?review=13725984';
+    const originalUrl = window.location.href;
+    const getProvider = () => hoverPreviewProviders.HOVER_PREVIEW_PROVIDERS.find((provider) => provider.matches(link));
+
+    try {
+      expect(getProvider().id).toBe('review');
+      ['/soukrome/oblibeni-uzivatele/', '/soukrome/oblibeni-uzivatele/?page=2', '/sukromne/oblubeni-uzivatelia/'].forEach(
+        (path) => {
+          window.history.replaceState({}, '', path);
+          expect(getProvider().id).toBe('film');
+          expect(getProvider().normalizeUrl(link.href)).toMatch(/\/film\/1476388-jedna-bitva-za-druhou\/prehled\/$/);
+        },
+      );
+    } finally {
+      window.history.replaceState({}, '', originalUrl);
+    }
+  });
+
   test('review provider matches review permalinks and ignores current review entity', () => {
     const reviewProvider = hoverPreviewProviders.HOVER_PREVIEW_PROVIDERS.find((provider) => provider.id === 'review');
     const currentReviewLink = document.createElement('a');

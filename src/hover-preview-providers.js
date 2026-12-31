@@ -12,6 +12,7 @@ import {
   getCsfdPathSegment,
   getCsfdPathSegmentPattern,
   getCsfdUserProfileSubpathPattern,
+  isOnFavoritesActivityPage,
   matchesCsfdTextVariant,
 } from './config.js';
 import { logActivity } from './activity-log.js';
@@ -1448,6 +1449,8 @@ export const HOVER_PREVIEW_PROVIDERS = [
       text: 'Zobrazí autora, hodnocení, datum a ukázku z konkrétní recenze ČSFD. Připnutí (CTRL nebo špendlík) rozbalí celou recenzi.\n\n👉 Klikni pro ukázku',
     },
     matches(anchor) {
+      // The whole review stands beside its film there; the link gets the preview of the film instead.
+      if (isOnFavoritesActivityPage()) return false;
       const url = createUrl(anchor.getAttribute('href') || anchor.href || '');
       return Boolean(
         url &&

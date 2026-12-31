@@ -13,7 +13,7 @@
 ### Changed
 
 - Na hlavní stránce lze panely přesouvat, skrýt horní banner a zvolit šířku trailerů (tlačítko ⠿ u panelu nebo tužka v menu). Skryté panely po sobě nenechávají mezery a při načítání neprobliknou.
-- Náhled stojí vedle odkazu a lze do něj přejet myší, kliknout na herce nebo označit text. Při pouhém přejetí přes odkaz se neotevře.
+- Náhled stojí vedle odkazu a lze do něj přejet myší, kliknout na herce nebo označit text. Při pouhém přejetí přes odkaz se neotevře. V Aktivitě oblíbených ukazuje film místo recenze.
 - Náhled připne špendlík v rohu, Ctrl nebo podržení myši na odkazu. Připnuté náhledy zavře jen křížek nebo Esc.
 - Poslední hodnocení na profilu mají celou šířku, pokud je reklama vedle prázdná.
 

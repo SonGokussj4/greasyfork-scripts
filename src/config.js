@@ -211,6 +211,11 @@ export function getCsfdPathSegmentPattern(segmentKey) {
   return getCsfdPathSegmentValues(segmentKey).map(escapeRegExp).join('|');
 }
 
+/** "Aktivita oblíbených": ratings and whole reviews of the user's favourite people (csfd.sk may spell it in Slovak). */
+export function isOnFavoritesActivityPage() {
+  return /^\/(soukrome|sukromne)\/obl[iu]beni-/i.test(location.pathname || '');
+}
+
 export function getCsfdPathAliasPattern(aliasKey) {
   return (CSFD_PATH_ALIASES[aliasKey] || []).map(escapeRegExp).join('|');
 }

@@ -21,6 +21,7 @@ import {
   getCsfdPathSegmentPattern,
   matchesCsfdTextVariant,
   normalizeCsfdShowType,
+  isOnFavoritesActivityPage,
 } from './config.js';
 import { buildRatingRecordId, reconcileUserRatingRecords } from './ratings-records.js';
 import {
@@ -1212,8 +1213,7 @@ export class Csfd {
     const links = this.getCandidateFilmLinks();
     console.debug(`🔵 Found ${links.length} candidate links for adding ratings`);
     console.debug({ links });
-    const outlinedOnThisPage =
-      isForeignProfilePage || /^\/soukrome\/oblibeni-uzivatele\/(\?|$)/i.test(location.pathname || '');
+    const outlinedOnThisPage = isForeignProfilePage || isOnFavoritesActivityPage();
 
     for (const link of links) {
       if (link.dataset.ccStarAdded === 'true') continue;
