@@ -1992,7 +1992,8 @@ body.cc-version-info-open {
 
 .cc-ratings-table-modal .cc-rt-histogram button {
     position: relative;
-    flex: 0 0 13px;
+    flex: none;
+    width: 13px; /* not flex-basis: Firefox leaves it out of the width of the whole graph */
     height: 48px;
     padding-top: 12px;
 }
