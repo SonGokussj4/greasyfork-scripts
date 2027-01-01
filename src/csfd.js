@@ -962,9 +962,8 @@ export class Csfd {
 
       const myRatingCell = document.createElement('td');
       myRatingCell.className = 'cc-my-rating-cell star-rating-only';
-      myRatingCell.style.textAlign = 'right';
 
-      this.fillMyRatingCell(myRatingCell, movieId, true);
+      this.fillMyRatingCell(myRatingCell, movieId);
       // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
       ratingCell.insertAdjacentElement('afterend', myRatingCell);
     }
@@ -1000,7 +999,6 @@ export class Csfd {
         const colHeader = document.createElement('th');
         colHeader.className = 'cc-my-rating-col';
         colHeader.textContent = 'Moje';
-        colHeader.style.textAlign = 'right';
         const ratingHeader = headerRow.querySelector('th.star-rating-only');
         // ratingHeader ? ratingHeader.insertAdjacentElement('beforebegin', colHeader) : headerRow.appendChild(colHeader);
         ratingHeader ? ratingHeader.insertAdjacentElement('afterend', colHeader) : headerRow.appendChild(colHeader);
@@ -1015,8 +1013,7 @@ export class Csfd {
 
         const myRatingCell = document.createElement('td');
         myRatingCell.className = 'cc-my-rating-cell star-rating-only';
-        myRatingCell.style.textAlign = 'right';
-
+  
         this.fillMyRatingCell(myRatingCell, movieId);
         // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
         ratingCell.insertAdjacentElement('afterend', myRatingCell);
@@ -1046,13 +1043,10 @@ export class Csfd {
     return element;
   }
 
-  fillMyRatingCell(cell, movieId, outlined = false) {
-    const element = this.createOwnRatingElement(movieId, outlined);
+  fillMyRatingCell(cell, movieId) {
+    const element = this.createOwnRatingElement(movieId, true);
     if (!element) return;
     element.classList.remove('cc-own-rating');
-    // Before the stars, which are aligned to the right edge of the column.
-    const icon = element.querySelector('.cc-review-icon');
-    if (icon) element.prepend(icon);
     cell.append(element);
   }
 

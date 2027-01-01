@@ -3178,14 +3178,6 @@ td.star-rating-only {
     margin-left: 0;
 }
 
-.cc-my-rating-cell .cc-review-icon {
-    margin-right: 5px;
-}
-
-.cc-my-rating-cell .cc-review-icon:last-child {
-    margin-right: 0;
-}
-
 .dark-mode .cc-review-icon {
     color: #aaa;
 }
@@ -3274,7 +3266,8 @@ article.article-forum .article-content.article-content-icons li .cc-own-rating-f
     margin-top: -3px;
 }
 
-.dark-mode :is(span.comment .cc-own-rating, .cc-own-rating-foreign-profile) {
+.dark-mode span.comment .cc-own-rating,
+.dark-mode .cc-own-rating-foreign-profile {
     background-color: rgba(255, 255, 255, 0.11);
 }
 
@@ -3312,15 +3305,11 @@ h3.film-title-inline .cc-own-rating {
 .cc-my-rating-col,
 .cc-my-rating-cell {
     width: 64px;
-    text-align: center;
+    text-align: left;
 }
 
 .cc-my-rating-cell {
     white-space: nowrap;
-}
-
-.cc-my-rating-cell .cc-own-rating {
-    margin-left: 0;
 }
 
 .cc-compare-ratings-table {
@@ -4770,8 +4759,74 @@ header.article-header>h3>span.cc-own-rating-foreign-profile {
     margin-left: 15px;
 }
 
+/* The table has fixed columns, the icon and the count need their place in the first row already */
+.cc-compare-ratings-table:has(.cc-my-rating-cell :is(.cc-review-icon, .cc-own-rating-computed-count)) .cc-my-rating-cell.star-rating-only {
+    width: 88px;
+}
+
+/* Tables with another user's ratings: the pill is only drawn behind the stars and takes no space,
+   so our stars stay in line with ČSFD's stars in the same row */
 .cc-compare-ratings-table .cc-own-rating-foreign-profile {
-    margin-top: -4px;
+    display: inline-block;
+    position: relative;
+    isolation: isolate;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow: visible;
+    vertical-align: baseline;
+}
+
+/* The icon is centred on the pill and does not move the stars either */
+.cc-my-rating-cell .cc-own-rating-foreign-profile:has(> .cc-review-icon) {
+    padding-right: 17px;
+}
+
+.cc-my-rating-cell .cc-own-rating-foreign-profile>.cc-review-icon {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+}
+
+.cc-my-rating-cell .cc-own-rating-computed-count {
+    position: static;
+    margin: 0;
+    line-height: calc(var(--font-size-default) * 1.5);
+    vertical-align: top;
+}
+
+/* On a phone there is no room for both */
+@media (max-width: 480px) {
+    .cc-my-rating-cell .cc-own-rating-foreign-profile:has(> .cc-review-icon) .cc-own-rating-computed-count {
+        display: none;
+    }
+}
+
+/* A review without a rating: keeps the height of a line */
+.cc-my-rating-cell .cc-own-rating-foreign-profile:not(.star-rating)::after {
+    content: "\200b";
+}
+
+.cc-compare-ratings-table .cc-own-rating-foreign-profile::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 50% -7px auto;
+    height: 18px;
+    transform: translateY(-50%);
+    border-radius: 9px;
+    background: rgba(0, 0, 0, 0.065);
+}
+
+.dark-mode .cc-compare-ratings-table .cc-own-rating-foreign-profile {
+    background: none;
+}
+
+.dark-mode .cc-compare-ratings-table .cc-own-rating-foreign-profile::before {
+    background: rgba(255, 255, 255, 0.11);
 }
 
 /* =========================================
