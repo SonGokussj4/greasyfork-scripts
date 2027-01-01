@@ -221,7 +221,7 @@ export const MENU_CONFIG = [
               text: 'Ukáže ikonu u filmů s vlastní recenzí. Nejdřív je nutné recenze načíst (Načíst z ČSFD → Recenze).\n\n👉 Klikni pro ukázku',
             },
             eventName: 'cc-ratings-updated',
-            callback: null,
+            callback: 'updateShowRatingsUI',
           },
           {
             type: 'toggle',

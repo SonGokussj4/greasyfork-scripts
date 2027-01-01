@@ -41,6 +41,8 @@ import {
   SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY,
   SHOW_RATINGS_IN_REVIEWS_KEY,
   SHOW_RATINGS_KEY,
+  SHOW_REVIEW_ICONS_IN_TEXTS_KEY,
+  SHOW_REVIEW_ICONS_KEY,
   SHOW_RATINGS_SECTION_COLLAPSED_KEY,
 } from './config.js';
 import { openHomeEdit } from './home-layout.js';
@@ -360,10 +362,12 @@ async function addSettingsButton() {
     const enabled = getBoolSetting(SHOW_RATINGS_KEY, true);
     const groupConfig = findMenuConfigItem('cc-show-ratings');
     const body = queryMenu('#cc-show-ratings-group-body');
+    const areReviewIconsOn = getBoolSetting(SHOW_REVIEW_ICONS_KEY, true);
 
     for (const child of groupConfig?.childrenItems || []) {
       const childToggle = queryMenu(`#${child.id}`);
-      if (childToggle) childToggle.disabled = !enabled;
+      const isIdle = child.storageKey === SHOW_REVIEW_ICONS_IN_TEXTS_KEY && !areReviewIconsOn;
+      if (childToggle) childToggle.disabled = !enabled || isIdle;
     }
     if (body) body.classList.toggle('is-disabled', !enabled);
   };

@@ -1013,7 +1013,7 @@ export class Csfd {
 
         const myRatingCell = document.createElement('td');
         myRatingCell.className = 'cc-my-rating-cell star-rating-only';
-  
+
         this.fillMyRatingCell(myRatingCell, movieId);
         // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
         ratingCell.insertAdjacentElement('afterend', myRatingCell);
@@ -1155,7 +1155,8 @@ export class Csfd {
     const group = document.createElement('span');
     group.className = 'cc-own-rating-inline';
     group.append(document.createTextNode('\u00A0'), starElement);
-    link.after(group);
+    // The icon of the link stays beside it.
+    (link.closest('.cc-link-icon-inline') || link).after(group);
     return group;
   }
 
@@ -1259,10 +1260,12 @@ export class Csfd {
       }
 
       const movieId = getMovieIdFromUrl(link.getAttribute('href'));
+      const textKind = this.getInlineRatingContext(link);
+      const isInText = Boolean(textKind || link.closest('.article-trivia li, .plot-full, .plot-preview'));
       const starElement = this.createOwnRatingElement(
         movieId,
-        outlinedOnThisPage,
-        areIconsInTexts || !this.getInlineRatingContext(link),
+        outlinedOnThisPage || textKind === 'review',
+        areIconsInTexts || !isInText,
       );
       if (!starElement) continue;
 
@@ -1276,8 +1279,9 @@ export class Csfd {
         const headingAncestor = link.closest('h1, h2, h3, h4, h5, h6');
         if (headingAncestor && link.classList.contains('film-title-name')) {
           // Another user's rating comes after the year and the type, ours belongs right behind it.
-          const theirRating = headingAncestor.querySelector('.film-title-info .star-rating:not(.cc-own-rating)');
-          (theirRating || link).insertAdjacentElement('afterend', starElement);
+          const info = isForeignProfilePage && headingAncestor.querySelector('.film-title-info');
+          if (info) info.append(starElement);
+          else link.insertAdjacentElement('afterend', starElement);
         } else if (headingAncestor) {
           headingAncestor.appendChild(starElement);
         } else if (this.isInlineTextRatingLink(link)) {

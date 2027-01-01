@@ -4775,7 +4775,7 @@ h3.film-title-inline .film-title-info .cc-own-rating-foreign-profile {
     margin-left: 7px;
 }
 
-h3.film-title-inline .film-title-info .star-rating:has(+ .cc-own-rating-foreign-profile) {
+h3.film-title-inline .film-title-info>:has(+ .cc-own-rating-foreign-profile) {
     margin-right: 7px;
 }
 
