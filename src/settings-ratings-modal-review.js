@@ -32,12 +32,14 @@ function buildCardHtml(row) {
   const date = row.review.isDeleted ? `${row.review.date} · na ČSFD už není` : row.review.date;
   const name = escapeHtml(row.name);
   const editLink = row.editUrl
-    ? `<a class="cc-rt-review-edit" href="${escapeHtml(row.editUrl)}" title="Upravit recenzi" aria-label="Upravit recenzi">${EDIT_ICON}</a>`
+    ? `<a class="cc-rt-review-edit" data-cc-no-preview href="${escapeHtml(row.editUrl)}" title="Upravit recenzi" aria-label="Upravit recenzi">${EDIT_ICON}</a>`
     : '';
   return `
-    <div class="cc-rt-review-head ${row.isRatingHidden ? 'is-one-line' : ''}">
-      <strong>${row.reviewUrl ? `<a href="${escapeHtml(row.reviewUrl)}">${name}</a>` : name}</strong>
-      ${row.isRatingHidden ? '' : `<span class="cc-rt-review-rating ${ratingClass}">${rating}</span>`}
+    <div class="cc-rt-review-head">
+      <span class="cc-rt-review-film">
+        <strong>${row.reviewUrl ? `<a href="${escapeHtml(row.reviewUrl)}">${name}</a>` : name}</strong>
+        ${row.isRatingHidden ? '' : `<span class="cc-rt-review-rating ${ratingClass}">${rating}</span>`}
+      </span>
       <span>${escapeHtml(date)}${editLink}</span>
     </div>
     <div class="cc-review-text">${openLinksInNewTab(row.review.html)}</div>`;

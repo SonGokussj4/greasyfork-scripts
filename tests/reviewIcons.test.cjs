@@ -126,6 +126,8 @@ describe('icon of the own review', () => {
     expect(card.querySelector('.cc-rt-review-head a').getAttribute('href')).toBe(
       `${location.origin}/film/10-duna/recenze/${config.OWN_REVIEW_HASH}`,
     );
+    // The preview of the film would open there instead of the title of the pencil.
+    expect(card.querySelector('.cc-rt-review-edit').matches('[title][data-cc-no-preview]')).toBe(true);
     expect(card.querySelector('.cc-rt-review-edit').href).toMatch(/\/film\/10-duna\/recenze\/#open-review-form$/);
     expect(card.querySelector('.cc-review-text strong').textContent).toBe('Skvělé');
     expect(card.querySelector('.cc-review-text a').target).toBe('_blank');

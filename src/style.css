@@ -2868,7 +2868,7 @@ body.cc-menu-open .box-video {
 }
 
 .cc-rt-review-head strong {
-    flex: 0 0 100%;
+    margin-right: 4px;
     color: #222;
     font-size: 13px;
 }
@@ -2894,15 +2894,13 @@ article.my-review {
     scroll-margin-top: 90px;
 }
 
-.cc-rt-review-head.is-one-line {
-    flex-wrap: nowrap;
-}
-
-.cc-rt-review-head.is-one-line strong {
-    flex: 1 1 0;
+/* A long name wraps; the date goes below only when almost nothing would be left for the name */
+.cc-rt-review-film {
+    flex: 1 1 120px;
 }
 
 .cc-rt-review-rating {
+    white-space: nowrap;
     color: #b8321d;
     letter-spacing: 1px;
 }
