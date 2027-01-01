@@ -10,6 +10,7 @@ import {
   HIDDEN_PANELS_LIST_KEY,
   HOME_PANELS_ORDER_KEY,
   HOME_TRAILERS_WIDE_KEY,
+  PROFILE_NO_AD_KEY,
   HIDDEN_PANELS_UPDATED_EVENT,
   HIDE_HOME_PANELS_KEY,
   HIDE_REVIEWS_SECTION_COLLAPSED_KEY,
@@ -40,6 +41,8 @@ import {
   SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY,
   SHOW_RATINGS_IN_REVIEWS_KEY,
   SHOW_RATINGS_KEY,
+  SHOW_REVIEW_ICONS_IN_TEXTS_KEY,
+  SHOW_REVIEW_ICONS_KEY,
   SHOW_RATINGS_SECTION_COLLAPSED_KEY,
 } from './config.js';
 import { openHomeEdit } from './home-layout.js';
@@ -357,14 +360,15 @@ async function addSettingsButton() {
 
   const updateShowRatingsUI = () => {
     const enabled = getBoolSetting(SHOW_RATINGS_KEY, true);
-    const childToggle = queryMenu('#cc-show-ratings-in-reviews');
-    const foreignChildToggle = queryMenu('#cc-show-ratings-in-foreign-reviews');
-    const diariesChildToggle = queryMenu('#cc-show-ratings-in-diaries');
+    const groupConfig = findMenuConfigItem('cc-show-ratings');
     const body = queryMenu('#cc-show-ratings-group-body');
+    const areReviewIconsOn = getBoolSetting(SHOW_REVIEW_ICONS_KEY, true);
 
-    if (childToggle) childToggle.disabled = !enabled;
-    if (foreignChildToggle) foreignChildToggle.disabled = !enabled;
-    if (diariesChildToggle) diariesChildToggle.disabled = !enabled;
+    for (const child of groupConfig?.childrenItems || []) {
+      const childToggle = queryMenu(`#${child.id}`);
+      const isIdle = child.storageKey === SHOW_REVIEW_ICONS_IN_TEXTS_KEY && !areReviewIconsOn;
+      if (childToggle) childToggle.disabled = !enabled || isIdle;
+    }
     if (body) body.classList.toggle('is-disabled', !enabled);
   };
 
@@ -898,6 +902,7 @@ async function addSettingsButton() {
     localStorage.removeItem(HIDDEN_PANELS_LIST_KEY);
     localStorage.removeItem(HOME_PANELS_ORDER_KEY);
     localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
+    localStorage.removeItem(PROFILE_NO_AD_KEY);
     localStorage.removeItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY);
     localStorage.removeItem('cc_dev_mode');
     localStorage.removeItem('cc_creator_preview_cache_hours');

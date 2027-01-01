@@ -28,6 +28,8 @@ A version-bump commit message is exactly `chore: bump version to x.y.z` with not
 
 Add `SITE=sk` to `make login` / `make download-pages` for csfd.sk (separate login and `tests/snapshots/<date>-sk/`). `make drift-check` downloads fresh CZ and SK pages and runs `tests/selectorContract.test.cjs`, which checks that selectors used by the script's CSS still match the live pages (manual, ~15 requests). The contract suite skips a site that has no snapshot.
 
+`make site-pages` (`SITE=sk` for csfd.sk) refreshes `tests/site/<cz|sk>/`: committed ČSFD pages as they look without the script, one per kind of page (listed in `scripts/site-pages*.txt`), with ČSFD's `styles.min.css`. `scripts/clean-pages.mjs` removes scripts, tokens, private messages and unsent texts, because the repository is public; never commit a page that did not go through it. File names stay the same, so `git diff tests/site` shows what ČSFD changed.
+
 ## Architecture
 
 This is a Greasyfork userscript for csfd.cz / csfd.sk bundled with Rollup into a single IIFE file. There are no runtime dependencies; all code is vanilla JS + CSS.
@@ -56,7 +58,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/review-draft.js` | Review draft autosave controller — wires to ČSFD's TinyMCE review form, debounced save to `localStorage`, restore banner, submit/publish detection, clear-on-success |
 | `src/review-draft-data.js` | Pure helpers for review drafts: draft-id derivation, text normalization, publish-match, age/time formatting |
 | `src/hidden-reviewers.js` | "Skrýt recenze lidí": hides the listed people's reviews, adds the eye icon by each reviewer's name |
-| `src/profile-layout.js` | Profile overview: the last-ratings table takes the full row when the ad beside it is empty or blocked |
+| `src/profile-layout.js` | Profiles: the last ratings on the overview and the ratings page take the full row when the ad beside them is empty or blocked |
 | `src/config.js` | All constants, localStorage keys, locale-aware helpers (`getCsfdPathSegment`, `matchesCsfdTextVariant`, etc.) |
 | `src/settings-config.js` | Data-driven `MENU_CONFIG` — the source of truth for settings-menu categories, toggles and groups (rendered by `settings.js`) |
 | `src/storage.js` | IndexedDB singleton wrapper + `localStorage` settings helpers |
@@ -66,6 +68,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/reviews-data.js` | Pure: reading the user's own reviews from ČSFD pages (list and film page), review records, change detection |
 | `src/reviews-loader.js` | "Načíst z ČSFD → Recenze": newest-first sweep over the user's reviews list, stops at the first unchanged page once the count matches; Shift+click reads everything. Reviews gone from ČSFD keep their text, `deleted: true` |
 | `src/reviews-page.js` | Adds/updates/marks the stored review from the film's review page (no request of its own) |
+| `src/review-icons.js` | Icon by the user's rating of films they reviewed (card on hover or tap, click opens the review on ČSFD); reads only the reviews of films on the page |
 | `src/ratings-check.js` | "Kontrola" in the ratings table: full read-only sweep of the ČSFD ratings list compared with IndexedDB, report kept in `localStorage` until cleared, "Opravit" writes the fixable differences, "!" alerts on the table and menu buttons |
 | `src/activity-log.js` | Local activity log (levels debug/info/warn/error, debug only with DEV on, 2000 entries, user names and non-ČSFD URLs stripped), `runLogged()` wrapper that logs a feature step as OK/failed, uncaught-error capture, setting-change logging with a 2 s "changed back?" recheck |
 | `src/activity-log-clicks.js` / `src/activity-log-modal.js` | Logging of clicks on CC UI and ČSFD rating stars; the "Log aktivity" modal with level/area filters and a copy header (version, browser, script manager) |
@@ -109,7 +112,7 @@ Both csfd.**cz** and csfd.**sk** are supported. Path segments and UI labels diff
 
 ### Reference HTML pages
 
-`pages/*.html` are saved snapshots of real ČSFD pages for the current site version. Use them as selector references when targeting page elements. `tests/pages/*.html` are the fixtures the Jest tests load (movie/series/season/episode, rated and unrated).
+`tests/site/cz/*.html` are the current ČSFD pages without the script (see `make site-pages`): the first place to look for selectors and layout. `pages/*.html` are older local snapshots of real ČSFD pages for the current site version. Use them as selector references when targeting page elements. `tests/pages/*.html` are the fixtures the Jest tests load (movie/series/season/episode, rated and unrated).
 
 ### Legacy script
 

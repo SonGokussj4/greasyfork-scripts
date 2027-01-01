@@ -1,0 +1,32 @@
+# One page of each kind for tests/site/cz (make site-pages). Fewer is better: every run is committed.
+https://www.csfd.cz/
+
+# Film, series, season, episode
+https://www.csfd.cz/film/233328-warcraft-prvni-stret/prehled/
+https://www.csfd.cz/film/1417211-soso-no-frieren/prehled/
+https://www.csfd.cz/film/1417211-soso-no-frieren/1417212-season-1/prehled/
+https://www.csfd.cz/film/1417211-soso-no-frieren/1417214-boken-no-owari/prehled/
+https://www.csfd.cz/film/233554-nodame-cantabile/recenze/
+https://www.csfd.cz/film/1558544-harry-potter/1684361-harry-potter-a-kamen-mudrcu/galerie/
+
+# Creators
+https://www.csfd.cz/tvurce/20669-mark-mylod/prehled/
+https://www.csfd.cz/tvurce/936358-dominic-mclaughlin/prehled/
+
+# My profile
+https://www.csfd.cz/uzivatel/78145-songokussj/prehled/
+https://www.csfd.cz/uzivatel/78145-songokussj/hodnoceni/
+https://www.csfd.cz/uzivatel/78145-songokussj/recenze/
+https://www.csfd.cz/uzivatel/78145-songokussj/denicek/
+
+# Another profile
+https://www.csfd.cz/uzivatel/503990-jeoffrey/prehled/
+https://www.csfd.cz/uzivatel/503990-jeoffrey/hodnoceni/
+https://www.csfd.cz/uzivatel/503990-jeoffrey/recenze/
+https://www.csfd.cz/uzivatel/503990-jeoffrey/denicek/
+
+# Others (nothing from /soukrome/: the pages are public in the repository)
+https://www.csfd.cz/televize/
+https://www.csfd.cz/zebricky/filmy/nejlepsi/
+https://www.csfd.cz/podrobne-vyhledavani/
+https://www.csfd.cz/diskuze/35-hlaseni-nefunkcnosti-na-csfd-a-podnety-pro-vylepseni/

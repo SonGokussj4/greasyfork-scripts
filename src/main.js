@@ -1,5 +1,5 @@
 import { applyHiddenReviewers } from './hidden-reviewers.js';
-import { initializeProfileLayout } from './profile-layout.js';
+import { initializeProfileLayout, startProfileLayoutEarly } from './profile-layout.js';
 import { Csfd } from './csfd.js';
 import { delay, getProfileLinkElement } from './utils.js';
 import './style.css';
@@ -21,6 +21,7 @@ import { installClickLogging } from './activity-log-clicks.js';
 import { applyMyDiscussions } from './my-discussions.js';
 import { applyCreatorOneLine } from './creator-filmography.js';
 import { initializeReviewBackup } from './reviews-page.js';
+import { initializeReviewIconCard } from './review-icons.js';
 import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './review-draft.js';
 
 /** Short page description for the log, e.g. "film /film/410649/recenze/" (no user names, see activity-log.js). */
@@ -43,6 +44,7 @@ function describePage(csfd) {
   installErrorCapture();
 
   runLogged('startup', 'homepage panels before paint', () => startHomeLayoutEarly());
+  runLogged('startup', 'profile layout before paint', () => startProfileLayoutEarly());
 
   await delay(20);
 
@@ -115,6 +117,7 @@ function describePage(csfd) {
 
   console.debug('🟣 Adding stars (first pass)');
   await runLogged('feature', 'stars', () => csfd.addStars(), countStars);
+  await runLogged('feature', 'review card', () => initializeReviewIconCard((movieId) => csfd.stars[movieId]));
   await runLogged('feature', 'gallery image links', () => csfd.addGalleryImageFormatLinks());
   await runLogged('feature', 'link icons', () => csfd.addConfiguredLinkIcons());
   await runLogged('feature', 'hover previews', () => initializeHoverPreviews());

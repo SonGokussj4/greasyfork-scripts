@@ -167,7 +167,11 @@ export default {
       plugins: [
         simplevars(),
         nested(),
-        cssnext({ warnForDuplicates: false }),
+        cssnext({
+          warnForDuplicates: false,
+          // It warns about variables set outside :root, which are kept and work (our windows on the dark page).
+          features: { customProperties: { warnings: false } },
+        }),
         cssnano({
           preset: [
             'default',

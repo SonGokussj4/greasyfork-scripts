@@ -92,12 +92,18 @@
   const SHOW_RATINGS_IN_REVIEWS_KEY = 'cc_show_ratings_in_reviews';
   const SHOW_RATINGS_IN_DIARIES_KEY = 'cc_show_ratings_in_diaries';
   const SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY = 'cc_show_ratings_in_foreign_reviews';
+  const SHOW_REVIEW_ICONS_KEY = 'cc_show_review_icons';
+  const SHOW_REVIEW_ICONS_IN_TEXTS_KEY = 'cc_show_review_icons_in_texts';
+  // Ours, unknown to ČSFD: reviews-page.js then scrolls to the user's review.
+  const OWN_REVIEW_HASH = '#cc-own-review';
   const SHOW_RATINGS_SECTION_COLLAPSED_KEY = 'cc_show_ratings_section_collapsed';
 
   // Homepage panel hiding
   const HIDE_HOME_PANELS_KEY = 'cc_hide_home_panels';
   const HIDDEN_PANELS_LIST_KEY = 'cc_hidden_panels_list';
   const HOME_PANELS_ORDER_KEY = 'cc_home_panels_order';
+  // Set after a profile page whose ad was empty or blocked, so the next one is laid out without it from the start.
+  const PROFILE_NO_AD_KEY = 'cc_profile_no_ad';
   const HOME_TRAILERS_WIDE_KEY = 'cc_home_trailers_wide';
   const HIDDEN_PANELS_UPDATED_EVENT = 'cc-hidden-panels-updated';
 
@@ -410,6 +416,13 @@
   async function getItemFromIndexedDB(dbName, storeName, id) {
     const db = await initIndexedDB(dbName, storeName);
     return await idbRequestToPromise(db.transaction(storeName, 'readonly').objectStore(storeName).get(id));
+  }
+
+  /** Records in the order of `ids`, undefined for the missing ones. */
+  async function getItemsFromIndexedDB(dbName, storeName, ids) {
+    const db = await initIndexedDB(dbName, storeName);
+    const store = db.transaction(storeName, 'readonly').objectStore(storeName);
+    return Promise.all(ids.map((id) => idbRequestToPromise(store.get(id))));
   }
 
   async function deleteItemFromIndexedDB(dbName, storeName, id) {
@@ -891,42 +904,75 @@
   }
 
   /*
-   * User profile overview: the "Poslední hodnocení" table shares its row with an ad.
-   * When the ad is empty or blocked, the table takes the whole row, so film names fit on one line.
+   * User profiles: the last ratings on the overview and the ratings page share their row with an ad.
+   * When the ad is empty or blocked, the ratings take the whole row, so film names fit on one line.
    */
+
   const AD_LOAD_GRACE_MS = 1500;
+  const PROFILE_PATH_REGEX = /^\/uzivatel\/\d/;
+  const EARLY_CLASS = 'cc-profile-no-ad';
 
   /** An ad counts as shown once its slot holds something that takes up space. */
   function isAdShown(slot) {
     return slot.offsetHeight > 0 && Array.from(slot.children).some((child) => child.offsetHeight > 1);
   }
 
-  function initializeProfileLayout() {
-    const lastRatings = document.querySelector('.last-ratings');
-    const adColumn = lastRatings?.querySelector('.column-300');
-    // Anything else in that column is not ours to hide.
-    if (!adColumn || adColumn.querySelector('section:not(.box-banner)')) return;
-
-    const slot = adColumn.querySelector('.ad-pmg');
-    const update = () => lastRatings.classList.toggle('cc-no-ad', !slot || !isAdShown(slot));
+  function widenWithoutAd(adColumn) {
+    const row = adColumn.parentElement;
+    const slots = Array.from(adColumn.querySelectorAll('.ad-pmg'));
+    // While the column is hidden nothing in it has a size, so show it again for the measurement.
+    const update = () => {
+      row.classList.remove('cc-no-ad');
+      const isEmpty = !slots.some(isAdShown);
+      row.classList.toggle('cc-no-ad', isEmpty);
+      if (isEmpty === (localStorage.getItem(PROFILE_NO_AD_KEY) !== null)) return;
+      if (isEmpty) trySetItem(PROFILE_NO_AD_KEY, 'true');
+      else localStorage.removeItem(PROFILE_NO_AD_KEY);
+    };
 
     // An ad blocker leaves no space for the slot, no need to wait for an ad then.
-    if (!slot || adColumn.offsetHeight === 0 || slot.offsetHeight === 0) lastRatings.classList.add('cc-no-ad');
+    if (localStorage.getItem(PROFILE_NO_AD_KEY) !== null) row.classList.add('cc-no-ad');
+    else if (adColumn.offsetHeight === 0 || slots.every((slot) => slot.offsetHeight === 0)) row.classList.add('cc-no-ad');
 
     const start = () =>
       window.setTimeout(() => {
         update();
-        // The ad may still come later. While the column is hidden nothing in it has a size,
-        // so show it again for the measurement.
-        if (!slot) return;
-        new MutationObserver(() => {
-          lastRatings.classList.remove('cc-no-ad');
-          update();
-        }).observe(slot, { childList: true, subtree: true, attributes: true });
+        // The ad may still come later.
+        const observer = new MutationObserver(update);
+        slots.forEach((slot) => observer.observe(slot, { childList: true, subtree: true, attributes: true }));
       }, AD_LOAD_GRACE_MS);
 
     if (document.readyState === 'complete') start();
     else window.addEventListener('load', start, { once: true });
+  }
+
+  /** At document-start: the style for this class applies as soon as the browser draws the ratings. */
+  function startProfileLayoutEarly() {
+    if (!PROFILE_PATH_REGEX.test(location.pathname) || localStorage.getItem(PROFILE_NO_AD_KEY) === null) return;
+    document.documentElement.classList.add(EARLY_CLASS);
+  }
+
+  function initializeProfileLayout() {
+    if (!PROFILE_PATH_REGEX.test(location.pathname)) return;
+    const known = new WeakSet();
+    const widenNew = () => {
+      // The columns differ: "column-minus-300" + "column-300" on the overview, "column-80" + "column-20" by the ratings.
+      for (const banner of document.querySelectorAll('.page-content .column + .column .box-banner')) {
+        const adColumn = banner.closest('.column');
+        if (known.has(adColumn) || !adColumn.querySelector('.ad-pmg')) continue;
+        // Anything else in that column is not ours to hide.
+        if (adColumn.parentElement.children.length !== 2 || adColumn.querySelector(':scope > :not(.box-banner)')) continue;
+        known.add(adColumn);
+        adColumn.classList.add('cc-ad-column');
+        widenWithoutAd(adColumn);
+      }
+    };
+    widenNew();
+    document.documentElement.classList.remove(EARLY_CLASS); // The rows have their own class now.
+
+    // Another page of the ratings may replace the whole row.
+    const content = document.querySelector('.page-content');
+    if (content) new MutationObserver(widenNew).observe(content, { childList: true, subtree: true });
   }
 
   function buildRatingRecordId(userSlug, movieId) {
@@ -1482,6 +1528,17 @@
     });
   }
 
+  /** Icons by the links of reviews shown in our own windows and cards, as chosen in the menu. */
+  function applyReviewTextLinkIcons(root, selectors = '.cc-review-text a[href]') {
+    applyConfiguredLinkIcons(root, {
+      iconsEnabled: getFeatureState(LINK_ICONS_ENABLED_KEY, true),
+      position: localStorage.getItem(LINK_ICONS_POSITION_KEY) === 'after' ? 'after' : 'before',
+      isProviderEnabled: (provider) => getFeatureState(provider.storageKey, true),
+      selectors,
+      blockedClosestSelectors: ':not(*)', // None: the usual ones include our windows.
+    });
+  }
+
   function refreshConfiguredLinkIcons(root = document, options = {}) {
     clearLinkIcons(root);
     applyConfiguredLinkIcons(root, options);
@@ -2000,6 +2057,7 @@
           textEl.className = 'cc-review-text';
           textEl.innerHTML = item.html;
           groupBodyEl.append(textEl);
+          applyReviewTextLinkIcons(groupBodyEl);
         }
 
         groupEl.appendChild(groupTitleEl);
@@ -2409,7 +2467,7 @@
    */
 
   const EDIT_CLASS = 'cc-home-edit';
-  const EDIT_HASH = '#cc-upravit';
+  const EDIT_HASH$1 = '#cc-upravit';
   const STORED_KEYS = [HOME_PANELS_ORDER_KEY, HIDDEN_PANELS_LIST_KEY, HOME_TRAILERS_WIDE_KEY];
   // The page is held back at most this long while its panels are being put in place.
   const MAX_HOLD_MS = 500;
@@ -2683,7 +2741,7 @@
   /** Opens the edit mode; from another page goes to the homepage first. */
   function openHomeEdit() {
     if (!isOnHomepage()) {
-      location.href = `/${EDIT_HASH}`;
+      location.href = `/${EDIT_HASH$1}`;
       return;
     }
     if (isEditingHome() || !getFeatureState(HIDE_HOME_PANELS_KEY, true)) return;
@@ -2765,7 +2823,7 @@
 
   /** Called once the panels are ready: the edit mode asked for from another page. */
   function openHomeEditFromUrl() {
-    if (!isOnHomepage() || location.hash !== EDIT_HASH) return;
+    if (!isOnHomepage() || location.hash !== EDIT_HASH$1) return;
     history.replaceState(history.state, '', location.pathname + location.search);
     openHomeEdit();
   }
@@ -3262,1288 +3320,678 @@
     return copy;
   }
 
-  const OVERVIEW_SEGMENTS_PATTERN$1 = getCsfdPathSegmentPattern('overview');
-  const CREATOR_PATHS_PATTERN$1 = getCsfdPathAliasPattern('creator');
-  const GALLERY_PATHS_PATTERN = getCsfdPathAliasPattern('gallery');
-  const RATINGS_SEGMENTS_PATTERN = getCsfdPathSegmentPattern('ratings');
-  const REVIEWS_SEGMENTS_PATTERN$1 = getCsfdPathSegmentPattern('reviews');
-
-  // Page-detection regexes, precompiled once. Use String.raw — in a plain
-  // template literal `\d` silently cooks to `d` and the regex never matches.
-  const CREATOR_PAGE_REGEX = new RegExp(String.raw`^/(${CREATOR_PATHS_PATTERN$1})/\d+-[^/]+/`, 'i');
-  const USER_OVERVIEW_PAGE_REGEX = new RegExp(String.raw`^/uzivatel/\d+-[^/]+/(${OVERVIEW_SEGMENTS_PATTERN$1})(/|$)`, 'i');
-  const USER_REVIEWS_PAGE_REGEX = new RegExp(String.raw`^/uzivatel/\d+-[^/]+/(${REVIEWS_SEGMENTS_PATTERN$1})(/|$)`, 'i');
-  const RATINGS_PAGE_SLUG_REGEX = new RegExp(String.raw`^/uzivatel/(\d+-[^/]+)/(${RATINGS_SEGMENTS_PATTERN})/?`, 'i');
-  const RATINGS_SEGMENT_REGEX = new RegExp(`/(${RATINGS_SEGMENTS_PATTERN})/`, 'i');
-  const FILM_SECTION_SUFFIX_REGEX = new RegExp(
-    `/(${REVIEWS_SEGMENTS_PATTERN$1}|komentare|${OVERVIEW_SEGMENTS_PATTERN$1})/?$`,
-    'i',
-  );
-  // Links pointing to film sub-sections that are not actual film pages
-  const NON_FILM_SECTION_REGEX = new RegExp(String.raw`/(?:${GALLERY_PATHS_PATTERN}|videa?|tvurci|obsahy?)/`, 'i');
-
-  class Csfd {
-    constructor(pageContent) {
-      this.csfdPage = pageContent;
-      this.stars = {};
-      this.storageKey = undefined;
-      this.userUrl = undefined;
-      this.username = undefined;
-      this.userRatingsUrl = undefined;
-      this.isLoggedIn = false;
-      this.userSlug = undefined;
-      this.favoriteRatingsModalUrl = undefined;
-      this.favoriteRatingsModalDocument = undefined;
-    }
-
-    getCurrentUser() {
-      const userEl = getProfileLinkElement();
-      if (userEl) {
-        this.isLoggedIn = true;
-        return userEl.getAttribute('href');
-      }
-      this.isLoggedIn = false;
-      console.debug('🟣 User not found');
-      return undefined;
-    }
-
-    getUsername() {
-      const userHref = this.userUrl || this.getCurrentUser();
-      if (!userHref) {
-        console.debug('🟣 User URL not found');
-        return undefined;
-      }
-      const username = extractUsernameFromHref(userHref);
-      if (username) {
-        this.username = username;
-        return this.username;
-      }
-      console.debug('🟣 Username not found');
-      return undefined;
-    }
-
-    getIsLoggedIn() {
-      console.debug('🟣 Login state:', this.isLoggedIn);
-      return this.isLoggedIn;
-    }
-
-    async initialize() {
-      this.userUrl = this.getCurrentUser();
-      console.debug('🟣 User URL:', this.userUrl);
-
-      this.username = this.getUsername();
-      console.debug('🟣 Username:', this.username);
-
-      this.storageKey = `CSFD-Compare_${this.username || 'guest'}`;
-      console.debug('🟣 Storage Key:', this.storageKey);
-
-      this.userSlug = extractUserSlug(this.userUrl);
-      console.debug('🟣 User Slug:', this.userSlug);
-
-      this.userRatingsUrl = this.userUrl ? this.userUrl + getCsfdPathSegment('ratings') : undefined;
-      console.debug('🟣 User Ratings URL:', this.userRatingsUrl);
-
-      const settings = await getSettings(SETTINGSNAME);
-      this.stars = settings?.stars || {};
-
-      await runLogged(
-        'ratings',
-        'load stored ratings',
-        () => this.loadStarsFromIndexedDb(),
-        () => `${Object.keys(this.stars).length} ratings`,
-      );
-      await runLogged('ratings', 'film page rating sync', () => this.syncCurrentPageRatingWithIndexedDb());
-
-      // Each feature runs on its own: one that throws is logged and the rest still run.
-      const features = [
-        ['all creator tabs', getFeatureState(SHOW_ALL_CREATOR_TABS_KEY), () => this.showAllCreatorTabs()],
-        ['revert star style', getFeatureState(REVERT_STAR_STYLE_KEY), () => this.revertStarStyle()],
-        ['clickable header boxes', getFeatureState(CLICKABLE_HEADER_BOXES_KEY), () => this.clickableHeaderBoxes()],
-        ['ratings estimate', getFeatureState(RATINGS_ESTIMATE_KEY), () => this.ratingsEstimate()],
-        ['ratings from favorites', getFeatureState(RATINGS_FROM_FAVORITES_KEY), () => this.ratingsFromFavorites()],
-        ['ratings date', getFeatureState(ADD_RATINGS_DATE_KEY), () => this.addRatingsDate()],
-        ['self-reply button', getFeatureState(SELF_REPLY_IN_DISCUSSIONS_KEY, true), () => this.enableSelfReplyInDiscussions()],
-        ['post permalinks', true, () => this.addPostPermalinks()],
-      ];
-      for (const [label, enabled, run] of features) {
-        if (enabled) await runLogged('feature', label, run);
-      }
-
-      // Dynamic Filter Trigger (runs immediately and whenever the list is updated)
-      await runLogged('feature', 'hide selected reviews', () => applyHiddenReviewers());
-      window.addEventListener('cc-hide-selected-reviews-updated', () => {
-        runLogged('feature', 'hide selected reviews (list changed)', () => applyHiddenReviewers());
-      });
-
-      // Initialize Home Panels Hiding
-      window.addEventListener(HIDDEN_PANELS_UPDATED_EVENT, () => {
-        if (typeof this._syncVisibility === 'function') this._syncVisibility();
-      });
-      await runLogged('feature', 'home panels', () => this.initHomePanels());
-
-      // LIVE DOM REFRESH LISTENER (Triggered by Settings Menu)
-      window.addEventListener('cc-ratings-updated', async () => {
-        // 1. Wipe what we added; the "Moje" column stays until the new one is ready, so the table does not jump
-        const oldCells = document.querySelectorAll('.cc-my-rating-col, .cc-my-rating-cell');
-        if (!getFeatureState(SHOW_RATINGS_KEY)) oldCells.forEach((el) => el.remove());
-        document.querySelectorAll('.cc-own-rating-inline, .cc-own-rating').forEach((el) => el.remove());
-        document.querySelectorAll('a[data-cc-star-added="true"]').forEach((el) => {
-          delete el.dataset.ccStarAdded;
-        });
-
-        // 2. Reload your original DB logic
-        const settings = await getSettings(SETTINGSNAME);
-        this.stars = settings?.stars || {};
-        await this.loadStarsFromIndexedDb();
-
-        // 3. Redraw the stars
-        oldCells.forEach((el) => el.remove());
-        await this.addStars();
-      });
-    }
-
-    initHomePanels() {
-      if (!isOnHomepage()) return;
-      migrateHiddenHomePanels();
-
-      const syncPanels = createHomePanelsVisibilitySync({
-        getHiddenList: readHiddenHomePanels,
-        onHidePanel: ({ key, label }) => {
-          if (!setHomePanelHidden(key, true)) return;
-          showSettingsInfoToast(`Panel „${label}“ je skrytý. Vrátit ho lze tužkou v menu CC.`);
-        },
-        onEdit: openHomeEdit,
-      });
-      // Save reference so event listeners can call it without recreating it
-      this._syncVisibility = () => {
-        applyHomeLayout(syncPanels());
-      };
-
-      this._syncVisibility();
-      setTimeout(this._syncVisibility, 500);
-      setTimeout(this._syncVisibility, 1500);
-      openHomeEditFromUrl();
-    }
-
-    showAllCreatorTabs() {
-      document.body.classList.add('cc-show-all-tabs-enabled');
-    }
-
-    restoreCreatorTabs() {
-      document.body.classList.remove('cc-show-all-tabs-enabled');
-      window.dispatchEvent(new Event('resize'));
-    }
-
-    revertStarStyle() {
-      document.body.classList.add('cc-revert-star-style');
-    }
-
-    restoreStarStyle() {
-      document.body.classList.remove('cc-revert-star-style');
-    }
-
-    getCurrentItemUrlAndIds() {
-      const path = location.pathname || '';
-      if (!path.includes('/film/')) {
-        return { movieId: NaN, urlSlug: '', parentId: NaN, parentName: '', fullUrl: '' };
-      }
-
-      const filmPath = parseFilmPath(path);
-      const slugMatches = filmPath?.segments || [];
-      const idMatches = filmPath?.ids || [];
-
-      const movieId = idMatches.length ? idMatches[idMatches.length - 1] : NaN;
-      const parentId = idMatches.length > 1 ? idMatches[0] : NaN;
-      const parentName = slugMatches.length > 1 ? slugMatches[0] : '';
-      const urlSlug = slugMatches.length ? slugMatches[slugMatches.length - 1] : '';
-
-      const cleanPath = path.replace(FILM_SECTION_SUFFIX_REGEX, '/');
-
-      return { movieId, urlSlug, parentId, parentName, fullUrl: `${location.origin}${cleanPath}` };
-    }
-
-    getCurrentPageOwnRating() {
-      const activeStars = Array.from(document.querySelectorAll('.my-rating .stars-rating a.star.active[data-rating]'));
-      if (!activeStars.length) return null;
-
-      const rawRatings = activeStars
-        .map((star) => Number.parseInt(star.getAttribute('data-rating') || '', 10))
-        .filter((val) => Number.isFinite(val));
-
-      if (!rawRatings.length) return null;
-      if (rawRatings.includes(0)) return 0;
-
-      // data-rating is 10-100 in half-star steps (70 = 3.5 stars).
-      return ratingFromPercent(Math.max(...rawRatings));
-    }
-
-    getCurrentPageRatingDate() {
-      const title = document.querySelector('.my-rating .stars-rating')?.getAttribute('title') || '';
-      return (title.match(/(\d{1,2}\.\d{1,2}\.\d{4})/) || [])[1] || '';
-    }
-
-    getCurrentPageName() {
-      return document.querySelector('.film-header h1')?.textContent?.replace(/\s+/g, ' ').trim() || '';
-    }
-
-    getCurrentPageYear() {
-      const originText = document.querySelector('.film-info-content .origin')?.textContent || '';
-      const yearMatch = originText.match(/\b(19|20)\d{2}\b/);
-      return yearMatch ? Number.parseInt(yearMatch[0], 10) : NaN;
-    }
-
-    getCurrentPageType() {
-      const typeText = document.querySelector('.film-header .type')?.textContent?.toLowerCase() || '';
-      return normalizeCsfdShowType(typeText, 'movie');
-    }
-
-    getCurrentPageComputedInfo() {
-      const isStarComputed = document.querySelectorAll('.my-rating .stars-rating a.star.computed').length > 0;
-
-      const titleSelectors = [
-        '.others-rating .current-user-rating [title*="spočten" i]',
-        '.mobile-film-rating-detail [title*="spočten" i]',
-        '.my-rating .stars-rating[title*="spočten" i]',
-        '.others-rating .current-user-rating [title*="spocten" i]',
-        '.mobile-film-rating-detail [title*="spocten" i]',
-        '.my-rating .stars-rating[title*="spocten" i]',
-      ].join(', ');
-
-      const computedTitle = document.querySelector(titleSelectors)?.getAttribute('title') || '';
-      const computedCountMatch = computedTitle.match(/(\d+)/);
-
-      return {
-        isComputed: isStarComputed || computedTitle.length > 0,
-        computedFromText: computedTitle,
-        computedCount: computedCountMatch ? Number.parseInt(computedCountMatch[1], 10) : NaN,
-      };
-    }
-
-    _parseRatingFromStars(starElem) {
-      return parseRatingFromStars(starElem);
-    }
-
-    _getRatingColor(percent) {
-      if (percent >= 70) return '#ba0305'; // Native CSFD red
-      if (percent >= 30) return '#62829d'; // Native CSFD blue
-      return '#545454'; // Native CSFD gray/black
-    }
-
-    /** The percentage box: one in the sidebar, one in the mobile layout. */
-    _getRatingAverageElements() {
-      return Array.from(
-        document.querySelectorAll(
-          '.box-rating-container .film-rating-average, .box-rating.box-rating-withtabs > .film-rating-average, .mobile-film-rating .film-rating-average',
-        ),
-      );
-    }
-
-    _getFavoriteRatingsStarElements(root = document) {
-      return Array.from(root.querySelectorAll('li.favored:not(.current-user-rating) .star-rating .stars'));
-    }
-
-    async _getRatingsFanclubDocument() {
-      const modalLink = document.querySelector('a[href*="modal=ratingAndFanclub"]');
-      const href = modalLink?.getAttribute('href');
-      if (!href) return null;
-
-      const url = new URL(href, location.origin).toString();
-      if (this.favoriteRatingsModalUrl === url && this.favoriteRatingsModalDocument) {
-        return this.favoriteRatingsModalDocument;
-      }
-
-      try {
-        const response = await fetch(url);
-        if (!response.ok) return null;
-
-        const html = await response.text();
-        const documentNode = new DOMParser().parseFromString(html, 'text/html');
-        this.favoriteRatingsModalUrl = url;
-        this.favoriteRatingsModalDocument = documentNode;
-        return documentNode;
-      } catch {
-        return null;
-      }
-    }
-
-    async _getFavoriteRatingsStars() {
-      const inlineStars = this._getFavoriteRatingsStarElements(document);
-      if (inlineStars.length) return inlineStars;
-
-      const ratingsFanclubDocument = await this._getRatingsFanclubDocument();
-      return ratingsFanclubDocument ? this._getFavoriteRatingsStarElements(ratingsFanclubDocument) : [];
-    }
-
-    clickableHeaderBoxes() {
-      // Aplikujeme pouze na klasické boxy a hlavičky v rozbalovacích menu
-      document.querySelectorAll('.dropdown-content-head, .box-header, .updated-box-header').forEach((div) => {
-        if (div.dataset.ccClickable === 'true') return;
-
-        const btn = div.querySelector('a.button');
-        if (!btn) return;
-        const text = btn.textContent.trim().toLowerCase();
-        if (!['více', 'viac'].includes(text)) return;
-        const href = btn.getAttribute('href');
-        if (!href) return;
-
-        div.dataset.ccClickable = 'true';
-
-        const wrapper = document.createElement('a');
-        wrapper.setAttribute('href', href);
-        wrapper.dataset.ccHeaderWrapper = 'true';
-        wrapper.style.display = 'block';
-        wrapper.style.textDecoration = 'none';
-        wrapper.style.color = 'inherit';
-
-        div.parentNode.replaceChild(wrapper, div);
-        wrapper.appendChild(div);
-
-        const h2 = div.querySelector('h2');
-        const spanCount = h2?.querySelector('span.count');
-
-        div.ccHoverEnter = () => {
-          div.dataset.origBg = div.style.backgroundColor || '';
-          div.style.backgroundColor = '#ba0305';
-          if (h2) {
-            h2.dataset.origBg = h2.style.backgroundColor || '';
-            h2.dataset.origColor = h2.style.color || '';
-            h2.style.backgroundColor = '#ba0305';
-            h2.style.color = '#fff';
-          }
-          if (spanCount) {
-            spanCount.dataset.origColor = spanCount.style.color || '';
-            spanCount.style.color = '#fff';
-          }
-        };
-
-        div.ccHoverLeave = () => {
-          div.style.backgroundColor = div.dataset.origBg || '';
-          if (h2) {
-            h2.style.backgroundColor = h2.dataset.origBg || '';
-            h2.style.color = h2.dataset.origColor || '';
-          }
-          if (spanCount) {
-            spanCount.style.color = spanCount.dataset.origColor || '';
-          }
-        };
-
-        div.addEventListener('mouseenter', div.ccHoverEnter);
-        div.addEventListener('mouseleave', div.ccHoverLeave);
-      });
-    }
-
-    clearClickableHeaderBoxes() {
-      document.querySelectorAll('a[data-cc-header-wrapper="true"]').forEach((wrapper) => {
-        const div = wrapper.firstElementChild;
-        if (div) {
-          div.dataset.ccClickable = 'false';
-
-          // Clear hover styles if the mouse is currently over the element
-          if (div.ccHoverLeave) {
-            div.removeEventListener('mouseenter', div.ccHoverEnter);
-            div.removeEventListener('mouseleave', div.ccHoverLeave);
-            div.ccHoverLeave();
-          }
-
-          // Unwrap the div from the anchor
-          wrapper.parentNode.replaceChild(div, wrapper);
-        }
-      });
-    }
-
-    /** Wraps the percentages in our own elements, so the original text can be put back later. */
-    _getOrInitRatingContainers() {
-      return this._getRatingAverageElements().map((avgEl) => {
-        if (avgEl.dataset.ccInitialized) return avgEl;
-
-        avgEl.dataset.ccOriginalText = avgEl.textContent.trim();
-        avgEl.dataset.ccOriginalBg = avgEl.style.backgroundColor || '';
-        avgEl.dataset.ccOriginalColor = avgEl.style.color || '';
-        avgEl.dataset.ccOriginalTitle = avgEl.getAttribute('title') || '';
-
-        const mainSpan = document.createElement('span');
-        mainSpan.className = 'cc-main-rating';
-        mainSpan.textContent = avgEl.dataset.ccOriginalText;
-
-        const favSpan = document.createElement('span');
-        favSpan.className = 'cc-fav-rating';
-        favSpan.style.position = 'relative';
-        favSpan.style.top = '25px';
-        favSpan.style.fontSize = '0.3em';
-        favSpan.style.fontWeight = '600';
-        favSpan.style.display = 'none';
-
-        avgEl.replaceChildren(mainSpan, favSpan);
-        avgEl.dataset.ccInitialized = 'true';
-        return avgEl;
-      });
-    }
-
-    /** The mobile layout has no room in the box itself: extra facts go on one small line under it. */
-    _setMobileRatingNote(part, text) {
-      const box = document.querySelector('.mobile-film-rating');
-      if (!box) return;
-
-      let note = box.querySelector('.cc-mobile-rating-note');
-      if (!note) {
-        if (!text) return;
-        note = document.createElement('div');
-        note.className = 'cc-mobile-rating-note';
-        box.append(note);
-      }
-      note.dataset[part] = text;
-      const parts = [note.dataset.favorites, note.dataset.date].filter(Boolean);
-      note.textContent = parts.join(' · ');
-      if (parts.length === 0) note.remove();
-    }
-
-    /** ČSFD replaces the rating box after you rate the film; put our additions back. */
-    refreshRatingBox() {
-      if (getFeatureState(RATINGS_ESTIMATE_KEY)) this.ratingsEstimate();
-      if (getFeatureState(ADD_RATINGS_DATE_KEY)) this.addRatingsDate();
-      if (getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return this.ratingsFromFavorites();
-      return undefined;
-    }
-
-    /** Average of star ratings in percent, or null when there is nothing to count. */
-    _averagePercent(starElements) {
-      let sum = 0;
-      let count = 0;
-      for (const starEl of starElements) {
-        const num = this._parseRatingFromStars(starEl);
-        if (Number.isFinite(num)) {
-          sum += num * 20;
-          count++;
-        }
-      }
-      return count === 0 ? null : { average: Math.round(sum / count), count };
-    }
-
-    ratingsEstimate() {
-      const unrated = this._getOrInitRatingContainers().filter((avgEl) => avgEl.dataset.ccOriginalText.includes('?'));
-      if (unrated.length === 0) return;
-
-      const result = this._averagePercent(document.querySelectorAll('section.others-rating .star-rating .stars'));
-      if (!result) return;
-
-      for (const avgEl of unrated) {
-        avgEl.querySelector('.cc-main-rating').textContent = `${result.average}%`;
-        avgEl.style.color = '#fff';
-        avgEl.style.backgroundColor = this._getRatingColor(result.average);
-        avgEl.setAttribute('title', `spočteno z hodnocení: ${result.count}`);
-      }
-    }
-
-    clearRatingsEstimate() {
-      for (const avgEl of this._getRatingAverageElements()) {
-        if (!avgEl.dataset.ccInitialized) continue;
-
-        avgEl.querySelector('.cc-main-rating').textContent = avgEl.dataset.ccOriginalText;
-        avgEl.style.color = avgEl.dataset.ccOriginalColor;
-        avgEl.style.backgroundColor = avgEl.dataset.ccOriginalBg;
-
-        if (avgEl.dataset.ccOriginalTitle) {
-          avgEl.setAttribute('title', avgEl.dataset.ccOriginalTitle);
-        } else {
-          avgEl.removeAttribute('title');
-        }
-      }
-    }
-
-    async ratingsFromFavorites() {
-      // Favourite users exist only for a logged-in user, don't ask ČSFD for them otherwise.
-      if (!this.isLoggedIn || this._getRatingAverageElements().length === 0) return;
-
-      const result = this._averagePercent(await this._getFavoriteRatingsStars());
-      if (!result || !getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return;
-
-      for (const avgEl of this._getOrInitRatingContainers()) {
-        if (avgEl.closest('.mobile-film-rating')) continue;
-        const favSpan = avgEl.querySelector('.cc-fav-rating');
-        favSpan.textContent = `oblíbení: ${result.average}%`;
-        favSpan.style.display = 'inline-block';
-        avgEl.querySelector('.cc-main-rating').style.position = 'absolute';
-      }
-      this._setMobileRatingNote('favorites', `Oblíbení ${result.average} %`);
-    }
-
-    clearRatingsFromFavorites() {
-      for (const avgEl of this._getRatingAverageElements()) {
-        if (!avgEl.dataset.ccInitialized) continue;
-        avgEl.querySelector('.cc-fav-rating').style.display = 'none';
-        avgEl.querySelector('.cc-main-rating').style.position = 'static';
-      }
-      this._setMobileRatingNote('favorites', '');
-    }
-
-    clearRatingsDate() {
-      const caption = document.querySelector('.my-rating h3');
-      if (caption?.dataset.original) {
-        caption.textContent = caption.dataset.original;
-        delete caption.dataset.original;
-      }
-      this._setMobileRatingNote('date', '');
-    }
-
-    addRatingsDate() {
-      const ratingText =
-        document.querySelector('span.stars-rating.initialized')?.getAttribute('title') ||
-        document.querySelector('.mobile-film-rating-detail a span')?.getAttribute('title') ||
-        '';
-      const ratingDate = ratingText.match(/\d{2}\.\d{2}\.\d{4}/)?.[0];
-      if (!ratingDate) {
-        this.clearRatingsDate();
-        return;
-      }
-
-      const caption = document.querySelector('.my-rating h3');
-      if (caption) {
-        caption.dataset.original ||= caption.textContent.trim();
-        caption.innerHTML = `${caption.dataset.original}<br>${ratingDate}`;
-      }
-      this._setMobileRatingNote('date', `hodnoceno ${ratingDate}`);
-    }
-
-    createCurrentPageRecord({ movieId, urlSlug, parentId, parentName, fullUrl, rating, existingRecord }) {
-      const computedInfo = this.getCurrentPageComputedInfo();
-      return {
-        ...(existingRecord || {}),
-        id: buildRatingRecordId(this.userSlug, movieId),
-        userSlug: this.userSlug,
-        movieId,
-        url: urlSlug,
-        fullUrl,
-        name: this.getCurrentPageName() || existingRecord?.name || '',
-        year: this.getCurrentPageYear(),
-        type: this.getCurrentPageType(),
-        rating,
-        date: this.getCurrentPageRatingDate() || existingRecord?.date || '',
-        parentId,
-        parentName,
-        computed: computedInfo.isComputed,
-        computedCount: computedInfo.computedCount,
-        computedFromText: computedInfo.computedFromText,
-        lastUpdate: new Date().toISOString(),
-      };
-    }
-
-    async syncCurrentPageRatingWithIndexedDb() {
-      if (!this.userSlug || !this.getIsLoggedIn()) return;
-
-      const pageInfo = this.getCurrentItemUrlAndIds();
-      if (!Number.isFinite(pageInfo.movieId) || !pageInfo.urlSlug) {
-        if (location.pathname.includes('/film/')) {
-          logActivity('ratings', `Film page: could not read the film id from ${location.pathname}`, 'warn');
-        }
-        return;
-      }
-
-      let pageRating = this.getCurrentPageOwnRating();
-      if (pageRating === null) {
-        await delay(250);
-        pageRating = this.getCurrentPageOwnRating();
-      }
-
-      const existingRecord = this.stars[pageInfo.movieId];
-      const storageId = buildRatingRecordId(this.userSlug, pageInfo.movieId);
-
-      if (pageRating === null) {
-        if (existingRecord) {
-          const tombstone = {
-            ...existingRecord,
-            id: storageId,
-            rating: null,
-            deleted: true,
-            lastUpdate: new Date().toISOString(),
-          };
-          await saveToIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, tombstone);
-          if (existingRecord.id && existingRecord.id !== storageId) {
-            await deleteItemFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, existingRecord.id);
-          }
-          this.stars[pageInfo.movieId] = tombstone;
-          logActivity('ratings', `Rating removed on film page: ${existingRecord.name || ''} (${pageInfo.movieId})`);
-          window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
-        } else {
-          logActivity('ratings', `Film page: not rated (${pageInfo.movieId})`, 'debug');
-        }
-        return;
-      }
-
-      const normalizedExistingRating =
-        typeof existingRecord === 'number' ? existingRecord : (existingRecord?.rating ?? NaN);
-
-      const currentComputedInfo = this.getCurrentPageComputedInfo();
-      const existingComputed = typeof existingRecord === 'object' && existingRecord?.computed === true;
-      const existingComputedCount = existingRecord?.computedCount ?? null;
-      const currentComputedCount = Number.isFinite(currentComputedInfo.computedCount)
-        ? currentComputedInfo.computedCount
-        : null;
-
-      const computedUnchanged =
-        existingComputed === currentComputedInfo.isComputed &&
-        existingComputedCount === currentComputedCount &&
-        (existingRecord?.computedFromText || '') === currentComputedInfo.computedFromText;
-
-      if (normalizedExistingRating === pageRating && existingRecord?.id === storageId && computedUnchanged) {
-        logActivity('ratings', `Film page: rating unchanged (${pageInfo.movieId}) = ${pageRating}`, 'debug');
-        return;
-      }
-
-      const newRecord = this.createCurrentPageRecord({
-        ...pageInfo,
-        rating: pageRating,
-        existingRecord: typeof existingRecord === 'object' ? existingRecord : undefined,
-      });
-
-      await saveToIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, newRecord);
-      if (existingRecord?.id && existingRecord.id !== storageId) {
-        await deleteItemFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, existingRecord.id);
-      }
-      this.stars[pageInfo.movieId] = newRecord;
-      logActivity(
-        'ratings',
-        `Rating saved from film page: ${newRecord.name} (${pageInfo.movieId}) = ${pageRating === 0 ? 'odpad' : `${pageRating}*`}${newRecord.computed ? ' (computed)' : ''}`,
-      );
-      window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
-    }
-
-    async loadStarsFromIndexedDb() {
-      if (!this.userSlug) return;
-
-      try {
-        const records = await getAllFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME);
-        const reconciledRecords = reconcileUserRatingRecords(records, this.userSlug);
-
-        if (reconciledRecords.hasChanges) {
-          await saveToIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, reconciledRecords.normalizedRecords);
-          await Promise.all(
-            reconciledRecords.staleRecordIds.map((recordId) =>
-              deleteItemFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, recordId),
-            ),
-          );
-        }
-
-        const userRecords = reconciledRecords.normalizedRecords;
-
-        for (const record of userRecords) {
-          this.stars[record.movieId] = record;
-        }
-      } catch (error) {
-        console.error('[CC] Failed to load stars from IndexedDB:', error);
-      }
-    }
-
-    getCandidateFilmLinks() {
-      const searchRoot = this.csfdPage || document;
-      const searchRoots = [searchRoot];
-      const movieSidebar = document.querySelector('aside.aside-movie-profile');
-
-      if (movieSidebar && !searchRoot.contains(movieSidebar)) {
-        searchRoots.push(movieSidebar);
-      }
-
-      const showInReviews = getFeatureState(SHOW_RATINGS_IN_REVIEWS_KEY);
-      const showInForeignReviews = getFeatureState(SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY, true);
-      const showInDiaries = getFeatureState(SHOW_RATINGS_IN_DIARIES_KEY, true); // ZDE
-
-      const isCreatorPage = this.isOnCreatorPage();
-      const isUserReviewsPage = this.isOnUserReviewsPage();
-      const isOtherUser = this.isOnOtherUserProfilePage();
-      const isOwnProfile = this.isOnUserProfilePage() && !isOtherUser;
-
-      // Links containing 'page' or 'comment' query parameters (usually pagination or comment links)
-      const ignoreParamRegex = /[?&](page|comment|modal|review)=/i;
-      // Links missing the expected numeric film ID ("/film/12345-slug/" or, without a slug, "/film/12345/")
-      const validFilmRegex = /\/film\/\d+(?:[-/?#]|$)/;
-
-      return Array.from(
-        new Set(searchRoots.flatMap((root) => Array.from(root.querySelectorAll('a[href*="/film/"]')))),
-      ).filter((link) => {
-        const href = link.getAttribute('href') || '';
-
-        if (!validFilmRegex.test(href) || ignoreParamRegex.test(href) || NON_FILM_SECTION_REGEX.test(href)) {
-          return false;
-        }
-
-        // Exclude links in /tvurce/ (creator) pages except for those in the filmography section
-        if (isCreatorPage && link.closest('.creator-filmography')) return false;
-
-        // Exclude links that are likely for editing reviews (identified by classes or icons)
-        if (
-          link.classList.contains('edit-review') ||
-          link.matches('[class*="edit-review"]') ||
-          link.querySelector('.icon-edit-square, img')
-        ) {
-          return false;
-        }
-
-        // Controls, not titles: the film's action panel, the counts in the mobile rating box and the saga "previous / next" arrows
-        // (a star inside .series-control pushes the "next" arrow out of its fixed-size box).
-        if (link.closest('.action-panel, .dropdown-content.control-panel, .series-control, .mobile-film-count')) {
-          return false;
-        }
-
-        if (link.closest('.updated-box-header, .box-header') && !link.classList.contains('film-title-name')) {
-          return false;
-        }
-
-        // Include links in related boxes only if they match the film title pattern
-        if (link.closest('section.box-related, div.box-related, .box-related')) {
-          return link.classList.contains('film-title-name');
-        }
-
-        // Exclude links in the ratings comparison table (/profile/xxx/prehled) to not duplicate the title links
-        if (link.closest('.cc-compare-ratings-table')) {
-          return false;
-        }
-
-        // Tables that already show the user's own rating in a column ("Mé hodn." in the detailed
-        // search results): a star by the title would show it twice.
-        if (link.closest('table')?.querySelector(':scope > thead th.rating')) {
-          return false;
-        }
-
-        const linkText = link.textContent?.replace(/\s+/g, ' ').trim().toLowerCase() || '';
-        if (linkText === 'více' || linkText === 'viac') return false;
-
-        const isTitleLink = link.classList.contains('film-title-name');
-        const isMovieSidebarTitleLink = isTitleLink && link.closest('aside.aside-movie-profile .article-header') !== null;
-        const inlineRatingContext = this.getInlineRatingContext(link);
-        const isDiaryLink = inlineRatingContext === 'diary';
-        const isReviewTextLink = inlineRatingContext === 'review';
-
-        if (isDiaryLink) {
-          // Diaries should be treated differently
-          if (!showInDiaries) return false;
-        } else if (isReviewTextLink) {
-          // Review text links should be treated differently and also depend on whether it's own or foreign profile
-          if (isOtherUser) {
-            if (!showInForeignReviews) return false;
-          } else {
-            if (!showInReviews) return false;
-          }
-        }
-
-        if (isOwnProfile && isTitleLink) {
-          if (isUserReviewsPage) return false;
-          if (link.closest('.last-ratings table')) return false;
-          // On the overview page, we want to include the title links in the main sections but exclude those in the review/rating sections to avoid duplicates and false positives
-          if (this.shouldSkipProfileSectionLink(link)) return false;
-        }
-
-        if (link.closest(LINK_ICON_BLOCKED_LINK_CLOSEST_SELECTORS) && !isMovieSidebarTitleLink) {
-          return false;
-        }
-
-        return true;
-      });
-    }
-
-    getResolvedUserSlug() {
-      if (this.userSlug) return this.userSlug;
-
-      const resolvedUserSlug = extractUserSlug(this.userUrl || this.getCurrentUser());
-      if (resolvedUserSlug) {
-        this.userSlug = resolvedUserSlug;
-      }
-
-      return resolvedUserSlug;
-    }
-
-    isOnOwnRatingsPage() {
-      const currentUserSlug = this.getResolvedUserSlug();
-      if (!currentUserSlug) return false;
-      const path = location.pathname || '';
-      return path.startsWith(`/uzivatel/${currentUserSlug}/`) && RATINGS_SEGMENT_REGEX.test(path);
-    }
-
-    isOnCreatorPage() {
-      return CREATOR_PAGE_REGEX.test(location.pathname || '');
-    }
-
-    isOnUserProfilePage() {
-      return extractUserSlug(location.pathname);
-    }
-
-    isOnOtherUserProfilePage() {
-      const pageUserSlug = this.isOnUserProfilePage();
-      const currentUserSlug = this.getResolvedUserSlug();
-      return Boolean(pageUserSlug && currentUserSlug && pageUserSlug !== currentUserSlug);
-    }
-
-    isOnUserOverviewPage() {
-      return USER_OVERVIEW_PAGE_REGEX.test(location.pathname || '');
-    }
-
-    isOnUserReviewsPage() {
-      return USER_REVIEWS_PAGE_REGEX.test(location.pathname || '');
-    }
-
-    /**
-     * Determines if a given link on the user overview page should be skipped when looking for film links,
-     * based on its context in the DOM. Returns 'true' if the links should be skipped
-     * @param {*} link
-     * @returns {boolean}
-     */
-    shouldSkipProfileSectionLink(link) {
-      if (!this.isOnUserOverviewPage()) return false;
-
-      const explicitReviewOrRatingContainer = link.closest(
-        '[id*="review" i], [id*="recenz" i], [id*="rating" i], [id*="hodnoc" i], [id*="hodnoten" i], [class*="review" i], [class*="recenz" i], [class*="rating" i], [class*="hodnoc" i], [class*="hodnoten" i]',
-      );
-      const explicitDiaryContainer = link.closest(
-        '[id*="diar" i], [id*="denik" i], [id*="denic" i], [class*="diar" i], [class*="denik" i], [class*="denic" i]',
-      );
-
-      if (explicitReviewOrRatingContainer && !explicitDiaryContainer) return true;
-
-      const searchRoot = this.csfdPage || document.body;
-      let sectionNode = link;
-
-      while (sectionNode && sectionNode !== searchRoot && sectionNode !== document.body) {
-        if (!(sectionNode instanceof HTMLElement)) {
-          sectionNode = sectionNode.parentElement;
-          continue;
-        }
-
-        const titleEl = sectionNode.querySelector(
-          ':scope > .box-header h2, :scope > .box-header h3, :scope > .updated-box-header h2, :scope > .updated-box-header h3, :scope > header h2, :scope > header h3, :scope > a[data-cc-header-wrapper] > .box-header h2, :scope > a[data-cc-header-wrapper] > .box-header h3, :scope > a[data-cc-header-wrapper] > .updated-box-header h2, :scope > a[data-cc-header-wrapper] > .updated-box-header h3, :scope > h2, :scope > h3',
-        );
-        const sectionTitle = titleEl?.textContent?.replace(/\s+/g, ' ').trim().toLowerCase() || '';
-
-        if (sectionTitle) {
-          if (matchesCsfdTextVariant('recentReviewsOrRatingsHeading', sectionTitle)) return true;
-          if (matchesCsfdTextVariant('recentDiaryHeading', sectionTitle)) return false;
-        }
-        sectionNode = sectionNode.parentElement;
-      }
-      return false;
-    }
-
-    hasNativeTitleRating(link) {
-      if (!(link instanceof Element)) return false;
-
-      const titleContainer = link.closest('h1, h2, h3, h4, h5, h6, .film-title-inline, .film-title-ellipsis');
-      if (!titleContainer) return false;
-
-      return Boolean(titleContainer.querySelector('.star-rating:not(.cc-own-rating)'));
-    }
-
-    getRatingsPageSlug() {
-      return (location.pathname || '').match(RATINGS_PAGE_SLUG_REGEX)?.[1];
-    }
-
-    isOnForeignRatingsPage() {
-      const ratingsPageSlug = this.getRatingsPageSlug();
-      const currentUserSlug = this.getResolvedUserSlug();
-      return Boolean(ratingsPageSlug && currentUserSlug && ratingsPageSlug !== currentUserSlug);
-    }
-
-    async addComparisonColumnOnOverviewPage() {
-      const table = document.querySelector('.last-ratings table');
-
-      if (!table) return;
-
-      console.debug('🔵 Found ratings table on overview page, adding comparison column');
-      table.classList.add('cc-compare-ratings-table');
-
-      const rows = Array.from(table.querySelectorAll('tbody tr')).filter(
-        (row) => row.querySelector('td.name a[href*="/film/"]') && row.querySelector('td.star-rating-only'),
-      );
-
-      for (const row of rows) {
-        if (row.querySelector('td.cc-my-rating-cell')) continue;
-
-        const nameLink = row.querySelector('td.name a[href*="/film/"]');
-        const ratingCell = row.querySelector('td.star-rating-only');
-        const movieId = getMovieIdFromUrl(nameLink.getAttribute('href'));
-        const ratingRecord = this.stars[movieId];
-
-        const myRatingCell = document.createElement('td');
-        myRatingCell.className = 'cc-my-rating-cell star-rating-only';
-        myRatingCell.style.textAlign = 'right';
-
-        if (ratingRecord && ratingRecord.deleted !== true) {
-          const ratingValue = typeof ratingRecord === 'number' ? ratingRecord : ratingRecord?.rating;
-          const isComputed = ratingRecord?.computed === true;
-          // The 'true' at the end forces the outlined box style
-          const starElement = this.createStarElement(ratingValue, isComputed, ratingRecord?.computedCount, true);
-          if (starElement) {
-            starElement.classList.remove('cc-own-rating');
-            myRatingCell.appendChild(starElement);
-          }
-        }
-        // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
-        ratingCell.insertAdjacentElement('afterend', myRatingCell);
-      }
-    }
-
-    async addComparisonColumnOnForeignRatingsPage() {
-      const getRatingsTables = () =>
-        Array.from(
-          document.querySelectorAll('#snippet--ratings table, #snippet-ratings table, .snippet-ratings table, table'),
-        ).filter(
-          (table) => table.querySelector('td.star-rating-only') && table.querySelector('td.name a[href*="/film/"]'),
-        );
-
-      let ratingsTables = getRatingsTables();
-      if (!ratingsTables.length) {
-        await delay(350);
-        ratingsTables = getRatingsTables();
-        if (!ratingsTables.length) return;
-      }
-
-      for (const table of ratingsTables) {
-        table.classList.add('cc-compare-ratings-table');
-
-        const rows = Array.from(table.querySelectorAll('tbody tr')).filter(
-          (row) => row.querySelector('td.name a[href*="/film/"]') && row.querySelector('td.star-rating-only'),
-        );
-
-        if (!rows.length) continue;
-
-        const headerRow = table.querySelector('thead tr');
-        if (headerRow && !headerRow.querySelector('.cc-my-rating-col')) {
-          const colHeader = document.createElement('th');
-          colHeader.className = 'cc-my-rating-col';
-          colHeader.textContent = 'Moje';
-          colHeader.style.textAlign = 'right';
-          const ratingHeader = headerRow.querySelector('th.star-rating-only');
-          // ratingHeader ? ratingHeader.insertAdjacentElement('beforebegin', colHeader) : headerRow.appendChild(colHeader);
-          ratingHeader ? ratingHeader.insertAdjacentElement('afterend', colHeader) : headerRow.appendChild(colHeader);
-        }
-
-        for (const row of rows) {
-          if (row.querySelector('td.cc-my-rating-cell')) continue;
-
-          const nameLink = row.querySelector('td.name a[href*="/film/"]');
-          const ratingCell = row.querySelector('td.star-rating-only');
-          const movieId = getMovieIdFromUrl(nameLink.getAttribute('href'));
-          const ratingRecord = this.stars[movieId];
-
-          const myRatingCell = document.createElement('td');
-          myRatingCell.className = 'cc-my-rating-cell star-rating-only';
-          myRatingCell.style.textAlign = 'right';
-
-          if (ratingRecord) {
-            const ratingValue = typeof ratingRecord === 'number' ? ratingRecord : ratingRecord?.rating;
-            const isComputed = ratingRecord?.computed === true;
-            const starElement = this.createStarElement(ratingValue, isComputed, ratingRecord?.computedCount);
-            if (starElement) {
-              starElement.classList.remove('cc-own-rating');
-              myRatingCell.appendChild(starElement);
-            }
-          }
-          // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
-          ratingCell.insertAdjacentElement('afterend', myRatingCell);
-        }
-      }
-    }
-
-    createStarElement(ratingValue, isComputed = false, computedCount = NaN, outlined = false) {
-      if (!Number.isFinite(ratingValue)) return undefined;
-
-      const starRating = document.createElement('span');
-      starRating.className = 'star-rating cc-own-rating';
-      if (outlined) starRating.classList.add('cc-own-rating-foreign-profile');
-      if (isComputed) starRating.classList.add('computed', 'cc-own-rating-computed');
-
-      const stars = document.createElement('span');
-      stars.className = 'stars';
-
-      if (ratingValue === 0) {
-        stars.classList.add('trash');
-        stars.textContent = 'odpad!';
-      } else {
-        const classes = ratingToStarClasses(ratingValue);
-        stars.classList.add(...classes);
-        // ČSFD draws the half star from this inner span (same markup as its own ratings).
-        if (classes.includes('stars-half')) {
-          const half = document.createElement('span');
-          half.className = 'star-half';
-          stars.appendChild(half);
-        }
-      }
-
-      starRating.appendChild(stars);
-
-      if (isComputed && Number.isFinite(computedCount) && computedCount > 0) {
-        const sup = document.createElement('sup');
-        sup.className = 'cc-own-rating-computed-count';
-        sup.textContent = ` (${computedCount})`;
-        starRating.appendChild(sup);
-      }
-
-      return starRating;
-    }
-
-    isInlineTextRatingLink(link) {
-      if (!(link instanceof Element)) return false;
-
-      return Boolean(
-        link.closest('[data-film-review-content], span.comment') ||
-        link.closest(
-          '.diary-post .article-content.article-content-justify p, .diary-post .article-content.article-content-justify li',
-        ) ||
-        link.closest(
-          'article.article-forum .article-content.article-content-icons p, article.article-forum .article-content.article-content-icons li',
-        ) ||
-        link.closest(
-          '.article-news-content.article-content-justify p, .article-news-content.article-content-justify li',
-        ) ||
-        this.getInlineRatingContext(link),
-      );
-    }
-
-    getInlineRatingContext(link) {
-      if (!(link instanceof Element)) return undefined;
-
-      if (
-        link.closest(
-          '.diary-post .article-content.article-content-justify p, .diary-post .article-content.article-content-justify li',
-        )
-      ) {
-        return 'diary';
-      }
-
-      if (
-        link.closest('[data-film-review-content], span.comment') ||
-        link.closest(
-          'article.article-forum .article-content.article-content-icons p, article.article-forum .article-content.article-content-icons li',
-        ) ||
-        link.closest('.article-news-content.article-content-justify p, .article-news-content.article-content-justify li')
-      ) {
-        return 'review';
-      }
-
-      const favoritesActivityTextContainer = link.closest('.favorite-users-ratings .article-content-reviewtext');
-      const favoritesInlineTextNode = link.closest(
-        '.favorite-users-ratings .article-content-reviewtext p, .favorite-users-ratings .article-content-reviewtext li',
-      );
-
-      if (favoritesActivityTextContainer && favoritesInlineTextNode && !link.closest('h1, h2, h3, h4, h5, h6')) {
-        const activityLeadText =
-          favoritesActivityTextContainer.querySelector('p')?.textContent?.replace(/\s+/g, ' ').trim().toLowerCase() || '';
-
-        if (/(den[ií]čku|den[ií]k)/i.test(activityLeadText)) {
-          return 'diary';
-        }
-
-        if (/(recenzoval|komentoval|diskutoval)/i.test(activityLeadText)) {
-          return 'review';
-        }
-      }
-
-      if (this.isOnUserReviewsPage() && !link.classList.contains('film-title-name')) {
-        return 'review';
-      }
-
-      return undefined;
-    }
-
-    createInlineRatingGroup(link, starElement) {
-      const group = document.createElement('span');
-      group.className = 'cc-own-rating-inline';
-      group.append(document.createTextNode('\u00A0'), starElement);
-      link.after(group);
-      return group;
-    }
-
-    makeTrailingHyphenUnbreakable(link) {
-      if (!(link instanceof Element)) return;
-
-      const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT, {
-        acceptNode(node) {
-          return node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
-        },
-      });
-
-      const textNodes = [];
-      while (walker.nextNode()) {
-        textNodes.push(walker.currentNode);
-      }
-
-      const lastTextNode = textNodes.at(-1);
-      if (!lastTextNode?.textContent) return;
-
-      const text = lastTextNode.textContent;
-      const trailingWhitespaceMatch = text.match(/\s*$/);
-      const trailingWhitespace = trailingWhitespaceMatch?.[0] || '';
-      const contentEnd = text.length - trailingWhitespace.length;
-      if (contentEnd <= 0) return;
-
-      const content = text.slice(0, contentEnd);
-      const lastWhitespaceIndex = content.search(/\s+[^\s]*$/);
-      const tokenStart = lastWhitespaceIndex >= 0 ? lastWhitespaceIndex + 1 : 0;
-      const prefix = content.slice(0, tokenStart);
-      const token = content.slice(tokenStart);
-
-      if (!token.includes('-')) return;
-
-      lastTextNode.textContent = `${prefix}${token.replace(/-/g, '\u2011')}${trailingWhitespace}`;
-    }
-
-    async addStars() {
-      if (!getFeatureState(SHOW_RATINGS_KEY)) {
-        console.debug('🟣 Ratings not added: SHOW_RATINGS_KEY disabled');
-        return;
-      }
-
-      if (location.href.match(/\/(zebricky|rebricky)\//)) {
-        console.debug('🟣 Ratings not added: on leaderboards page');
-        return;
-      }
-      if (this.isOnUserReviewsPage() && !this.isOnOtherUserProfilePage()) {
-        console.debug('🟣 Ratings not added: on user reviews page (not other user)');
-        return;
-      }
-      if (this.isOnOwnRatingsPage()) {
-        console.debug('🟣 Ratings not added: on own ratings page');
-        return;
-      }
-
-      const isForeignProfilePage = this.isOnOtherUserProfilePage();
-      const hasForeignOverviewRatingsTable = Boolean(
-        isForeignProfilePage && document.querySelector('.last-ratings table'),
-      );
-      const hasForeignRatingsPageTable = Boolean(
-        isForeignProfilePage &&
-        document.querySelector('#snippet--ratings table, #snippet-ratings table, .snippet-ratings table'),
-      );
-
-      if (this.isOnForeignRatingsPage() || hasForeignRatingsPageTable) {
-        console.debug('🟣 Ratings not added: on foreign ratings page — adding comparison column instead');
-        return this.addComparisonColumnOnForeignRatingsPage();
-      }
-
-      // Handle the header-less table on the Overview page
-      if ((this.isOnUserOverviewPage() && isForeignProfilePage) || hasForeignOverviewRatingsTable) {
-        console.debug('🟣 On other user overview page — adding column to last ratings table');
-        await this.addComparisonColumnOnOverviewPage();
-      }
-
-      const links = this.getCandidateFilmLinks();
-      console.debug(`🔵 Found ${links.length} candidate links for adding ratings`);
-      console.debug({ links });
-      const outlinedOnThisPage = isForeignProfilePage || isOnFavoritesActivityPage();
-
-      for (const link of links) {
-        if (link.dataset.ccStarAdded === 'true') continue;
-
-        if (link.classList.contains('film-title-name') && !isForeignProfilePage && this.hasNativeTitleRating(link)) {
-          continue;
-        }
-
-        const movieId = getMovieIdFromUrl(link.getAttribute('href'));
-        const ratingRecord = this.stars[movieId];
-        if (!ratingRecord || ratingRecord.deleted === true) continue;
-
-        const ratingValue = typeof ratingRecord === 'number' ? ratingRecord : ratingRecord?.rating;
-        const isComputed = ratingRecord?.computed === true;
-        const starElement = this.createStarElement(
-          ratingValue,
-          isComputed,
-          ratingRecord?.computedCount,
-          outlinedOnThisPage,
-        );
-
-        if (!starElement) continue;
-
-        // Check if we are inside a list item that has a dedicated .time-rating block (TV program pages)
-        const listItem = link.closest('.program-item, .box-item, article, li, tr');
-        const timeRatingDiv = listItem ? listItem.querySelector('.time-rating') : null;
-
-        if (timeRatingDiv) {
-          timeRatingDiv.appendChild(starElement);
-        } else {
-          const headingAncestor = link.closest('h1, h2, h3, h4, h5, h6');
-          if (headingAncestor && link.classList.contains('film-title-name')) {
-            link.insertAdjacentElement('afterend', starElement);
-          } else if (headingAncestor) {
-            headingAncestor.appendChild(starElement);
-          } else if (this.isInlineTextRatingLink(link)) {
-            this.makeTrailingHyphenUnbreakable(link);
-            this.createInlineRatingGroup(link, starElement);
-          } else {
-            link.insertAdjacentElement('afterend', starElement);
-          }
-        }
-
-        link.dataset.ccStarAdded = 'true';
-      }
-    }
-
-    isOnGalleryPage() {
-      return isOnGalleryPage();
-    }
-
-    isGalleryImageLinksEnabled() {
-      return isGalleryImageLinksEnabled();
-    }
-
-    areLinkIconsEnabled() {
-      return getFeatureState(LINK_ICONS_ENABLED_KEY, true);
-    }
-
-    getLinkIconsPosition() {
-      return localStorage.getItem(LINK_ICONS_POSITION_KEY) === 'after' ? 'after' : 'before';
-    }
-
-    addConfiguredLinkIcons(root = this.csfdPage || document) {
-      applyConfiguredLinkIcons(root, {
-        iconsEnabled: this.areLinkIconsEnabled(),
-        position: this.getLinkIconsPosition(),
-        isProviderEnabled: (provider) => getFeatureState(provider.storageKey, true),
-      });
-    }
-
-    refreshLinkIcons(root = this.csfdPage || document) {
-      refreshConfiguredLinkIcons(root, {
-        iconsEnabled: this.areLinkIconsEnabled(),
-        position: this.getLinkIconsPosition(),
-        isProviderEnabled: (provider) => getFeatureState(provider.storageKey, true),
-      });
-    }
-
-    clearGalleryImageFormatLinks() {
-      clearGalleryImageFormatLinks();
-    }
-
-    getGalleryImageFormatLinks(pictureEl) {
-      return getGalleryImageFormatLinks(pictureEl);
-    }
-
-    async addGalleryImageFormatLinks() {
-      return addGalleryImageFormatLinks();
-    }
-
-    /**
-     * Adds a "Reagovat" button to the logged-in user's own discussion posts.
-     * See discussions.js for the implementation.
-     */
-    enableSelfReplyInDiscussions() {
-      enableSelfReplyInDiscussions();
-    }
-
-    clearSelfReplyInDiscussions() {
-      clearSelfReplyInDiscussions();
-    }
-
-    addPostPermalinks() {
-      addPostPermalinks();
-    }
-
-    clearPostPermalinks() {
-      clearPostPermalinks();
+  /*
+   * Pure helpers for the backup of the user's own reviews: reading them from ČSFD pages and comparing
+   * them with the stored ones. No storage and no network here.
+   */
+
+  const REVIEW_CONTENT_SELECTOR = '[data-film-review-content]';
+  const REVIEW_HEADING_REGEX = /recenz[^(]*\(([\d\s]+)\)/i;
+  // Icons and stars the script itself adds to links in a review.
+  const INJECTED_SELECTOR = '.cc-link-icon, .cc-own-rating-inline, .cc-own-rating';
+
+  const KEPT_TAGS = { STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', U: 'u', S: 's' };
+
+  // Our star injection swaps the hyphens in rated film titles for non-breaking ones (addStars in csfd.js).
+  const readText = (node) => node.textContent.replaceAll('\u2011', '-');
+
+  // Quotes stay readable in the CSV export; only what could start a tag or an entity is escaped.
+  const escapeText = (text) => text.replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]);
+
+  /** Rebuilt from a list of allowed tags, never copied, so the result is safe to show as HTML. */
+  function serializeNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) return escapeText(readText(node));
+    if (node.nodeType !== Node.ELEMENT_NODE || node.matches(INJECTED_SELECTOR)) return '';
+    if (node.tagName === 'BR') return '\u2028';
+    const content = Array.from(node.childNodes, serializeNode).join('');
+    if (!content.trim()) return content;
+    const tag = KEPT_TAGS[node.tagName];
+    if (tag) return `<${tag}>${content}</${tag}>`;
+    if (node.tagName !== 'A' || !node.hasAttribute('href')) return content;
+    let url;
+    try {
+      url = new URL(node.getAttribute('href'), location.origin);
+    } catch {
+      return content;
+    }
+    return /^https?:$/.test(url.protocol) ? `<a href="${escapeHtml(url.href)}">${content}</a>` : content;
+  }
+
+  /** The review with its bold text, italics, links and line breaks; no other markup. */
+  function readReviewHtml(contentElement) {
+    return Array.from(contentElement?.childNodes || [], serializeNode)
+      .join('')
+      .replace(/[^\S\u2028]+/g, ' ')
+      .replace(/ ?\u2028 ?/g, '<br>')
+      .trim();
+  }
+
+  /** The formatted review; one stored before the formatting was saved has only its text. */
+  function getReviewHtml(review) {
+    return review.html ?? escapeText(review.text).replaceAll('\n', '<br>');
+  }
+
+  /** For showing a review in our windows, so a link does not leave the page with the table. */
+  function openLinksInNewTab(html) {
+    return html.replaceAll('<a href=', '<a target="_blank" rel="noopener noreferrer" href=');
+  }
+
+  /** Plain text of a review as the user wrote it: line breaks stay, everything else is one space. */
+  function readReviewText(contentElement) {
+    if (!contentElement) return '';
+    const copy = contentElement.cloneNode(true);
+    copy.querySelectorAll(INJECTED_SELECTOR).forEach((element) => element.remove());
+    copy.querySelectorAll('br').forEach((element) => element.replaceWith('\u2028'));
+    return readText(copy)
+      .replace(/[^\S\u2028]+/g, ' ')
+      .replace(/ ?\u2028 ?/g, '\n')
+      .trim();
+  }
+
+  function findReviewDate(article) {
+    return article.querySelector('time')?.textContent?.trim() || '';
+  }
+
+  /** The ids and links shared by every stored review, from a film path like "/film/1-serial/2-season-1/". */
+  function createReviewRecord(filmUrl, userSlug) {
+    const filmPath = parseFilmPath(filmUrl);
+    if (!filmPath) return null;
+    const { ids, segments } = filmPath;
+    const movieId = ids.at(-1);
+    return {
+      id: buildRatingRecordId(userSlug, movieId),
+      userSlug,
+      movieId,
+      url: segments.at(-1),
+      fullUrl: new URL(`/film/${segments.join('/')}/`, location.origin).toString(),
+      parentId: ids.length > 1 ? ids[0] : NaN,
+      parentName: segments.length > 1 ? segments[0] : '',
+    };
+  }
+
+  function parseReviewArticle(article, userSlug) {
+    const titleLink = article.querySelector('a.film-title-name');
+    const record = createReviewRecord(titleLink?.getAttribute('href'), userSlug);
+    const content = article.querySelector(REVIEW_CONTENT_SELECTOR);
+    const text = readReviewText(content);
+    if (!record || !text) return null;
+
+    const infoValues = Array.from(article.querySelectorAll('.film-title-info .info'), (el) => el.textContent.trim());
+    const isYear = (value) => /^\d{4}$/.test(value);
+    return {
+      ...record,
+      name: titleLink.textContent.trim(),
+      year: Number.parseInt(infoValues.find(isYear), 10),
+      type: normalizeCsfdShowType(infoValues.find((value) => !isYear(value)), 'movie'),
+      date: findReviewDate(article),
+      text,
+      html: readReviewHtml(content),
+    };
+  }
+
+  /** Reviews on one page of "/uzivatel/123-name/recenze/"; `unreadable` counts those that could not be read. */
+  function parseReviewsPage(doc, userSlug) {
+    const articles = Array.from(doc.querySelectorAll('article')).filter((article) =>
+      article.querySelector(`a.film-title-name`) && article.querySelector(REVIEW_CONTENT_SELECTOR),
+    );
+    const reviews = articles.map((article) => parseReviewArticle(article, userSlug)).filter(Boolean);
+    return { reviews, unreadable: articles.length - reviews.length };
+  }
+
+  /** "Recenze (1 844)" → 1844, 0 when the page does not say. */
+  function parseTotalReviews(doc) {
+    for (const heading of doc.querySelectorAll('h2')) {
+      const match = heading.textContent.match(REVIEW_HEADING_REGEX);
+      if (match) return Number.parseInt(match[1].replace(/\s+/g, ''), 10) || 0;
+    }
+    return 0;
+  }
+
+  /**
+   * The user's own review on a film's review page.
+   * @returns {{ status: 'found', text: string, html: string, date: string } | { status: 'none' } | { status: 'unknown' }}
+   * `none` only when ČSFD itself offers to write one, so an unfinished page never looks like a deleted review.
+   */
+  function readOwnReview(doc) {
+    const article = doc.querySelector('article.my-review');
+    if (article) {
+      const content = article.querySelector(REVIEW_CONTENT_SELECTOR);
+      const text = readReviewText(content);
+      if (!text) return { status: 'unknown' };
+      return { status: 'found', text, html: readReviewHtml(content), date: findReviewDate(article) };
+    }
+    const addButton = doc.querySelector('#review-add-button');
+    const offersNewReview = addButton && !/uprav/i.test(addButton.textContent);
+    return { status: offersNewReview ? 'none' : 'unknown' };
+  }
+
+  // Links to ČSFD itself carry the domain the review was read on.
+  const withoutCsfdDomain = (html) => html?.replace(/csfd\.(?:cz|sk)/g, 'csfd');
+
+  function hasReviewChanged(existing, next) {
+    return (
+      !existing ||
+      existing.deleted === true ||
+      existing.date !== next.date ||
+      withoutCsfdDomain(existing.html) !== withoutCsfdDomain(next.html)
+    );
+  }
+
+  const TYPE_LABELS = Object.freeze({
+    episode: 'Epizoda',
+    series: 'Seriál',
+    season: 'Série',
+    movie: 'Film',
+  });
+
+  const csCollator = new Intl.Collator('cs', { sensitivity: 'base' });
+
+  function resolveRecordUrl(record, baseOrigin = globalThis.location?.origin || '') {
+    if (record?.fullUrl) return record.fullUrl;
+    if (!record?.url) return '';
+
+    try {
+      const value = String(record.url);
+      if (/^https?:\/\//i.test(value)) return value;
+      if (value.startsWith('/')) return new URL(value, baseOrigin).toString();
+      return new URL(`/film/${value.replace(/^\/+|\/+$/g, '')}/`, baseOrigin).toString();
+    } catch {
+      return '';
     }
   }
 
-  var css_248z = ".dropdown-content.cc-settings{background-color:#fff!important;border:1px solid #eaeaea;border-radius:8px;border-top:none;-webkit-box-shadow:0 12px 34px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.08);box-shadow:0 12px 34px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.08);-webkit-box-sizing:border-box;box-sizing:border-box;display:-webkit-box;display:-ms-flexbox;display:flex;margin-top:0;overflow:hidden;padding:0;right:8px!important;top:100%;width:360px;z-index:10000!important;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;max-height:min(65vh,calc(100vh - 48px));min-height:0}header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-settings,header.page-header.user-not-logged .header-bar>li.cc-menu-item .dropdown-content.cc-settings{left:auto;margin-top:-4px;right:0;z-index:10000!important}.dropdown-content.cc-settings.cc-settings-pinned-root{border-radius:10px;border-top:1px solid #eaeaea;display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;left:auto;margin-top:0!important;max-height:min(65vh,calc(100vh - 60px));opacity:1!important;position:fixed!important;right:30px;top:30px;visibility:visible!important;width:388px;z-index:10020!important}@media (max-width:450px){.dropdown-content.cc-settings.cc-settings-pinned-root{left:8px;right:8px;width:auto}}.cc-settings-shell{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto;height:100%;min-height:0;width:100%}.cc-settings-shell-foot,.cc-settings-shell-head{-webkit-box-flex:0;background:#fff;-ms-flex:0 0 auto;flex:0 0 auto}.cc-settings-shell-head{border-bottom:1px solid #efefef}.cc-settings-shell-foot{border-top:1px solid #efefef}.cc-settings-shell-body{background:#fff;display:-webkit-box;display:-ms-flexbox;display:flex;overflow:hidden}.cc-settings-scroll-region,.cc-settings-shell-body{-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto;min-height:0}.cc-settings-scroll-region{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}.cc-head-tools .cc-settings-pin-close{display:none!important}.dropdown-content.cc-settings.cc-settings-pinned-root .cc-settings-pin-close{display:-webkit-inline-box!important;display:-ms-inline-flexbox!important;display:inline-flex!important}.dropdown-content.cc-settings .dropdown-content-head{position:relative}.dropdown-content.cc-settings.cc-settings-pinned-root .right-head{padding-right:34px;position:relative}.dropdown-content.cc-settings.cc-settings-pinned-root .cc-settings-pin-close{position:absolute;right:0;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%)}.dropdown-content.cc-settings.cc-settings-pinned-root .left-head{cursor:move;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.dropdown-content.cc-settings.cc-settings-pinned-root .left-head a,.dropdown-content.cc-settings.cc-settings-pinned-root .left-head button,.dropdown-content.cc-settings.cc-settings-pinned-root .left-head input,.dropdown-content.cc-settings.cc-settings-pinned-root .left-head select,.dropdown-content.cc-settings.cc-settings-pinned-root .left-head textarea{cursor:pointer}.dropdown-content.cc-settings .cc-settings-section,.dropdown-content.cc-settings .dropdown-content-head{-webkit-box-sizing:border-box;box-sizing:border-box;margin:0;width:100%}.cc-settings-section .cc-settings-section-content{-webkit-box-sizing:border-box;box-sizing:border-box;padding:10px;width:100%}.cc-settings-section+.cc-settings-section .cc-settings-section-content{border-top:1px solid #efefef}.cc-settings-shell-body .cc-settings-section:first-child .cc-settings-section-content,.cc-settings-shell-foot .cc-settings-section+.cc-settings-section .cc-settings-section-content,.cc-settings-shell-head .cc-settings-section+.cc-settings-section .cc-settings-section-content{border-top:none}.dropdown-content.cc-settings .left-head{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;-webkit-box-align:start;-ms-flex-align:start;align-items:flex-start;gap:2px}.dropdown-content.cc-settings .left-head h2{line-height:1.1;margin:0}.user-link.csfd-compare-menu{position:relative}.cc-menu-update-pill{background:#ffefbe;border:1px solid #efdb9d;border-radius:10px;-webkit-box-sizing:border-box;box-sizing:border-box;color:rgba(70,50,0,.733);font-size:10px;font-weight:700;height:16px;line-height:14px;min-width:16px;opacity:0;padding:0 4px;position:absolute;right:0;text-align:center;top:3px}.cc-menu-update-pill.is-visible{opacity:1;-webkit-transform:translateY(0);transform:translateY(0)}.cc-version-row{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:6px}.cc-version-link{color:#555;font-size:11px;line-height:1;opacity:.9;text-decoration:none}.cc-version-link:hover{color:#aa2c16;text-decoration:underline}.cc-version-status{background:#b8b8b8;border-radius:999px;display:inline-block;height:8px;opacity:0;pointer-events:none;text-decoration:none;-webkit-transition:opacity .18s ease;transition:opacity .18s ease;width:8px}.cc-version-status.is-visible{opacity:1}.cc-version-status.is-checking{background:#9ca3af}.cc-version-status.is-ok{background:rgba(52,191,36,.69)}.cc-version-status.is-error{background:#9b9b9b}.cc-version-status.is-update{background:#ffefbe;border:1px solid #efdb9d;border-radius:999px;color:#6d5200;font-size:10px;font-weight:700;height:auto;letter-spacing:.02em;line-height:1.3;padding:1px 6px;pointer-events:auto;white-space:nowrap;width:auto}.cc-version-status.is-update:hover{background:#f8e39b;border-color:#d7bf72;color:#5f4700}.cc-head-right,.cc-head-tools{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:4px}.cc-version-info-btn{font-weight:700}.cc-version-info-btn svg{height:15px;width:15px}.cc-sync-icon-btn{border:1px solid #cfcfcf;border-radius:8px;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;height:28px;width:28px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:#fff;color:#202020;cursor:pointer;justify-content:center;padding:0;text-decoration:none;-webkit-transition:background-color .15s ease,border-color .15s ease,color .15s ease;transition:background-color .15s ease,border-color .15s ease,color .15s ease}.cc-sync-icon-btn:focus-visible,.cc-sync-icon-btn:hover{background:#f3f3f3;border-color:#bdbdbd;color:#aa2c16;outline:none}.cc-sync-icon-btn.is-enabled{background:#cae8cd!important;border-color:#6bb475!important;color:#184e21!important}.cc-badge{background-color:#2c3e50;border-radius:6px;color:#fff;cursor:help;font-size:11.2px;font-size:.7rem;font-weight:700;line-height:1.4;padding:2px 6px}.cc-badge-red{background-color:#aa2c16}.cc-badge-black{background-color:#000}.cc-button{border:none;border-radius:7px;color:#fff;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;padding:6px 8px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;cursor:pointer;font-size:12px;font-weight:600;height:auto;justify-content:center;line-height:1.2;-webkit-transition:background .2s,color .2s;transition:background .2s,color .2s}.cc-button-red,.cc-button-red:focus{background-color:#aa2c16}.cc-button-red:hover{background-color:#8b2414}.cc-button-red:active{background-color:#7a1f12}.cc-button-black{background-color:#242424!important;color:#fff!important}.cc-button-black:active{background-color:#000!important}.cc-button-black:hover:not(:active){background-color:#4a4a4a!important}.cc-button-outline,.cc-button-outline:focus{background:#fff;border:1.5px solid #aa2c16;color:#aa2c16!important}.cc-button-outline:hover{background:#aa2c16;color:#fff!important}.cc-button:focus-visible{outline:2px solid #1f4f8f;outline-offset:2px}.cc-button:disabled{opacity:.5;pointer-events:none}.cc-settings-actions .cc-span-all{grid-column:1/-1}.cc-button-iconed{gap:5px}.cc-button-icon,.cc-button-iconed{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center}.cc-button-icon{height:12px;width:12px}.cc-settings-actions{display:grid;gap:5px;grid-template-columns:repeat(3,minmax(0,1fr))}.cc-load-title{margin-bottom:5px}.cc-settings-actions .cc-button{min-width:0;padding-inline:4px;width:100%}.cc-settings-actions .cc-button-iconed span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-section-title{color:#444;font-size:12px;font-weight:700;margin:0 0 8px}.cc-category-title{border-top:1px solid #f0f0f0;color:#1f4f8f;font-size:12px;font-weight:700;margin:14px 0 6px;padding-top:10px}.cc-category-title.cc-category-first{border-top:none;margin-top:0;padding-top:0}.cc-config-list{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;gap:5px}.cc-config-list>.cc-setting-row{padding-left:9px;padding-right:9px}.cc-setting-row{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-backface-visibility:hidden;backface-visibility:hidden;background-color:#fff;border-radius:4px;contain:layout;gap:8px;padding:2px 0;position:relative;-webkit-transform:translateZ(0);transform:translateZ(0);z-index:1}.cc-setting-row:hover{background:#f8f8f8;z-index:10}.cc-setting-label{color:#444;cursor:inherit;font-size:11px;font-weight:500;line-height:1.3}.cc-setting-label-content{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:4px}.cc-link-icons-preview-after .cc-setting-label-content-with-leading-icon{-webkit-box-orient:horizontal;-webkit-box-direction:reverse;-ms-flex-direction:row-reverse;flex-direction:row-reverse}.cc-link-icons-preview-after .cc-setting-row,.cc-link-icons-preview-before .cc-setting-row{min-height:24px}.cc-setting-leading-icon{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;height:16px;justify-content:center;width:16px;-webkit-box-flex:0;-ms-flex:0 0 16px;flex:0 0 16px;line-height:1;-webkit-transform:translateY(-1px);transform:translateY(-1px)}.cc-setting-leading-icon svg{display:block;height:100%;width:100%}.cc-grow{-webkit-box-flex:1;-ms-flex-positive:1;flex-grow:1}.cc-switch{display:inline-block;height:16px;position:relative;width:28px;-ms-flex-negative:0;flex-shrink:0}.cc-switch input{opacity:0;pointer-events:none;position:absolute}.cc-switch-bg{background-color:#d4d4d4;border-radius:20px;bottom:0;cursor:pointer;left:0;right:0;top:0}.cc-switch-bg,.cc-switch-bg:before{position:absolute;-webkit-transition:.25s ease;transition:.25s ease}.cc-switch-bg:before{background-color:#fff;border-radius:50%;bottom:2px;-webkit-box-shadow:0 1px 2px rgba(0,0,0,.2);box-shadow:0 1px 2px rgba(0,0,0,.2);content:\"\";height:12px;left:2px;width:12px}.cc-switch input:checked+.cc-switch-bg{background-color:#aa2c16}.cc-switch input:focus-visible+.cc-switch-bg{-webkit-box-shadow:0 0 0 2px rgba(170,44,22,.4);box-shadow:0 0 0 2px rgba(170,44,22,.4)}.cc-switch input:checked+.cc-switch-bg:before{-webkit-transform:translateX(12px);transform:translateX(12px)}.cc-setting-group{background:#fdfdfd;border:1px solid #eaeaea;border-radius:6px;border-right:2px solid #9d3b20;padding:4px 8px;position:relative;-webkit-transition:background-color .2s;transition:background-color .2s;z-index:1}.cc-setting-group:focus-within,.cc-setting-group:hover{background:#f8f8f8;z-index:10}.cc-setting-collapse-trigger{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-flex:1;-ms-flex-positive:1;cursor:pointer;flex-grow:1;padding:4px 0;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.cc-setting-collapse-trigger:hover .cc-setting-label{color:#aa2c16}.cc-info-icon:focus-visible,.cc-setting-collapse-trigger:focus-visible{border-radius:3px;outline:2px solid #aa2c16;outline-offset:2px}.cc-chevron{color:#888;height:14px;margin-left:auto;-webkit-transition:-webkit-transform .2s ease;transition:-webkit-transform .2s ease;transition:transform .2s ease;transition:transform .2s ease,-webkit-transform .2s ease;width:14px}.cc-setting-group.is-collapsed .cc-chevron{-webkit-transform:rotate(-90deg);transform:rotate(-90deg)}.cc-setting-sub{-webkit-box-sizing:border-box;box-sizing:border-box;display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;padding:4px 8px 2px 36px;-webkit-box-orient:vertical;-webkit-box-direction:normal;border-top:1px solid transparent;-ms-flex-direction:column;flex-direction:column;gap:6px;max-height:520px;opacity:1;overflow:visible;-webkit-transform-origin:top;transform-origin:top;-webkit-transition:max-height .3s cubic-bezier(.4,0,.2,1),opacity .25s ease-out,padding .3s cubic-bezier(.4,0,.2,1);transition:max-height .3s cubic-bezier(.4,0,.2,1),opacity .25s ease-out,padding .3s cubic-bezier(.4,0,.2,1)}.cc-setting-group.is-collapsed .cc-setting-sub,.cc-setting-sub[hidden]{max-height:0;opacity:0;overflow:hidden;padding-bottom:0;padding-top:0;pointer-events:none;visibility:hidden}.cc-setting-sub.is-disabled{filter:url('data:image/svg+xml;charset=utf-8,<svg xmlns=\"http://www.w3.org/2000/svg\"><filter id=\"filter\"><feColorMatrix type=\"matrix\" color-interpolation-filters=\"sRGB\" values=\"0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0\" /></filter></svg>#filter');-webkit-filter:grayscale(100%);filter:grayscale(100%);opacity:.45;pointer-events:none}.cc-form-field{color:#444;display:grid;font-size:11px;gap:4px}.cc-sub-inline-field{border-top:1px solid #f1e4de;margin-top:2px;padding-top:6px}.cc-sub-inline-control{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;gap:8px;justify-content:space-between;min-height:24px}.cc-sub-inline-label{color:#555;font-size:11px}.cc-setting-sub .cc-form-field:last-child{padding-bottom:6px}.cc-form-field input[type=text]{border:1px solid #d4d4d4;border-radius:6px;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:11px;line-height:1.2;padding:6px 8px;width:100%}.cc-button-small{font-size:11px;padding:4px 10px}.cc-setting-icons{-ms-flex-align:center;gap:6px}.cc-setting-action,.cc-setting-icons{display:-webkit-box;display:-ms-flexbox;display:flex;margin-left:auto;-webkit-box-align:center;align-items:center}.cc-setting-action{-webkit-box-flex:0;-ms-flex:none;flex:none;-ms-flex-align:center;-webkit-box-pack:center;-ms-flex-pack:center;background:none;border:0;color:#999;cursor:pointer;height:22px;justify-content:center;padding:0;width:22px}.cc-setting-action:focus,.cc-setting-action:hover{background:none;color:#ba0305}.cc-setting-row:has(>.cc-switch input:not(:checked)) .cc-setting-action{display:none}.cc-info-icon{color:#a0a0a0;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:transparent;border:none;cursor:pointer;justify-content:center;padding:0;position:relative;-webkit-transition:color .2s ease;transition:color .2s ease}.cc-info-icon:hover{color:#aa2c16}.cc-info-icon:after,.cc-info-icon:before{content:none}.cc-settings-info-tooltip{left:0;opacity:0;pointer-events:none;position:fixed;top:0;-webkit-transform:translateY(4px);transform:translateY(4px);-webkit-transition:opacity .18s ease,-webkit-transform .18s ease;transition:opacity .18s ease,-webkit-transform .18s ease;transition:opacity .18s ease,transform .18s ease;transition:opacity .18s ease,transform .18s ease,-webkit-transform .18s ease;visibility:hidden;z-index:10031}.cc-settings-info-tooltip.is-open{opacity:1;-webkit-transform:translateY(0);transform:translateY(0);visibility:visible}.cc-settings-info-tooltip-body{background-color:#242424;border-radius:6px;-webkit-box-shadow:0 4px 15px rgba(0,0,0,.2);box-shadow:0 4px 15px rgba(0,0,0,.2);color:#fff;font-size:11px;font-weight:500;line-height:1.4;max-width:240px;padding:8px 12px;position:relative;text-align:left;white-space:pre-wrap;width:-webkit-max-content;width:-moz-max-content;width:max-content}.cc-settings-info-tooltip-arrow{border-color:#242424 transparent transparent;border-style:solid;border-width:5px 5px 0;left:20px;position:absolute;top:100%;-webkit-transform:translateX(-50%);transform:translateX(-50%)}.cc-ratings-progress{background:#f9f9f9;border:1px solid #e4e4e4;border-radius:6px;margin:0;padding:8px}.cc-ratings-progress-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between;-webkit-box-align:start;-ms-flex-align:start;align-items:flex-start;color:#555;font-size:11px;gap:10px;margin-bottom:6px}#cc-ratings-progress-label{-webkit-box-flex:1;-ms-flex:1;flex:1;line-height:1.3;min-height:2.6em;min-width:0}#cc-ratings-progress-count{-webkit-box-flex:0;-ms-flex:0 0 auto;flex:0 0 auto;white-space:nowrap}.cc-ratings-progress-track{background:#e6e6e6;border-radius:999px;height:8px;overflow:hidden;width:100%}.cc-ratings-progress-bar{background:-webkit-gradient(linear,left top,right top,from(#aa2c16),to(#d13b1f));background:linear-gradient(90deg,#aa2c16,#d13b1f);border-radius:999px;height:100%;-webkit-transition:width .25s ease;transition:width .25s ease;width:0}.cc-ratings-progress-actions{display:-webkit-box;display:-ms-flexbox;display:flex;margin-top:6px;-webkit-box-pack:end;-ms-flex-pack:end;justify-content:flex-end}.cc-ratings-cancel-link{background:transparent;border:0;border-radius:4px;color:#7a7a7a;cursor:pointer;font-size:11px;padding:2px 6px;text-decoration:none;-webkit-transition:background-color .15s ease,color .15s ease;transition:background-color .15s ease,color .15s ease}.cc-ratings-cancel-link:hover{background:rgba(0,0,0,.06);color:#444}.cc-maint-actions{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:6px;min-height:23px}.cc-dev-only{display:none!important}body.cc-dev-mode-active .cc-maint-actions.cc-dev-only{display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;margin-bottom:6px}#cc-maint-dev-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;min-width:74px;text-align:center}#cc-maint-dev-btn:active,#cc-maint-dev-btn:hover{-webkit-transform:none;transform:none}.cc-version-info-overlay{background:rgba(0,0,0,.36);display:none;inset:0;position:fixed;z-index:10030;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);-webkit-box-sizing:border-box;box-sizing:border-box;justify-content:center;overscroll-behavior:contain;padding:16px}.cc-version-info-overlay.is-open{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-version-info-modal{background:#fff;border-radius:10px;-webkit-box-shadow:0 20px 45px rgba(0,0,0,.25);box-shadow:0 20px 45px rgba(0,0,0,.25);color:#222;display:grid;grid-template-rows:auto minmax(0,1fr);max-height:min(86vh,920px);overflow:hidden;width:min(850px,100%)}.cc-version-info-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;border-bottom:1px solid #ececec;justify-content:space-between;padding:12px 14px}.cc-version-info-head.is-title-hidden{-webkit-box-pack:end;-ms-flex-pack:end;border-bottom:0;justify-content:flex-end;padding-bottom:0}.cc-version-info-title-wrap{min-width:0}.cc-version-info-head h3{font-size:14px;font-weight:700;margin:0}.cc-version-info-close{background:transparent;border:0;border-radius:7px;color:#666;cursor:pointer;font-size:20px;height:28px;line-height:1;width:28px}.cc-version-info-close:hover{background:#f1f1f1;color:#222}.cc-version-info-body{font-size:13px;line-height:1.7;overflow:auto;overscroll-behavior:contain;padding:18px 20px}.cc-version-info-modal.is-whats-new-modal .cc-version-info-body{padding-top:10px}.cc-version-info-foot{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:end;-ms-flex-pack:end;border-top:1px solid #efefef;justify-content:flex-end;margin-top:0;padding:10px 14px 14px}.cc-version-info-meta{display:grid;gap:12px;margin-bottom:22px}.cc-version-info-key{color:#666;font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase}.cc-version-info-value{color:#222;font-size:14px;min-width:0}.cc-version-info-meta-cards{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:12px}.cc-version-info-card{min-width:150px;-webkit-box-flex:1;background:#fafafa;border:1px solid #ececec;border-radius:10px;-ms-flex:1 1 150px;flex:1 1 150px;padding:10px 12px}.cc-version-info-card .cc-version-info-value{font-size:19px;font-weight:700;line-height:1.2;margin-top:4px}.cc-version-info-status-row{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;min-height:20px}.cc-version-shortcuts{margin:0 0 22px}.cc-version-shortcuts-list{display:grid;gap:8px}.cc-version-shortcut-item{display:grid;gap:10px 14px;grid-template-columns:minmax(180px,auto) minmax(0,1fr);-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-bottom:1px solid #efefef;padding:8px 0}.cc-version-shortcut-item:last-child{border-bottom:0;padding-bottom:0}.cc-version-shortcut-keys{color:#444;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px}.cc-version-shortcut-keys,.cc-version-shortcut-keys kbd{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-version-shortcut-keys kbd{-webkit-box-pack:center;-ms-flex-pack:center;background:#fff;border:solid #d6d6d6;border-radius:7px;border-width:1px 1px 2px;-webkit-box-shadow:inset 0 -1px 0 rgba(0,0,0,.04);box-shadow:inset 0 -1px 0 rgba(0,0,0,.04);color:#222;font-family:inherit;font-size:12px;font-weight:700;justify-content:center;line-height:1;min-width:32px;padding:3px 8px}.cc-version-shortcut-text{color:#444;line-height:1.5}.cc-version-info-section-title{color:#222;font-size:15px;font-weight:700;margin:0 0 14px}.cc-version-info-empty,.cc-version-info-loading{color:#666;margin:0 0 12px}.cc-version-info-warning{background:#fff6e8;border:1px solid #f0d2a8;border-radius:10px;color:#8a5a14;margin:0 0 12px;padding:10px 12px}.cc-version-info-status{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;font-weight:600;gap:6px}.cc-version-info-status-dot{background:#8f8f8f;border-radius:999px;height:8px;width:8px}.cc-version-info-status.is-update .cc-version-info-status-dot{background:#aa2c16}.cc-version-changelog-section+.cc-version-changelog-section{border-top:1px solid #e7e7e7;margin-top:28px;padding-top:28px}.cc-version-changelog-section{padding:2px 0 0}.cc-version-update-summary{margin-bottom:22px}.cc-version-update-title{color:#202020;font-size:20px;font-weight:700;line-height:1.25;margin:0 0 10px}.cc-version-update-text{color:#555;font-size:14px;margin:0}.cc-version-markdown-heading-version{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline;border-bottom:1px solid #e8e8e8;gap:10px;margin:0 0 14px;padding-bottom:10px}.cc-version-markdown-version{color:#202020;font-size:20px;font-weight:700}.cc-version-markdown-date{color:#8a8a8a;font-size:14px;font-weight:400}.cc-version-markdown-kind-item-icon{height:16px;width:16px;-webkit-box-flex:0;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-ms-flex:0 0 16px;flex:0 0 16px;margin-top:.15em;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center}.cc-version-markdown-kind-item.is-new .cc-version-markdown-kind-item-icon,.cc-version-markdown-list>li.is-new{position:relative}.cc-version-markdown-kind-item.is-new .cc-version-markdown-kind-item-icon:after,.cc-version-markdown-list>li.is-new:after{background:rgba(186,3,5,.6);border-radius:50%;content:\"\";height:4px;left:19px;position:absolute;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%);width:4px}.cc-version-markdown-list>li.is-new:after{left:-8px;top:.65em}.cc-version-markdown-kind-item-icon svg{display:block;height:16px;width:16px}.cc-version-markdown-kind-list{list-style:none;margin:0 0 12px;padding:0}.cc-version-markdown-kind-item{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:start;-ms-flex-align:start;align-items:flex-start;color:#333;gap:10px}.cc-version-markdown-kind-item+.cc-version-markdown-kind-item{margin-top:8px}.cc-version-markdown-kind-item.is-added .cc-version-markdown-kind-item-icon{color:#2ba24c}.cc-version-markdown-kind-item.is-changed .cc-version-markdown-kind-item-icon{color:#3b78c2}.cc-version-markdown-kind-item.is-development .cc-version-markdown-kind-item-icon{color:#6b7280}.cc-version-markdown-kind-item.is-fixed .cc-version-markdown-kind-item-icon{color:#d98d19}.cc-version-markdown-kind-item-text{min-width:0;padding-top:1px}.cc-version-markdown-heading{color:#202020;line-height:1.3;margin:0 0 12px}.cc-version-markdown-heading-1{font-size:21px}.cc-version-markdown-heading-2{font-size:18px;margin-top:8px}.cc-version-markdown-heading-3,.cc-version-markdown-heading-4{color:#333;font-size:15px}.cc-version-markdown-paragraph{color:#333;margin:0 0 14px}.cc-version-markdown-list{margin:0 0 16px 22px;padding:0}.cc-version-markdown-list li+li{margin-top:8px}.cc-version-markdown-rule{border:0;border-top:1px solid #ececec;margin:14px 0}.cc-version-markdown-pre{background:#f6f6f6;border-radius:8px;margin:0 0 12px;overflow:auto;padding:10px 12px}.cc-version-markdown-heading code,.cc-version-markdown-kind-item-text code,.cc-version-markdown-list code,.cc-version-markdown-paragraph code,.cc-version-markdown-pre code{font-family:Consolas,Courier New,monospace}.cc-version-markdown-heading code,.cc-version-markdown-kind-item-text code,.cc-version-markdown-list code,.cc-version-markdown-paragraph code{background:#fafafa;border:solid #d6d6d6;border-radius:6px;border-width:1px 1px 2px;-webkit-box-shadow:inset 0 -1px 0 rgba(0,0,0,.04);box-shadow:inset 0 -1px 0 rgba(0,0,0,.04);color:#222;display:inline-block;font-size:.86em;font-weight:500;line-height:1.1;margin:0 1px;padding:3px 7px;vertical-align:baseline;white-space:nowrap}.cc-version-info-body a{color:#1f4f8f;text-decoration:none}.cc-version-info-body a:hover{text-decoration:underline}.cc-version-markdown-image{background:#fff;border:1px solid #ececec;border-radius:8px;display:block;height:auto;margin:16px auto 6px;max-width:100%}.cc-version-markdown-paragraph-image{text-align:center}body.cc-version-info-open{overflow:hidden}@media (max-width:768px){.cc-version-info-body{font-size:12.5px;padding:16px}.cc-version-info-meta,.cc-version-info-meta-cards{gap:10px}.cc-version-info-card{min-width:0}.cc-version-shortcut-item{gap:6px;grid-template-columns:1fr}.cc-version-changelog-section{padding:2px 0 0}.cc-version-markdown-heading-version{-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;-webkit-box-align:start;-ms-flex-align:start;align-items:flex-start;gap:4px}}.cc-ratings-table-overlay{display:none;inset:0;position:fixed;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:rgba(0,0,0,.45);justify-content:center;padding:clamp(16px,2.5vh,40px) 24px;z-index:10010}.cc-ratings-table-overlay.is-open{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-ratings-table-search{border:1px solid #d8d8d8;border-radius:8px;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:12px;height:34px;line-height:34px;margin:0!important;padding:0 10px;width:min(440px,100%)}.cc-ratings-table-modal{background:#fff;border-radius:10px;-webkit-box-shadow:0 16px 42px rgba(0,0,0,.28);box-shadow:0 16px 42px rgba(0,0,0,.28);display:-webkit-box;display:-ms-flexbox;display:flex;height:100%;overflow:hidden;width:min(1080px,100%);-webkit-box-orient:vertical;-webkit-box-direction:normal;color:#222;-ms-flex-direction:column;flex-direction:column;font-size:13px;line-height:1.4}.cc-ratings-table-overlay .cc-ratings-table-modal :where(button,input,label,tr,th,td){background:none;border:0;-webkit-box-sizing:border-box;box-sizing:border-box;color:inherit;font:inherit;height:auto;letter-spacing:normal;margin:0;min-width:0;opacity:1;padding:0;text-transform:none;-webkit-transition:none;transition:none}.cc-ratings-table-modal:focus{outline:0}.cc-ratings-table-modal :is(button,input,a):focus-visible{outline:2px solid #1f4f8f;outline-offset:1px}.cc-ratings-table-modal .cc-ratings-table-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-bottom:1px solid #e6e6e6;gap:10px;padding:8px 18px}.cc-ratings-table-modal .cc-ratings-table-head h3{font-size:16px;margin:0 12px 0 0;white-space:nowrap}.cc-ratings-table-modal .cc-ratings-scope-toggle{background:#eef0f2;border-radius:8px;display:-webkit-box;display:-ms-flexbox;display:flex;gap:2px;margin:0 auto;padding:3px}.cc-ratings-table-modal .cc-ratings-scope-toggle button{border-radius:6px;color:#595959;font-weight:600;padding:4px 14px;white-space:nowrap}.cc-ratings-table-modal .cc-ratings-scope-toggle button:hover{color:#111}.cc-ratings-table-modal .cc-ratings-scope-toggle button.is-active{background:#fff;-webkit-box-shadow:0 1px 4px rgba(0,0,0,.15);box-shadow:0 1px 4px rgba(0,0,0,.15);color:#222}.cc-ratings-table-modal .cc-ratings-scope-toggle button[data-scope=direct].is-active{background:#aa2c16;color:#fff}.cc-ratings-table-modal .cc-ratings-scope-toggle button[data-scope=computed].is-active{background:#000;color:#fff}.cc-ratings-table-modal .cc-ratings-scope-toggle .cc-ratings-scope-dev-btn{font-style:italic}.cc-ratings-table-modal .cc-ratings-scope-toggle [hidden]{display:none}.cc-ratings-table-modal .cc-ratings-table-close{background:none;border:0;border-radius:6px;color:#666;font-size:24px;height:32px;line-height:1;padding:0;width:32px}.cc-ratings-table-modal .cc-ratings-table-close:hover{background:#f1f1f1;color:#222}.cc-ratings-table-modal .cc-rt-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:#fff;border:1px solid #d3d3d3;border-radius:6px;color:#222;font-size:13px;font-weight:400;gap:7px;height:32px;padding:0 11px;white-space:nowrap}.cc-ratings-table-modal .cc-rt-btn:disabled{cursor:default;opacity:.5}.cc-ratings-table-modal .cc-rt-btn.is-active{background:#fdf4f2;border-color:#aa2c16;color:#aa2c16;font-weight:600}.cc-ratings-table-modal .cc-rt-btn[aria-expanded=true]{background:#aa2c16;border-color:#aa2c16;color:#fff}@media (hover:hover){.cc-ratings-table-modal .cc-rt-btn:hover:enabled{background:#aa2c16;border-color:#aa2c16;color:#fff}}.cc-ratings-table-modal .cc-rt-toolbar{display:-webkit-box;display:-ms-flexbox;display:flex;gap:8px;padding:10px 18px 6px;position:relative;z-index:3}.cc-ratings-table-modal .cc-rt-search{-webkit-box-flex:1;display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex:1;flex:1;min-width:0}.cc-ratings-table-modal .cc-rt-search-input{-webkit-box-flex:1;background:#fff;border:1px solid #d3d3d3;border-radius:6px 0 0 6px;border-right:0;color:#222;-ms-flex:1;flex:1;font-size:13px;height:32px;min-width:0;padding:0 10px}.cc-ratings-table-modal .cc-rt-search-input:focus{border-color:#d3d3d3;outline:0}.cc-ratings-table-modal .cc-rt-search:has(.cc-rt-search-input:focus){border-radius:6px;outline:2px solid #1f4f8f;outline-offset:-1px}.cc-ratings-table-modal .cc-rt-search .cc-rt-btn{border-radius:0 6px 6px 0}.cc-ratings-table-modal .cc-rt-drop{position:relative}.cc-ratings-table-modal .cc-rt-drop[data-drop=fields]{-webkit-box-flex:0;-ms-flex:0 0 122px;flex:0 0 122px}.cc-ratings-table-modal .cc-rt-drop[data-drop=types]{-webkit-box-flex:0;-ms-flex:0 0 82px;flex:0 0 82px}.cc-ratings-table-modal .cc-rt-drop[data-drop=ratings]{-webkit-box-flex:0;-ms-flex:0 0 134px;flex:0 0 134px}.cc-ratings-table-modal .cc-rt-drop[data-drop=reviews]{-webkit-box-flex:0;-ms-flex:0 0 110px;flex:0 0 110px}.cc-ratings-table-modal .cc-rt-drop[data-drop=year]{-webkit-box-flex:0;-ms-flex:0 0 104px;flex:0 0 104px}.cc-ratings-table-modal .cc-rt-drop[data-drop=date]{-webkit-box-flex:0;-ms-flex:0 0 122px;flex:0 0 122px}.cc-ratings-table-modal .cc-rt-drop>.cc-rt-btn{width:100%;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between}.cc-ratings-table-modal .cc-rt-drop>.cc-rt-btn:after{content:\"▾\"}.cc-ratings-table-modal .cc-rt-drop>.cc-rt-btn[aria-expanded=true]:after{content:\"▴\"}.cc-ratings-table-modal .cc-rt-menu{background:#fff;border:1px solid #cfcfcf;border-radius:8px;-webkit-box-shadow:0 8px 24px rgba(0,0,0,.2);box-shadow:0 8px 24px rgba(0,0,0,.2);-webkit-box-sizing:border-box;box-sizing:border-box;min-width:180px;overflow:auto;padding:7px;position:absolute;right:0;top:calc(100% + 5px)}.cc-ratings-table-modal .cc-rt-menu[hidden]{display:none}.cc-ratings-table-modal .cc-rt-menu label{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-radius:5px;cursor:pointer;gap:8px;margin:0;padding:5px 7px;white-space:nowrap}.cc-ratings-table-modal .cc-rt-menu label:hover{background:#f4f4f4}.cc-ratings-table-modal .cc-rt-menu input[type=checkbox]{-webkit-box-flex:0;accent-color:#aa2c16;-ms-flex:0 0 auto;flex:0 0 auto;height:14px;top:0;width:14px}.cc-ratings-table-modal .cc-rt-menu i{color:#707070;-webkit-font-feature-settings:\"tnum\";font-feature-settings:\"tnum\";font-size:12px;font-style:normal;font-variant-numeric:tabular-nums;margin-left:auto;padding-left:12px}.cc-ratings-table-modal .cc-rt-drop[data-drop=ratings] label span{color:#b8321d;letter-spacing:1px}.cc-ratings-table-modal .cc-rt-drop[data-drop=ratings] label:last-child span{color:#000;letter-spacing:0}.cc-ratings-table-modal .cc-rt-drop:is([data-drop=year],[data-drop=date]) .cc-rt-menu{padding:13px;width:320px}.cc-ratings-table-modal .cc-rt-drop[data-drop=date] .cc-rt-menu{width:380px}.cc-ratings-table-modal .cc-rt-menu p{color:#666;font-size:12px;margin:9px 0 6px}.cc-ratings-table-modal .cc-rt-range{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:8px}.cc-ratings-table-modal .cc-rt-range>*{-webkit-box-flex:1;-ms-flex:1;flex:1}.cc-ratings-table-modal .cc-rt-range>span:not([class]){-webkit-box-flex:0;-ms-flex:none;flex:none}.cc-ratings-table-modal .cc-rt-range input{background:#fff;border:1px solid #d3d3d3;border-radius:5px;color:#222;font-size:13px;height:32px;padding:0 8px;width:100%}.cc-ratings-table-modal .cc-rt-range input:invalid:not(:focus){background:#fdf4f2;border-color:#aa2c16}.cc-ratings-table-modal .cc-rt-date{position:relative}.cc-ratings-table-modal .cc-rt-date svg{color:#666;pointer-events:none;position:absolute;right:9px;top:9px}.cc-ratings-table-modal .cc-rt-date input[type=date]{cursor:pointer;opacity:0;padding:0;position:absolute;right:0;width:32px}.cc-ratings-table-modal .cc-rt-date input[type=date]::-webkit-calendar-picker-indicator{cursor:pointer;height:auto;inset:0;position:absolute;width:auto}.cc-ratings-table-modal .cc-rt-quick{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}.cc-ratings-table-modal [data-drop=date] .cc-rt-quick{grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}.cc-ratings-table-modal .cc-rt-quick button{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;-ms-flex-wrap:wrap;flex-wrap:wrap;justify-content:space-between;-ms-flex-line-pack:center;align-content:center;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline;background:#fff;border:1px solid #d3d3d3;border-radius:5px;color:#222;font-size:13px;font-weight:400;padding:3px 6px}.cc-ratings-table-modal .cc-rt-quick button:hover{border-color:#999}.cc-ratings-table-modal .cc-rt-quick i{padding-left:6px}.cc-ratings-table-modal .cc-rt-quick button.is-active,.cc-ratings-table-modal .cc-rt-quick button.is-active i{background:#aa2c16;border-color:#aa2c16;color:#fff}.cc-ratings-table-modal .cc-rt-status{-ms-flex-align:center;gap:14px;min-height:48px;padding:0 18px 6px}.cc-ratings-table-modal .cc-rt-chips,.cc-ratings-table-modal .cc-rt-status{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;align-items:center}.cc-ratings-table-modal .cc-rt-chips{-webkit-box-flex:1;-ms-flex:1;flex:1;-ms-flex-wrap:wrap;flex-wrap:wrap;-ms-flex-align:center;gap:6px}.cc-ratings-table-modal .cc-rt-chip{background:#efefef;border:0;border-radius:12px;color:#222;font-size:12px;font-weight:400;padding:2px 9px}.cc-ratings-table-modal .cc-rt-chip:hover{background:#e2e2e2}.cc-ratings-table-modal .cc-rt-chip b{color:#aa2c16;margin-left:7px}.cc-ratings-table-modal .cc-rt-clear{background:none;border:0;color:#1f4f8f;font-size:12px;font-weight:400;padding:2px 4px}.cc-ratings-table-modal .cc-rt-clear:hover{text-decoration:underline}.cc-ratings-table-modal .cc-rt-error{color:#aa2c16;font-weight:600}.cc-ratings-table-modal .cc-rt-summary{color:#595959;min-width:176px;white-space:nowrap}.cc-ratings-table-modal .cc-rt-summary b{color:#222}.cc-ratings-table-modal .cc-rt-histogram{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-item-align:start;align-self:flex-start;color:#707070;-webkit-font-feature-settings:\"tnum\";font-feature-settings:\"tnum\";font-size:10px;font-variant-numeric:tabular-nums;line-height:12px}.cc-ratings-table-modal .cc-rt-histogram button{position:relative;-webkit-box-flex:0;-ms-flex:none;flex:none;height:48px;padding-top:12px;width:13px}.cc-ratings-table-modal .cc-rt-histogram button:disabled{cursor:default}.cc-ratings-table-modal .cc-rt-histogram b{color:#111;font-size:11px;left:50%;position:absolute;top:0;-webkit-transform:translateX(-50%);transform:translateX(-50%);visibility:hidden}.cc-ratings-table-modal .cc-rt-histogram button:hover b{visibility:visible}.cc-ratings-table-modal .cc-rt-histogram span{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:end;-ms-flex-align:end;align-items:flex-end;border-bottom:1px solid #ddd;height:24px;padding:0 1px}.cc-ratings-table-modal .cc-rt-histogram i{background:#b8321d;border-radius:2px 2px 0 0;width:100%}.cc-ratings-table-modal .cc-rt-histogram button:first-child i{background:#000}.cc-ratings-table-modal .cc-rt-histogram.is-filtered button:not(.is-active):not(:hover) i{opacity:.3}.cc-ratings-table-modal .cc-rt-histogram small{display:block;font-size:inherit;height:12px}.cc-ratings-table-modal .cc-rt-histogram .is-active small{color:#aa2c16;font-weight:700}.cc-ratings-table-modal .cc-ratings-table-wrap{-webkit-box-flex:1;-ms-flex:1;flex:1;overflow:auto;scrollbar-gutter:stable}.cc-ratings-table-modal .cc-ratings-table{border-collapse:collapse;margin:0;table-layout:fixed;width:100%}.cc-ratings-table-modal .cc-ratings-table td,.cc-ratings-table-modal .cc-ratings-table th{border-bottom:1px solid #efefef;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:13px;padding:6px 18px;text-align:left;vertical-align:middle}.cc-ratings-table-modal .cc-ratings-table th{background:#f7f7f7;-webkit-box-shadow:inset 0 1px #e6e6e6,inset 0 -1px #e6e6e6;box-shadow:inset 0 1px #e6e6e6,inset 0 -1px #e6e6e6;height:31px;padding-block:0;position:sticky;top:0;z-index:1}.cc-ratings-table-modal .cc-ratings-table th button{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:none;border:0;color:#505050;font-size:12px;font-weight:600;gap:6px;padding:0}.cc-ratings-table-modal .cc-ratings-table th button.is-active,.cc-ratings-table-modal .cc-ratings-table th button:hover{color:#111}.cc-ratings-table-modal .cc-sort-indicator{color:#999;font-size:10px}.cc-ratings-table-modal .cc-ratings-table th button.is-active .cc-sort-indicator{color:#aa2c16}.cc-ratings-table-modal .cc-ratings-table tbody tr:not(.is-empty):hover{background:#fafafa}.cc-ratings-table-modal .cc-ratings-table th:first-child{width:47%}.cc-ratings-table-modal .cc-ratings-table th:nth-child(2){width:17%}.cc-ratings-table-modal .cc-ratings-table th:nth-child(3){width:9%}.cc-ratings-table-modal .cc-ratings-table-name-row{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:8px}.cc-ratings-table-modal .cc-ratings-table-name-link{-webkit-box-flex:1;color:#1f4f8f;-ms-flex:1;flex:1;font-weight:600;text-decoration:none;word-wrap:anywhere}.cc-ratings-table-modal .cc-ratings-table-name-link:hover{text-decoration:underline}.cc-ratings-table-modal .cc-ratings-table-details-btn,.cc-ratings-table-modal .cc-ratings-table-link-icon,.cc-ratings-table-modal .cc-ratings-table-review-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;-webkit-box-flex:0;background:#fff;border:1px solid #dcdcdc;border-radius:5px;-webkit-box-sizing:border-box;box-sizing:border-box;color:#767676;-ms-flex:0 0 auto;flex:0 0 auto;height:22px;padding:0;-webkit-transition:none;transition:none;width:22px}.cc-ratings-table-modal .cc-ratings-table-details-btn:hover,.cc-ratings-table-modal .cc-ratings-table-link-icon:hover,.cc-ratings-table-modal .cc-ratings-table-review-btn:hover{border-color:#999;color:#aa2c16}.cc-ratings-table-modal .cc-ratings-table-type{color:#595959}.cc-ratings-table-modal .cc-ratings-table-date,.cc-ratings-table-modal .cc-ratings-table-rating,.cc-ratings-table-modal .cc-ratings-table-year{-webkit-font-feature-settings:\"tnum\";font-feature-settings:\"tnum\";font-variant-numeric:tabular-nums;white-space:nowrap}.cc-ratings-table-modal .cc-ratings-table-rating{color:#b8321d;letter-spacing:1px}.cc-ratings-table-modal .cc-ratings-table-rating span{color:#dcdcdc}.cc-ratings-table-modal .cc-ratings-table-rating.is-odpad{color:#000;font-weight:700;letter-spacing:0}.cc-ratings-table-modal .cc-ratings-table-rating.is-computed{color:#000}.cc-ratings-table-modal .cc-ratings-table-rating.is-unrated{color:inherit;letter-spacing:0}.cc-ratings-table-modal .cc-ratings-square{-webkit-box-flex:0;border-radius:2px;-ms-flex:0 0 11px;flex:0 0 11px;height:11px}.cc-ratings-table-modal .cc-ratings-square.is-0{background:#333}.cc-ratings-table-modal .cc-ratings-square.is-1{background:#465982}.cc-ratings-table-modal .cc-ratings-square.is-2{background:#5c6f96}.cc-ratings-table-modal .cc-ratings-square.is-3{background:#9a3d2b}.cc-ratings-table-modal .cc-ratings-square.is-4,.cc-ratings-table-modal .cc-ratings-square.is-5{background:#b8321d}.cc-ratings-table-modal .cc-ratings-square.is-unknown{background:#9a9a9a}.cc-ratings-table-modal .cc-ratings-square.is-computed{background:#000}.cc-ratings-table-modal .cc-ratings-table .cc-ratings-table-empty{border:0;color:#666;padding:18px}body.cc-ratings-modal-open{overflow:hidden}.cc-rating-detail-overlay{display:none;inset:0;position:fixed;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:rgba(0,0,0,.32);justify-content:center;padding:20px;z-index:10011}.cc-rating-detail-card,.cc-rating-detail-overlay.is-open{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-rating-detail-card{background:#fff;border-radius:12px;-webkit-box-shadow:0 14px 38px rgba(0,0,0,.24);box-shadow:0 14px 38px rgba(0,0,0,.24);max-height:calc(100vh - 60px);overflow:hidden;width:min(760px,calc(100vw - 32px));-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column}.cc-rating-detail-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;border-bottom:1px solid #ececec;justify-content:space-between;padding:12px 14px}.cc-rating-detail-head h4{font-size:14px;font-weight:700;margin:0}.cc-rating-detail-close{background:transparent;border:0;border-radius:8px;color:#666;cursor:pointer;font-size:24px;height:28px;line-height:1;width:28px}.cc-rating-detail-close:is(:hover,:focus),.cc-ratings-check-close:is(:hover,:focus){background:#f1f1f1;color:#222}.cc-rating-detail-body{overflow:auto;padding:8px 14px 12px}.cc-rating-detail-row{border-bottom:1px solid #f1f1f1;display:grid;gap:10px;grid-template-columns:180px 1fr;padding:8px 0}.cc-rating-detail-key{color:#666;font-size:12px;font-weight:600}.cc-rating-detail-value{color:#222;font-size:12px;white-space:pre-wrap;word-break:break-word}body.cc-menu-open .box-video,body.cc-menu-open .slick-list,body.cc-menu-open .slick-slider{pointer-events:none!important}.cc-sync-modal-overlay{background:rgba(0,0,0,.45);display:-webkit-box;display:-ms-flexbox;display:flex;inset:0;position:fixed;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;opacity:0;pointer-events:none;-webkit-transition:opacity .18s ease,visibility .18s ease;transition:opacity .18s ease,visibility .18s ease;visibility:hidden;z-index:10030}.cc-sync-modal-overlay.visible{opacity:1;pointer-events:auto;-webkit-transition:opacity .18s ease;transition:opacity .18s ease;visibility:visible}.cc-sync-modal{background:#fff;border-radius:10px;-webkit-box-shadow:0 10px 30px rgba(0,0,0,.22);box-shadow:0 10px 30px rgba(0,0,0,.22);max-width:calc(100vw - 30px);padding:14px;width:340px}.cc-sync-modal-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between;-webkit-box-align:center;-ms-flex-align:center;align-items:center;margin-bottom:8px}.cc-sync-modal-head h3{font-size:14px;margin:0}.cc-sync-close{background:transparent;border:0;color:#666;cursor:pointer;font-size:22px;line-height:1}.cc-sync-toggle-row{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;font-size:12px;gap:6px;margin-bottom:10px}.cc-sync-label{color:#333;display:block;font-size:12px;margin-bottom:4px}.cc-sync-input{border:1px solid #d9d9d9;border-radius:6px;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:12px;padding:7px 8px;width:100%}.cc-sync-actions{-webkit-box-pack:end;-ms-flex-pack:end;gap:8px;justify-content:flex-end;margin-top:12px}.cc-lc-modal-overlay,.cc-sync-actions{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-lc-modal-overlay{inset:0;position:fixed;z-index:10032;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:rgba(0,0,0,.42);justify-content:center;opacity:0;padding:14px;pointer-events:none;-webkit-transition:opacity .16s ease,visibility .16s ease;transition:opacity .16s ease,visibility .16s ease;visibility:hidden}.cc-lc-modal-overlay.is-open{opacity:1;pointer-events:auto;-webkit-transition:opacity .16s ease;transition:opacity .16s ease;visibility:visible}.cc-lc-modal{background:#fff;border-radius:10px;-webkit-box-shadow:0 18px 42px rgba(0,0,0,.28);box-shadow:0 18px 42px rgba(0,0,0,.28);display:grid;gap:8px;grid-template-rows:auto auto auto minmax(0,1fr) auto;height:min(80vh,700px);max-height:min(80vh,700px);padding:12px;width:min(720px,calc(100vw - 30px))}.cc-lc-modal-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between}.cc-lc-modal-head h3{font-size:14px;margin:0}.cc-lc-modal-close{background:transparent;border:0;color:#666;cursor:pointer;font-size:22px;line-height:1}.cc-lc-count,.cc-lc-usage{color:#666;font-size:11px}.cc-lc-toolbar{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:10px}.cc-lc-toolbar .cc-ratings-table-search{-webkit-box-flex:1;-ms-flex:1;flex:1;min-width:0}.cc-lc-key small{color:#757575;display:block;font-size:10px}.cc-lc-usage meter{vertical-align:middle;width:120px}.cc-lc-full,.cc-lc-size.is-largest{color:#aa2c16;font-weight:700}.cc-lc-modal-body{border:1px solid #ededed;border-radius:8px;min-height:0;overflow:auto}.cc-lc-table{border-collapse:collapse;table-layout:fixed;width:100%}.cc-lc-table td,.cc-lc-table th{border-bottom:1px solid #f1f1f1;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:11px;padding:7px 8px;vertical-align:middle}.cc-lc-table th{background:#fafafa;position:sticky;text-align:left;top:0}.cc-lc-table td.cc-lc-key,.cc-lc-table th:first-child{width:48%}.cc-lc-table th:nth-child(3){width:64px}.cc-lc-table th:last-child{width:98px}.cc-lc-size{white-space:nowrap}.cc-lc-key,.cc-lc-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-lc-value-content{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:8px;min-width:0}.cc-lc-value-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;-webkit-box-flex:1;-ms-flex:1;flex:1}.cc-lc-value-info{-webkit-box-flex:0;background:#fff;border:1px solid #cfcfcf;border-radius:6px;color:#8a8a8a;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-ms-flex:0 0 auto;flex:0 0 auto;height:22px;width:22px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;cursor:pointer;justify-content:center;line-height:1;padding:0;-webkit-transition:color .15s,background-color .15s,border-color .15s;transition:color .15s,background-color .15s,border-color .15s}.cc-lc-value-info:hover{background:#f3f3f3;border-color:#bcbcbc;color:#aa2c16}.cc-lc-group-row{background:-webkit-gradient(linear,left top,left bottom,from(#fcfcfc),to(#f3f3f3));background:linear-gradient(180deg,#fcfcfc,#f3f3f3);cursor:pointer;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.cc-lc-group-row td{background:transparent;border-bottom-color:#e8e8e8}.cc-lc-group-row:hover td{background:rgba(170,44,22,.05)}.cc-lc-group-key{border-left:3px solid #aa2c16;padding-left:6px!important}.cc-lc-group-toggle{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:transparent;border:0;color:#333;cursor:pointer;font:inherit;font-weight:700;gap:6px;margin:0;padding:0;pointer-events:none}.cc-lc-group-toggle:hover{color:#aa2c16}.cc-lc-group-chevron{color:#888;text-align:center;width:10px}.cc-lc-group-summary{color:#666;font-weight:600}.cc-lc-key-child{padding-left:26px!important}.cc-generic-detail-overlay{z-index:10033}.cc-detail-group{background:#fcfcfc;border:1px solid #ececec;border-radius:10px;margin-bottom:12px;overflow:hidden}.cc-detail-group:last-child{margin-bottom:0}.cc-detail-group-title{background:-webkit-gradient(linear,left top,left bottom,from(#fcfcfc),to(#f3f3f3));background:linear-gradient(180deg,#fcfcfc,#f3f3f3);border-left:3px solid #aa2c16;color:#333;font-size:12px;font-weight:700;letter-spacing:.03em;padding:10px 12px;text-transform:uppercase}.cc-detail-group-title span{color:#666;float:right;font-weight:400;letter-spacing:0;text-transform:none}.cc-detail-group-body{padding:0 12px}.cc-review-text{color:#222;font-size:13px;line-height:1.55;padding:10px 0 12px;word-wrap:anywhere}.cc-review-text a{color:#1f4f8f;text-decoration:underline}.cc-rt-review-card{background:#fff;border:1px solid #ccc;border-radius:8px;-webkit-box-shadow:0 8px 28px rgba(0,0,0,.28);box-shadow:0 8px 28px rgba(0,0,0,.28);-webkit-box-sizing:border-box;box-sizing:border-box;overflow-y:auto;padding:0 14px;position:fixed;width:min(440px,calc(100vw - 12px));z-index:4}.cc-rt-review-card[hidden]{display:none}.cc-rt-review-head{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;position:sticky;top:0;-webkit-box-pack:justify;-ms-flex-pack:justify;background:#fff;border-bottom:1px solid #ececec;color:#666;font-size:12px;gap:3px 10px;justify-content:space-between;padding:10px 0 8px}.cc-rt-review-head strong{-webkit-box-flex:0;color:#222;-ms-flex:0 0 100%;flex:0 0 100%;font-size:13px}.cc-rt-review-head strong+span{color:#b8321d;letter-spacing:1px}.cc-rt-review-head strong+span.is-dark{color:#000;letter-spacing:0}.cc-rt-review-head strong+span span{color:#dcdcdc}.cc-detail-group-body .cc-rating-detail-row:last-child{border-bottom:0}.cc-lc-table-empty{color:#757575;padding:10px;text-align:center}.cc-lc-modal-actions{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:end;-ms-flex-pack:end;gap:6px;justify-content:flex-end}.cc-lc-modal-body::-webkit-scrollbar,.cc-ratings-table-wrap::-webkit-scrollbar,.cc-version-info-body::-webkit-scrollbar{height:8px;width:8px}.cc-lc-modal-body::-webkit-scrollbar-track,.cc-ratings-table-wrap::-webkit-scrollbar-track,.cc-version-info-body::-webkit-scrollbar-track{background:transparent}.cc-lc-modal-body::-webkit-scrollbar-thumb,.cc-ratings-table-wrap::-webkit-scrollbar-thumb,.cc-version-info-body::-webkit-scrollbar-thumb{background:#ccc;border-radius:10px}.cc-lc-modal-body::-webkit-scrollbar-thumb:hover,.cc-ratings-table-wrap::-webkit-scrollbar-thumb:hover,.cc-version-info-body::-webkit-scrollbar-thumb:hover{background:#a8a8a8}.cc-pill-input-container{background:#fff;border:1px solid #d4d4d4;border-radius:6px;-webkit-box-sizing:border-box;box-sizing:border-box;cursor:text;display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px;min-height:32px;padding:5px 6px;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-pill-input-container.is-disabled{background:#f5f5f5;cursor:not-allowed}.cc-pills{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px}.cc-pill{background:#aa2c16;border-radius:4px;color:#fff;font-size:12px;font-weight:600;line-height:1.2;padding:4px 8px}.cc-pill,.cc-pill-remove{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-pill-remove{cursor:pointer;font-size:16px;margin-left:6px;opacity:.7;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;line-height:1;-webkit-transform:translateY(-1px);transform:translateY(-1px)}.cc-pill-remove:hover{opacity:1}.cc-pill-input-container input{border:none!important;margin:0!important;outline:none!important;padding:0!important;-webkit-box-flex:1;background:transparent;color:#444;-ms-flex:1;flex:1;font-size:12px;min-width:80px}.cc-pill-input-container input:disabled{cursor:not-allowed}.cc-select-compact{-moz-appearance:none;appearance:none;-webkit-appearance:none;background-color:#fff;background-image:url('data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"%23777777\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg>');background-position:right 6px center;background-repeat:no-repeat;border:1px solid #d4d4d4;border-radius:5px;color:#444;cursor:pointer;font-family:inherit;font-size:11px;height:22px;outline:none;padding:0 20px 0 6px;-webkit-transition:border-color .15s ease,-webkit-box-shadow .15s ease;transition:border-color .15s ease,-webkit-box-shadow .15s ease;transition:border-color .15s ease,box-shadow .15s ease;transition:border-color .15s ease,box-shadow .15s ease,-webkit-box-shadow .15s ease}.cc-select-compact:focus,.cc-select-compact:hover{border-color:#bcbcbc}.cc-select-compact:focus{border-color:#aa2c16;-webkit-box-shadow:0 0 0 2px rgba(170,44,22,.15);box-shadow:0 0 0 2px rgba(170,44,22,.15)}.cc-setting-sub.is-disabled .cc-select-compact{background-color:#f5f5f5;cursor:not-allowed}.cc-requires-login{cursor:not-allowed!important;filter:url('data:image/svg+xml;charset=utf-8,<svg xmlns=\"http://www.w3.org/2000/svg\"><filter id=\"filter\"><feColorMatrix type=\"matrix\" color-interpolation-filters=\"sRGB\" values=\"0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0\" /></filter></svg>#filter');-webkit-filter:grayscale(100%);filter:grayscale(100%);opacity:.5}.cc-setting-group.cc-requires-login *,.cc-setting-row.cc-requires-login *{pointer-events:none}.cc-badge.cc-requires-login,.cc-button.cc-requires-login,.cc-sync-icon-btn.cc-requires-login{pointer-events:auto}.cc-badges-pill{border-radius:6px;-webkit-box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);margin-right:4px;overflow:hidden}.cc-badges-pill,.cc-badges-pill .cc-badge{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-badges-pill .cc-badge{border-radius:0;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:11.2px;font-size:.7rem;height:auto;line-height:1.4;margin:0;padding:2px 6px}.cc-badges-pill .cc-badge-black{border-left:1px solid hsla(0,0%,100%,.25)}.cc-ml-auto{margin-left:auto}.cc-own-rating{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;margin-left:8px;vertical-align:middle;-webkit-box-align:center;-ms-flex-align:center;align-items:center;line-height:1}.cc-own-rating-inline{display:inline;white-space:nowrap}.cc-own-rating-inline>.cc-own-rating{margin-left:0}.cc-own-rating-foreign-profile,span.comment .cc-own-rating{border:1px solid rgba(53,52,52,.5);border-radius:6px;-webkit-box-sizing:border-box;box-sizing:border-box;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;height:20px;margin-right:3px;overflow:hidden;padding:0 5px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;vertical-align:middle}.article-news-content.article-content-justify li .cc-own-rating,.article-news-content.article-content-justify li .cc-own-rating-foreign-profile,.article-news-content.article-content-justify p .cc-own-rating,.article-news-content.article-content-justify p .cc-own-rating-foreign-profile,.diary-post p .cc-own-rating,.diary-post p .cc-own-rating-foreign-profile,.favorite-users-ratings .article-content-reviewtext li .cc-own-rating,.favorite-users-ratings .article-content-reviewtext li .cc-own-rating-foreign-profile,.favorite-users-ratings .article-content-reviewtext p .cc-own-rating,.favorite-users-ratings .article-content-reviewtext p .cc-own-rating-foreign-profile,article.article-forum .article-content.article-content-icons li .cc-own-rating,article.article-forum .article-content.article-content-icons li .cc-own-rating-foreign-profile,article.article-forum .article-content.article-content-icons p .cc-own-rating,article.article-forum .article-content.article-content-icons p .cc-own-rating-foreign-profile,span.comment .cc-own-rating,span.comment .cc-own-rating-foreign-profile{margin-top:-3px}div.plot-full .cc-own-rating,div.plot-preview .cc-own-rating{margin-top:-4px}.cc-own-rating-computed .stars:before{color:#d2d2d2}.cc-own-rating-computed-count{color:#7b7b7b;font-size:9px;line-height:1;margin-left:3px;top:-.4em;vertical-align:super}h3.film-title-inline .cc-own-rating{margin-top:-10px;-webkit-transform:translateY(-1px);transform:translateY(-1px)}.box-photo-film h3.film-title-inline .cc-own-rating{margin-top:-2px}.cc-my-rating-cell,.cc-my-rating-col{text-align:center;width:64px}.cc-my-rating-cell{white-space:nowrap}.cc-my-rating-cell .cc-own-rating{margin-left:0}.cc-compare-ratings-table{width:calc(100% + 24px)}.article-header{padding-top:2px}.cc-gallery-size-host{position:relative}.cc-gallery-size-links{bottom:8px;display:none;position:absolute;right:8px;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;-webkit-box-align:end;-ms-flex-align:end;align-items:flex-end;gap:4px;z-index:11}.cc-gallery-size-host:focus-within .cc-gallery-size-links,.cc-gallery-size-host:hover .cc-gallery-size-links,.cc-gallery-size-links.is-visible,.cc-gallery-size-links:hover{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-gallery-size-link{background-color:hsla(0,100%,98%,.82);border-radius:5px;color:#222;display:inline-block;font-size:11px;font-weight:700;line-height:1.2;min-width:48px;padding:2px 6px;text-align:center;text-decoration:none}.cc-gallery-size-link:hover{text-decoration:underline}.cc-link-icon{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;height:16px;justify-content:center;line-height:1;-webkit-transform:translateY(-1px);transform:translateY(-1px);vertical-align:middle;width:16px}.cc-link-icon-italic{-webkit-transform:translateY(-1.5px);transform:translateY(-1.5px)}.cc-link-icon-inline{display:inline;vertical-align:baseline}.cc-link-icon-inline-after,.cc-link-icon-inline-before{white-space:nowrap}.cc-link-icon-inline>a.cc-link-icon-target{white-space:normal}.cc-link-icon-before{margin-right:4px}.cc-link-icon-after{margin-left:4px;margin-right:0}.cc-link-icon svg{display:block;height:100%;width:100%}.cc-hover-preview{left:0;opacity:0;pointer-events:none;position:fixed;top:0;-webkit-transform:translateY(2px);transform:translateY(2px);-webkit-transition:opacity .12s ease,-webkit-transform .12s ease;transition:opacity .12s ease,-webkit-transform .12s ease;transition:opacity .12s ease,transform .12s ease;transition:opacity .12s ease,transform .12s ease,-webkit-transform .12s ease;z-index:10030}.cc-hover-preview.is-visible{opacity:1;pointer-events:auto;-webkit-transform:translateY(0);transform:translateY(0)}.cc-hover-preview-loading{height:16px;left:0;opacity:0;pointer-events:none;position:fixed;top:0;-webkit-transform:scale(.85);transform:scale(.85);-webkit-transition:opacity .12s ease,-webkit-transform .12s ease;transition:opacity .12s ease,-webkit-transform .12s ease;transition:opacity .12s ease,transform .12s ease;transition:opacity .12s ease,transform .12s ease,-webkit-transform .12s ease;width:16px;z-index:10040}.cc-hover-preview-loading.is-visible{opacity:1;-webkit-transform:scale(1);transform:scale(1)}.cc-hover-preview-loading-dot{-webkit-animation:cc-hover-preview-spin .7s linear infinite;animation:cc-hover-preview-spin .7s linear infinite;background:hsla(0,0%,100%,.82);border:2px solid rgba(186,3,5,.18);border-radius:50%;border-top-color:#ba0305;-webkit-box-sizing:border-box;box-sizing:border-box;display:block;height:100%;width:100%}@-webkit-keyframes cc-hover-preview-spin{0%{-webkit-transform:rotate(0deg);transform:rotate(0deg)}to{-webkit-transform:rotate(1turn);transform:rotate(1turn)}}@keyframes cc-hover-preview-spin{0%{-webkit-transform:rotate(0deg);transform:rotate(0deg)}to{-webkit-transform:rotate(1turn);transform:rotate(1turn)}}.cc-hover-preview.is-frozen .cc-hover-preview-card:not(:has(.cc-hover-preview-top))>.cc-hover-preview-title,.cc-hover-preview.is-frozen .cc-hover-preview-top{cursor:-webkit-grab;cursor:grab;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.cc-hover-preview-corner-btn{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:#fff;border:1px solid hsla(0,0%,50%,.45);border-radius:50%;-webkit-box-shadow:0 1px 4px rgba(0,0,0,.25);box-shadow:0 1px 4px rgba(0,0,0,.25);color:#555;cursor:pointer;font-size:14px;height:22px;justify-content:center;left:-8px;line-height:17px;padding:0;position:absolute;text-align:center;top:-8px;width:22px;z-index:2}.cc-hover-preview-corner-btn:focus{background:#fff;color:#555}.cc-hover-preview-corner-btn:hover{background:#ba0305;border-color:#ba0305;color:#fff}.cc-hover-preview-hint{background:rgba(40,40,40,.86);border-radius:6px;color:#fff;font-size:11px;line-height:1.35;margin-top:4px;max-width:230px;padding:3px 7px;width:-webkit-fit-content;width:-moz-fit-content;width:fit-content}.cc-hover-preview-hint kbd{border:1px solid hsla(0,0%,100%,.5);border-radius:3px;font-family:inherit;font-size:10px;padding:0 3px}.cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-card:not(:has(.cc-hover-preview-top))>.cc-hover-preview-title,.cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-top{cursor:-webkit-grabbing;cursor:grabbing}.cc-hover-preview-card{background:hsla(0,0%,98%,.98);border:1px solid hsla(0,0%,50%,.35);border-radius:10px;-webkit-box-shadow:0 8px 20px rgba(0,0,0,.2);box-shadow:0 8px 20px rgba(0,0,0,.2);overflow:hidden;position:relative;width:188px}.cc-hover-preview-card.is-film{width:230px}.cc-hover-preview-card.is-review{width:320px}.cc-hover-preview-card.is-review.is-expanded{max-width:min(640px,calc(100vw - 24px));width:640px}.cc-hover-preview-top{background:hsla(0,0%,98%,.98);border-bottom:1px solid rgba(0,0,0,.06);padding:6px 8px 4px}.cc-hover-preview-image{background-color:#fafafa;display:block;height:210px;-o-object-fit:contain;object-fit:contain;-o-object-position:center center;object-position:center center;width:100%}.cc-hover-preview-card.is-film .cc-hover-preview-image{border-radius:4px;height:286px;margin:6px auto 0;width:calc(100% - 12px)}.cc-hover-preview-card.is-user .cc-hover-preview-image{border-radius:6px;height:165px;margin:4px auto 0;-o-object-fit:cover;object-fit:cover;width:124px}.cc-hover-preview-image.empty-image{background-image:url(https://static.pmgstatic.com/assets/images/39d04896278fe3eb71998df70adadd40/empty-image.svg);background-position:50%;background-repeat:no-repeat;background-size:contain}.cc-hover-preview-card.is-film .cc-hover-preview-image.empty-image{background-color:#c4c4c4}.cc-hover-preview-title{color:#303030;display:-webkit-box;display:-ms-flexbox;display:flex;font-size:12px;font-weight:600;line-height:1.2;padding:8px 8px 9px;text-align:center;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;gap:4px;justify-content:center;white-space:normal}.cc-hover-preview-card.is-film .cc-hover-preview-title{padding-inline:28px;padding-top:12px;position:relative}.cc-hover-preview-title-flag{height:auto;width:14px;-webkit-box-flex:0;-ms-flex:0 0 auto;flex:0 0 auto}.cc-hover-preview-meta{background:hsla(0,0%,98%,.92);border-top:1px solid rgba(0,0,0,.06);padding:0 8px 9px}.cc-hover-preview-line{color:#434343;font-size:11px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:normal}.cc-hover-preview-line+.cc-hover-preview-line{margin-top:2px}.cc-hover-preview-line.is-primary{color:#2f2f2f;font-size:12px;font-weight:600;line-height:1.4}.cc-hover-preview-inline-note{color:#666;font-size:11px;font-weight:500}.cc-hover-preview-line.is-center{text-align:center}.cc-hover-preview-line.is-rating{color:#ba0305;font-size:16px;font-weight:700;text-align:center}.cc-hover-preview-line.is-user-points{font-size:15px}.cc-hover-preview-label-strong{color:#3c3c3c;font-weight:700}.cc-hover-preview-line.is-strong{color:#303030;font-size:11px;font-weight:600}.cc-hover-preview-line.is-muted{color:#5b5b5b}.cc-hover-preview-line.is-small{font-size:10px}.cc-hover-preview-links{-ms-flex-pack:distribute;border-top:1px solid rgba(0,0,0,.08);justify-content:space-around;margin-top:7px;padding-top:4px}.cc-hover-preview-links,.cc-hover-preview-links a{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-hover-preview-links a{-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-radius:6px;color:#777;gap:3px;padding:5px 8px}.cc-hover-preview-links span{color:#999;font-size:10px;line-height:16px}.cc-hover-preview-links a:hover span{color:inherit}.cc-hover-preview-links a:hover{background:rgba(0,0,0,.05);color:#ba0305}.cc-hover-preview-review-header{-webkit-box-pack:justify;-ms-flex-pack:justify;gap:10px;justify-content:space-between;min-height:20px}.cc-hover-preview-review-author-wrap,.cc-hover-preview-review-header{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-hover-preview-review-author-wrap{gap:8px;min-width:0;-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto}.cc-hover-preview-review-author-wrap .cc-hover-preview-line{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-hover-preview-review-date{color:#666;font-size:11px;margin-left:auto;text-align:right}.cc-hover-preview-review-date,.cc-hover-preview-review-stars{white-space:nowrap;-webkit-box-flex:0;-ms-flex:0 0 auto;flex:0 0 auto}.cc-hover-preview-review-stars{font-size:14px;letter-spacing:.03em;line-height:1}.cc-hover-preview-review-stars .is-filled{color:#ba0305}.cc-hover-preview-review-stars .is-empty{color:#c6b5a3}.cc-hover-preview-review-stars.is-trash{color:#ba0305;font-size:12px;font-weight:700}.cc-hover-preview-review-body{color:#353535;font-size:12px;line-height:1.45;white-space:normal}.cc-hover-preview-review-body.is-compact{display:-webkit-box;-webkit-line-clamp:6;line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}.cc-hover-preview-review-body.is-compact a,.cc-hover-preview-review-body.is-compact b,.cc-hover-preview-review-body.is-compact em,.cc-hover-preview-review-body.is-compact i,.cc-hover-preview-review-body.is-compact strong{display:inline}.cc-hover-preview-review-body.is-full{max-height:min(52vh,620px);overflow:auto;padding-right:4px}.cc-hover-preview-review-body blockquote,.cc-hover-preview-review-body div,.cc-hover-preview-review-body ol,.cc-hover-preview-review-body p,.cc-hover-preview-review-body ul{margin:0}.cc-hover-preview-review-body blockquote+p,.cc-hover-preview-review-body div+div,.cc-hover-preview-review-body div+p,.cc-hover-preview-review-body ol+p,.cc-hover-preview-review-body p+blockquote,.cc-hover-preview-review-body p+div,.cc-hover-preview-review-body p+ol,.cc-hover-preview-review-body p+p,.cc-hover-preview-review-body p+ul,.cc-hover-preview-review-body ul+p{margin-top:8px}.cc-hover-preview-review-body blockquote{border-left:2px solid rgba(186,3,5,.24);color:#575757;padding-left:8px}.cc-hover-preview-label{color:#2f2f2f;font-weight:600}.cc-hover-preview-clamp-2{display:-webkit-inline-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;max-width:100%;overflow:hidden;vertical-align:top}.cc-hover-preview-link{color:#8f1f12;text-decoration:none}.cc-hover-preview-link:hover{text-decoration:underline}.cc-hover-preview-poster-nav{background:rgba(186,3,5,.92);border:none;border-radius:50%;color:#fff;cursor:pointer;display:none;font-size:0;height:24px;line-height:1;position:absolute;top:-16px;width:24px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;padding:0}.cc-hover-preview-poster-nav i{font-size:12px;line-height:1}.cc-hover-preview.is-frozen .cc-hover-preview-poster-nav{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex}.cc-hover-preview-poster-nav.is-prev{left:8px}.cc-hover-preview-poster-nav.is-next{right:8px}.cc-hover-preview-poster-index{background:hsla(0,0%,98%,.96);border-radius:8px;color:#707070;display:none;font-size:10px;font-weight:500;left:50%;padding:0 4px;position:absolute;top:-10px;-webkit-transform:translateX(-50%);transform:translateX(-50%)}.cc-hover-preview.is-frozen .cc-hover-preview-poster-index{display:inline-block}.cc-hover-preview-divider.is-subtle{margin-bottom:6px;margin-top:6px;width:48%}.cc-hover-preview-secondary{z-index:10031}.cc-hover-preview-divider{background:rgba(0,0,0,.09);height:1px;margin:5px auto 4px;width:58%}.cc-hover-preview-stats{-webkit-box-pack:justify;-ms-flex-pack:justify;gap:10px;justify-content:space-between}.cc-hover-preview-stat,.cc-hover-preview-stats{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline}.cc-hover-preview-stat{gap:4px;min-width:0}.cc-hover-preview-stat.is-primary{color:#ba0305;font-weight:700}.cc-hover-preview-stat.is-secondary{color:#5b5b5b}.cc-hover-preview-stat.is-wide{margin:0 auto}.cc-hover-preview-stat-value{font-size:14px;font-weight:700;line-height:1}.cc-hover-preview-stat-label{font-size:11px;line-height:1.1;white-space:nowrap}.cc-hover-preview-line.is-photo{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline;color:#505050;font-weight:600;gap:6px;min-width:0}.cc-hover-preview-line.is-photo:before{content:\"🎬\";line-height:1;margin-right:2px}.cc-hover-preview-line.is-photo.is-copyright:before{content:\"©\";font-weight:700}.cc-hover-preview-photo-source{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-hover-preview-line.is-photo.is-movie{color:#ba0305}.cc-hover-preview-line.is-photo.is-movie .cc-hover-preview-photo-source{line-height:1;white-space:nowrap}.cc-hover-preview-line.is-photo.is-copyright{color:#4c4c4c}.cc-hover-preview-line.is-photo.is-copyright .cc-hover-preview-photo-source{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;text-overflow:clip;white-space:normal;-webkit-box-orient:vertical}nav.tab-nav.cc-show-all-tabs{padding-right:0!important}nav.tab-nav.cc-show-all-tabs .tab-nav-list{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between;-webkit-box-align:center;-ms-flex-align:center;align-items:center;list-style:none;margin:0;padding:0;width:100%}nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-nav-item{-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto;min-width:0;top:-4px}nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-nav-item.active{top:0}nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link{display:block;overflow:hidden;padding:0 5px;text-align:center;text-overflow:ellipsis;white-space:nowrap}.cc-hide-panel-btn,.cc-hide-video-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background-color:#ba0305;border:none;border-radius:4px;-webkit-box-sizing:border-box;box-sizing:border-box;color:#fff!important;cursor:pointer;font-size:10px;font-weight:700;justify-content:center;line-height:1;opacity:0;padding:3px 8px;text-transform:uppercase;-webkit-transition:opacity .2s ease,background-color .2s ease;transition:opacity .2s ease,background-color .2s ease}.cc-hide-panel-btn:hover,.cc-hide-video-btn:hover{background-color:#8b0204}.cc-hide-panel-btn:focus-visible,.cc-hide-video-btn:focus-visible{opacity:1;outline:2px solid #000;outline-offset:2px}@media (hover:none){.cc-hide-panel-btn,.cc-hide-video-btn{opacity:1}.cc-hide-panel-btn{margin-left:6px;padding:3px 5px}}.box-header:hover .cc-hide-panel-btn,.cc-home-banner:hover .cc-hide-video-btn,.cc-home-side:hover .cc-hide-panel-btn,.updated-box-banner-mobile:hover .cc-hide-panel-btn,.updated-box-banner:hover .cc-hide-panel-btn,.updated-box-header:hover .cc-hide-panel-btn,.updated-box-homepage-video:hover .cc-hide-video-btn{opacity:1}.cc-hide-panel-btn{margin-left:12px;-webkit-transform:translateY(-2px);transform:translateY(-2px);vertical-align:middle}.cc-hide-panel-btn.cc-home-edit-btn{margin-left:5px}.row-fixheight-first>.column-30 h2{white-space:nowrap}.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn{background-color:rgba(0,0,0,.3);margin-left:6px;padding:3px 5px}.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn.cc-home-edit-btn{margin-left:3px}.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn:hover{background-color:rgba(0,0,0,.55)}.cc-hide-video-btn.cc-home-edit-btn{left:120px}.cc-home-edit .cc-hide-panel-btn,.cc-home-edit .cc-hide-video-btn{display:none}.cc-hide-video-btn{-webkit-box-shadow:0 2px 8px rgba(0,0,0,.3);box-shadow:0 2px 8px rgba(0,0,0,.3);left:10px;position:absolute;top:10px;z-index:10000}.updated-box--homepage-csfd-cinema .updated-box-header p{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;overflow:visible!important;position:relative;z-index:10}.updated-box--homepage-csfd-cinema .cc-hide-panel-btn{-webkit-box-shadow:0 1px 4px rgba(0,0,0,.15);box-shadow:0 1px 4px rgba(0,0,0,.15);-webkit-transform:translateY(0);transform:translateY(0)}.cc-home-grid{display:grid;grid-auto-flow:row dense;grid-template-columns:repeat(10,minmax(0,1fr));margin-left:-8px;margin-right:-8px;position:relative}.cc-home-grid:after,.cc-home-grid:before,.cc-home-grid>.row:after,.cc-home-grid>.row:before{display:none}.cc-home-grid>.row,.cc-home-grid>.updated-box-group,.main-homepage.cc-home-grid>.row-fixheight-first>.column-30{display:contents}.cc-home-grid>*,.cc-home-grid>.row>*,.cc-home-grid>.updated-box-group>*{grid-column:1/-1;min-width:0}.main-homepage.cc-home-grid>.row>.column{float:none;margin-bottom:16px;width:auto}.main-homepage.cc-home-grid>.row>.column-half{grid-column:span 5}.main-homepage.cc-home-grid>.row:not(.row-fixheight-first)>.column>.updated-box:first-child{margin-bottom:0;min-height:100%}.main-homepage.cc-home-grid>.updated-box-group>.updated-box{border:1px solid hsla(0,0%,50%,.25);border-radius:8px;margin:0 8px 16px;overflow:hidden}.main-homepage.cc-home-grid .hp-image-box{margin-bottom:0}.main-homepage.cc-home-grid .cc-home-side{margin:0 8px 16px!important;min-width:0}.cc-home-edit .cc-home-unit{height:150px!important;min-height:0!important;overflow:hidden;position:relative}.cc-home-edit .cc-home-unit[data-cc-rows=\"2\"]{height:316px!important}.cc-home-edit .cc-home-unit .updated-box-header,.cc-home-ghost .updated-box-header{visibility:hidden}.cc-home-edit .cc-home-unnamed{display:none!important}.cc-home-edit{padding-bottom:130px}.cc-home-cover{border:1px solid #c4c4c4;border-radius:8px;bottom:0;-webkit-box-sizing:border-box;box-sizing:border-box;cursor:-webkit-grab;cursor:grab;left:8px;overflow:hidden;position:absolute;right:8px;top:0;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none;z-index:20}.cc-home-ghost>.cc-home-cover,.cc-home-side>.cc-home-cover,.updated-box-group>.cc-home-unit>.cc-home-cover{bottom:0;left:0;right:0;top:0}.cc-home-cover-header{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:#ebebeb;-webkit-box-sizing:border-box;box-sizing:border-box;color:#1a1a1a;font-size:15px;font-weight:600;gap:6px;height:44px;padding:0 6px}.cc-home-cover-header span{-webkit-box-flex:1;-ms-flex:1;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dark-mode .cc-home-cover{border-color:#555}.dark-mode .cc-home-cover-header{background:#2b2b2b;color:#e0e0e0}.cc-home-cover button{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-flex:0;-ms-flex:none;flex:none;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:none;border:0;border-radius:6px;color:#555;cursor:pointer;height:32px;justify-content:center;padding:0;width:32px}.dark-mode .cc-home-cover button{color:#bbb}.cc-home-cover button:focus,.cc-home-cover button:hover,.dark-mode .cc-home-cover button:focus,.dark-mode .cc-home-cover button:hover{background:none;color:#ba0305}.cc-home-cover button:focus-visible,.cc-home-edit-bar button:focus-visible,.cc-home-width:focus-visible{outline:2px solid #ba0305;outline-offset:1px}.cc-home-cover .cc-home-handle{cursor:-webkit-grab;cursor:grab;-ms-touch-action:none;touch-action:none}.cc-home-edit .cc-home-unit.is-slot>*{opacity:0!important}.cc-home-edit .cc-home-unit.is-slot{background:none;border-color:transparent}.cc-home-edit .cc-home-unit.is-slot:after{background:rgba(186,3,5,.07);border:2px dashed #ba0305;border-radius:8px;bottom:0;-webkit-box-sizing:border-box;box-sizing:border-box;content:\"\";display:block;left:8px;pointer-events:none;position:absolute;right:8px;top:0}.cc-home-edit .cc-home-side.is-slot:after,.cc-home-edit .updated-box-group>.cc-home-unit.is-slot:after{left:0;right:0}.cc-home-ghost{background:#f7f7f7;border-radius:8px;-webkit-box-shadow:0 10px 30px rgba(0,0,0,.35);box-shadow:0 10px 30px rgba(0,0,0,.35);left:0;opacity:.95;overflow:hidden;pointer-events:none;position:fixed;top:0;z-index:10060}.dark-mode .cc-home-ghost{background:#212121}.cc-home-ghost .cc-home-handle{color:#ba0305}.cc-home-width{display:-webkit-box;display:-ms-flexbox;display:flex;position:absolute;z-index:25;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:none;border:0;color:#555;cursor:ew-resize;justify-content:center;min-width:0;padding:0;-ms-touch-action:none;touch-action:none;-webkit-transform:translateX(-50%);transform:translateX(-50%);width:28px}.cc-home-width.is-wide{-webkit-transform:translateX(-100%);transform:translateX(-100%)}.cc-home-width:before{background:currentColor;bottom:0;content:\"\";left:50%;margin-left:-1px;opacity:.45;position:absolute;top:0;width:2px}.cc-home-width svg{position:relative;-webkit-box-flex:0;background:#fff;border:1px solid;border-radius:50%;-ms-flex:none;flex:none;height:28px;padding:4px;width:28px}.dark-mode .cc-home-width{color:#bbb}.dark-mode .cc-home-width svg{background:#2b2b2b}.cc-home-width:focus,.cc-home-width:hover,.dark-mode .cc-home-width:focus,.dark-mode .cc-home-width:hover{background:none;color:#ba0305}.cc-home-edit-bar{background:#333;border-radius:16px;bottom:16px;-webkit-box-shadow:0 4px 18px rgba(0,0,0,.35);box-shadow:0 4px 18px rgba(0,0,0,.35);-webkit-box-sizing:border-box;box-sizing:border-box;color:#fff;font-size:13px;left:50%;max-width:min(900px,calc(100vw - 16px));padding:9px 14px;position:fixed;-webkit-transform:translateX(-50%);transform:translateX(-50%);z-index:10005}.cc-home-edit-actions{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;gap:9px;justify-content:center}.cc-home-drawer{margin-bottom:10px}.cc-home-drawer.is-collapsed .cc-home-cards,.cc-home-drawer[hidden]{display:none}.cc-home-has-drawer .cc-home-edit-bar{border-radius:0;bottom:0;left:0;max-width:none;right:0;-webkit-transform:none;transform:none}.cc-home-has-drawer.cc-home-edit{padding-bottom:260px}.cc-home-drawer-header{-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;gap:16px;justify-content:space-between}.cc-home-cards,.cc-home-drawer-header{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-home-cards{gap:12px;margin-top:8px;overflow-x:auto;padding-bottom:6px;scrollbar-color:#888 transparent;scrollbar-width:thin}.cc-home-card{position:relative;-webkit-box-flex:0;background:#f7f7f7;border-radius:8px;color:#1a1a1a;-ms-flex:none;flex:none;height:128px;overflow:hidden;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none;width:232px}.cc-home-card.is-draggable{cursor:-webkit-grab;cursor:grab}.cc-home-card.is-lifted{opacity:.35}.cc-home-card-header{display:-webkit-box;display:-ms-flexbox;display:flex;left:0;position:absolute;right:0;top:0;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:#ebebeb;-webkit-box-sizing:border-box;box-sizing:border-box;font-weight:600;height:36px;padding:0 4px 0 10px}.cc-home-card-header span{-webkit-box-flex:1;-ms-flex:1;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-home-banner{position:relative}.cc-home-zoom{background:#f7f7f7;border-radius:8px;-webkit-box-shadow:0 10px 40px rgba(0,0,0,.5);box-shadow:0 10px 40px rgba(0,0,0,.5);overflow:hidden;pointer-events:none;position:fixed;z-index:10060}.cc-home-zoom>*{-webkit-transform-origin:0 0;transform-origin:0 0}.dark-mode .cc-home-zoom{background:#212121}.cc-home-card-content{pointer-events:none;-webkit-transform-origin:0 0;transform-origin:0 0}.cc-home-card-content.is-empty{color:#777;font-size:12px;padding:50px 10px 0}.dark-mode .cc-home-card{background:#212121;color:#e0e0e0}.dark-mode .cc-home-card-header{background:#2b2b2b}.cc-home-edit-bar button{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-flex:0;-ms-flex:none;flex:none;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:none;border:1px solid hsla(0,0%,100%,.45);border-radius:14px;color:#fff;cursor:pointer;font-size:13px;font-weight:600;gap:6px;height:28px;line-height:26px;padding:0 12px;text-transform:none;white-space:nowrap}.cc-home-edit-bar button svg{height:16px;width:16px}.cc-home-edit-bar .cc-home-drawer-header button{border-color:transparent;padding:0 4px}.cc-home-drawer.is-collapsed [data-cc-home-collapse] svg{-webkit-transform:rotate(180deg);transform:rotate(180deg)}.cc-home-edit-bar button:focus,.cc-home-edit-bar button:hover{background:hsla(0,0%,100%,.14);border-color:#fff;color:#fff}.cc-home-edit-bar .cc-home-card button{width:30px;-webkit-box-pack:center;-ms-flex-pack:center;border:0;color:#ba0305;justify-content:center;padding:0}.cc-home-edit-bar .cc-home-card button svg{height:20px;width:20px}.cc-home-edit-bar .cc-home-card .cc-home-card-zoom{color:#666;cursor:-webkit-zoom-in;cursor:zoom-in}.dark-mode .cc-home-edit-bar .cc-home-card .cc-home-card-zoom{color:#bbb}.cc-home-edit-bar .cc-home-card .cc-home-card-zoom:hover{color:#ba0305}.cc-home-edit-bar button.is-primary{background:#ba0305;border-color:#ba0305}.cc-home-edit-bar button.is-primary:hover{background:#8b0204}.cc-home-edit-bar button:disabled{background:none;border-color:hsla(0,0%,100%,.45);cursor:default;opacity:.4}.cc-home-live{-webkit-clip-path:inset(50%);clip-path:inset(50%);height:1px;overflow:hidden;position:absolute;width:1px}@media screen and (max-width:750px){.main-homepage.cc-home-grid{margin-left:-4px;margin-right:-4px;padding-left:0;padding-right:0}.main-homepage.cc-home-grid>.row>.column-half{grid-column:1/-1}.main-homepage.cc-home-grid>.updated-box{margin-left:8px;margin-right:8px}.cc-home-edit .main-homepage{scroll-margin-top:90px}.cc-home-cover button{height:44px;width:44px}.cc-home-edit-hint{display:none}}body:not(.cc-panels-feature-enabled) .cc-hide-panel-btn,body:not(.cc-panels-feature-enabled) .cc-hide-video-btn{display:none!important}.discussion-list .td-title{width:90%!important}.discussion-list .td-info{text-align:right;white-space:nowrap;width:30%!important}.film-title-ellipsis .cc-own-rating,.film-title-ellipsis .cc-own-rating-foreign-profile{margin-top:0;-ms-flex-item-align:center;align-self:center}header.article-header>h3>span.cc-own-rating-foreign-profile{margin-left:15px;margin-top:-6px}.cc-compare-ratings-table .cc-own-rating-foreign-profile{margin-top:-4px}.time-rating{display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;-webkit-box-align:center!important;-ms-flex-align:center!important;align-items:center!important;white-space:nowrap!important}.time-rating .cc-own-rating{line-height:1;margin-left:6px}.box-item:has(.time-rating .cc-own-rating),:not(.program)>.program-item:has(.cc-own-rating){display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;-webkit-box-align:start!important;-ms-flex-align:start!important;align-items:flex-start!important}.box-item:has(.time-rating .cc-own-rating) .time-rating,:not(.program)>.program-item:has(.cc-own-rating)>.time-rating{float:none!important;width:auto!important;-ms-flex-negative:0!important;flex-shrink:0!important;padding-right:12px!important}.box-item:has(.time-rating .cc-own-rating) .inner,:not(.program)>.program-item:has(.cc-own-rating)>.inner{margin-left:0!important;-webkit-box-flex:1!important;-ms-flex-positive:1!important;flex-grow:1!important;min-width:0!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav{padding-right:0!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list{display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;-ms-flex-wrap:nowrap!important;flex-wrap:nowrap!important;-webkit-box-pack:justify!important;-ms-flex-pack:justify!important;justify-content:space-between!important;overflow:hidden!important;width:100%!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list .tab-nav-item,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list .tab-nav-item,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-nav-item{display:block!important;opacity:1!important;visibility:visible!important;-webkit-box-flex:1!important;-ms-flex:1 1 auto!important;flex:1 1 auto!important;min-width:0!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list .tab-link,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list .tab-link,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-link{display:block!important;overflow:hidden!important;padding-left:4px!important;padding-right:4px!important;text-align:center!important;text-overflow:ellipsis!important;white-space:nowrap!important}@media (max-width:650px){body.cc-show-all-tabs-enabled .creator nav.tab-nav,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav{height:auto!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list{-ms-flex-wrap:wrap!important;flex-wrap:wrap!important;height:auto!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list .tab-nav-item,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list .tab-nav-item,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-nav-item{-webkit-box-flex:1!important;-ms-flex:1 0 auto!important;flex:1 0 auto!important}}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-more,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-more,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-more{display:none!important}body.cc-revert-star-style section.others-rating .star-rating .stars{direction:rtl}body.cc-revert-star-style section.others-rating .star-rating .stars:before{direction:ltr}body.cc-revert-star-style section.others-rating .star-rating .stars.trash{direction:ltr;text-align:right}body.cc-revert-star-style section.others-rating .star-rating .stars:after{display:none!important}body.cc-revert-star-style section.others-rating .star-rating .stars.stars-half{direction:ltr;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex}body.cc-revert-star-style section.others-rating .star-rating .stars .star-half{-webkit-box-ordinal-group:0;-ms-flex-order:-1;order:-1;-webkit-transform:scaleX(-1);transform:scaleX(-1)}.box-footer-post.cc-review-draft-footer{display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:10px}.cc-review-draft-status{color:#8a8a8a;font-size:12px;line-height:1.4;margin-left:auto;text-align:right;-webkit-transition:color .2s ease;transition:color .2s ease;white-space:nowrap}.cc-review-draft-status.is-saving{color:#c89b3c}.cc-review-draft-status.is-saved{color:#2e9e5b}.cc-review-draft-banner-row{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:8px 10px}.cc-review-draft-banner-row+.cc-review-draft-banner-row{margin-top:8px}.cc-review-draft-banner{background:#fcf7e8;border:1px solid #e3d4a8;border-left:3px solid #d8b54a;border-radius:8px;color:#4a4334;font-size:13px;margin:0 0 10px;padding:10px 12px}.cc-review-draft-banner.is-restored{background:#f0f9f2;border-color:#bfe0c6 #bfe0c6 #bfe0c6 #2e9e5b;color:#2c5d3c}.cc-review-draft-banner-icon{font-size:15px;line-height:1}.cc-review-draft-banner-text{-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto;min-width:160px}.cc-review-draft-banner-age{font-weight:600}.cc-review-draft-banner-actions{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px}.cc-review-draft-btn{background:#fff;border:1px solid #cdbf94;border-radius:6px;color:#4a4334;cursor:pointer;font-size:12px;line-height:1.3;padding:4px 10px;-webkit-transition:background .15s ease,border-color .15s ease,color .15s ease;transition:background .15s ease,border-color .15s ease,color .15s ease}.cc-review-draft-btn:focus,.cc-review-draft-btn:hover{background:#f3ead0;color:#4a4334}.cc-review-draft-btn-primary{background:#d8b54a;border-color:#c89b3c;color:#3a3320;font-weight:600}.cc-review-draft-btn-primary:focus,.cc-review-draft-btn-primary:hover{background:#c89b3c;color:#3a3320}.cc-review-draft-btn-ghost{background:transparent;border-color:transparent;color:#8a8a8a}.cc-review-draft-btn-ghost:focus,.cc-review-draft-btn-ghost:hover{background:rgba(0,0,0,.06);color:#6a6a6a}.cc-post-permalink{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center}body.cc-hide-film-action-collection #snippet--actionLinkCollection,body.cc-hide-film-action-fanclub #snippet--actionLinkFanclub,body.cc-hide-film-action-lists .action-panel-item:has(>a[href*=\"modal=filmList\"]),body.cc-hide-film-action-review .action-panel-item:has(>a[href*=\"#open-review-form\"]),body.cc-hide-film-action-watchlist .action-panel-item:has(>a[href*=\"modal=watchlist\"]){display:none!important}.cc-hide-reviewer-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:none;border:0;color:#999;cursor:pointer;height:auto;line-height:1;margin-left:6px;opacity:0;padding:2px;vertical-align:middle}.article-header-review:hover .cc-hide-reviewer-btn,.cc-hide-reviewer-btn:focus-visible{opacity:1}.cc-hide-reviewer-btn:focus,.cc-hide-reviewer-btn:hover{background:none;color:#aa2c16}.cc-hide-reviewer-btn:focus-visible{outline:2px solid #aa2c16}@media (hover:none){.cc-hide-reviewer-btn{opacity:1;padding:6px}}.cc-mobile-rating-note{clear:both;color:#777;font-size:12px;padding:6px 8px;text-align:center}.last-ratings.cc-no-ad .column-300{display:none!important}.last-ratings.cc-no-ad .column-minus-300{float:none!important;margin-right:0!important;max-width:none!important;padding-right:6px!important;width:100%!important}tr.cc-md-hidden{display:none}tr.cc-md-hidden-preview{opacity:.5}.cc-md-btn,.cc-md-toggle{background:none;border:0;color:#999;cursor:pointer;font:inherit;padding:0 4px}.cc-md-btn{margin-left:6px;opacity:0}.cc-md-btn:focus-visible,tr.cc-md-hidden-preview .cc-md-btn,tr:focus-within .cc-md-btn,tr:hover .cc-md-btn{opacity:1}@media (hover:none){.cc-md-btn{opacity:1}}.cc-md-toggle:focus-visible{outline:2px solid #aa2c16}.cc-md-btn:focus,.cc-md-toggle:focus{background:none;color:#999}.cc-md-btn:hover,.cc-md-toggle:hover{background:none;color:#aa2c16}.cc-md-toggle{font-size:11px;font-weight:400;margin-left:8px}body.cc-creator-one-line .updated-box-table td.name{max-width:0;width:100%}body.cc-creator-one-line .updated-box-table td.rating,body.cc-creator-one-line .updated-box-table td.year{white-space:nowrap}body.cc-creator-one-line .updated-box-table td.name .film-title-inline{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline;min-width:0;white-space:nowrap}body.cc-creator-one-line .updated-box-table td.name .film-title-inline>*{-webkit-box-flex:0;-ms-flex:none;flex:none}body.cc-creator-one-line .updated-box-table td.name .film-title-inline>a.film-title-name{-webkit-box-flex:0;-ms-flex:0 1 auto;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.cc-version-info-modal:has(.cc-activity-log){height:min(86vh,920px)}.cc-activity-log-actions{background:#fff;border-bottom:1px solid #eee;display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;margin-top:-18px;padding-bottom:10px;padding-top:18px;position:sticky;top:-18px;z-index:1;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:8px;margin-bottom:8px}.cc-activity-log-note{color:#777;font-size:11px;margin-left:auto}.cc-activity-log-list{font-family:ui-monospace,Consolas,monospace;font-size:12px;list-style:none;margin:0;padding:0}.cc-activity-log-row{border-bottom:1px solid #eee;display:grid;gap:8px;grid-template-columns:-webkit-max-content 56px 64px 1fr;grid-template-columns:max-content 56px 64px 1fr;padding:3px 0}.cc-activity-log-row.is-error .cc-activity-log-level,.cc-activity-log-row.is-error .cc-activity-log-msg{color:#aa2c16}.cc-activity-log-row.is-warn .cc-activity-log-level{color:#b36b00}.cc-activity-log-area,.cc-activity-log-level,.cc-activity-log-time{color:#777}.cc-activity-log-msg{min-width:0;word-wrap:anywhere}.cc-activity-log-empty{color:#777}.cc-activity-log-filter{background:#fff;border:1px solid #ccc;border-radius:4px;font-size:12px;padding:3px 6px}.cc-activity-log-hint{color:#777;font-size:11px;margin:0 0 8px}.cc-activity-log-row.is-debug .cc-activity-log-msg{color:#777}@media (max-width:520px){.cc-activity-log-row{grid-template-columns:auto auto 1fr}.cc-activity-log-msg,.cc-activity-log-time{grid-column:1/-1}}article.article-forum:target{-webkit-animation:cc-post-target-flash 2.4s ease-out 1;animation:cc-post-target-flash 2.4s ease-out 1;background:rgba(186,0,5,.07);-webkit-box-shadow:inset 4px 0 0 #ba0005;box-shadow:inset 4px 0 0 #ba0005;-webkit-box-shadow:inset 4px 0 0 #aa2c16;box-shadow:inset 4px 0 0 #aa2c16}@-webkit-keyframes cc-post-target-flash{0%{background:rgba(186,0,5,.28)}to{background:rgba(186,0,5,.07)}}@keyframes cc-post-target-flash{0%{background:rgba(186,0,5,.28)}to{background:rgba(186,0,5,.07)}}@media (prefers-reduced-motion:reduce){article.article-forum:target{-webkit-animation:none;animation:none}}.cc-ratings-check-alert{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:#aa2c16;border-radius:50%;-webkit-box-shadow:0 0 0 2px #fff;box-shadow:0 0 0 2px #fff;color:#fff;font-size:11px;font-weight:800;height:16px;justify-content:center;line-height:1;margin-left:6px;width:16px}.cc-ratings-check-btn .cc-ratings-check-alert{margin-left:0}.cc-ratings-check-alert[hidden]{display:none}.cc-sync-modal-overlay.cc-ratings-check-overlay{z-index:10050}.cc-sync-modal.cc-ratings-check-modal{display:-webkit-box;display:-ms-flexbox;display:flex;max-height:90vh;max-width:95vw;width:760px;-webkit-box-orient:vertical;-webkit-box-direction:normal;border-radius:12px;-ms-flex-direction:column;flex-direction:column;padding:18px}.cc-ratings-check-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between;-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-bottom:1px solid #eee;margin-bottom:12px;padding-bottom:12px}.cc-ratings-check-head h3{color:#aa2c16;font-size:16px;margin:0}.cc-ratings-check-close{background:transparent;border:0;color:#666;cursor:pointer;font-size:24px;line-height:1}.cc-ratings-check-body{color:#333;font-size:13px;min-height:0;overflow-y:auto}.cc-ratings-check-stats{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px;margin-bottom:10px}.cc-ratings-check-stats span{background:#f5f5f5;border-radius:6px;font-size:12px;padding:4px 8px}.cc-ratings-check-note,.cc-ratings-check-status{line-height:1.5;margin:0 0 10px}.cc-ratings-check-status{font-weight:600}.cc-ratings-check-note{background:#fff8f6;border-left:3px solid #aa2c16;border-radius:4px;padding:6px 10px}.cc-ratings-check-note.is-error{color:#aa2c16}.cc-ratings-check-table-wrap{border:1px solid #e0e0e0;border-radius:8px;max-height:50vh;overflow:auto}.cc-ratings-check-table{border-collapse:collapse;text-align:left;width:100%}.cc-ratings-check-table th{background:#f5f5f5;color:#555;font-size:11px;font-weight:700;padding:8px 10px;position:sticky;text-transform:uppercase;top:0}.cc-ratings-check-table td{border-top:1px solid #f0f0f0;font-size:12px;padding:8px 10px;vertical-align:top}.cc-ratings-check-name{font-weight:600;min-width:110px;word-wrap:break-word}.cc-ratings-check-stars{color:#aa2c16;letter-spacing:1px;white-space:nowrap}.cc-ratings-check-muted{color:#888;font-size:11px;font-weight:400}.cc-ratings-check-actions{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:8px;margin-top:14px}.cc-ratings-check-actions .cc-button{-webkit-box-flex:1;-ms-flex:1;flex:1}.cc-ratings-check-actions .cc-button[hidden]{display:none}@media (max-width:960px){.cc-ratings-table-modal .cc-ratings-scope-toggle button{padding:4px 9px}.cc-ratings-table-modal .cc-ratings-table td,.cc-ratings-table-modal .cc-ratings-table th{padding-inline:10px}.cc-ratings-table-modal .cc-ratings-table :is(th,td):first-child{padding-left:18px}}@media (max-width:840px){.cc-ratings-table-overlay{padding:8px}.cc-ratings-table-modal .cc-ratings-table-head{-ms-flex-wrap:wrap;flex-wrap:wrap;padding:8px 12px;position:relative}.cc-ratings-table-modal .cc-ratings-table-head h3{-webkit-box-flex:1;-ms-flex:1 0 calc(100% - 44px);flex:1 0 calc(100% - 44px);line-height:32px}.cc-ratings-table-modal .cc-ratings-table-close{position:absolute;right:12px;top:8px}.cc-ratings-table-modal .cc-ratings-scope-toggle{-webkit-box-ordinal-group:2;-ms-flex-order:1;order:1;-ms-flex-preferred-size:100%;flex-basis:100%}.cc-ratings-table-modal .cc-ratings-scope-toggle button{-webkit-box-flex:1;-ms-flex:auto;flex:auto;padding:6px 4px}.cc-ratings-table-modal .cc-rt-toolbar{-ms-flex-wrap:wrap;flex-wrap:wrap;padding:10px 12px 8px}.cc-ratings-table-modal .cc-rt-search{-ms-flex-preferred-size:100%;flex-basis:100%}.cc-ratings-table-modal .cc-rt-drop{position:static}.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop{-webkit-box-flex:1;-ms-flex:1 1 calc(50% - 4px);flex:1 1 calc(50% - 4px);min-width:0}.cc-ratings-table-modal .cc-rt-drop .cc-rt-menu{left:12px;right:12px;width:auto!important}.cc-ratings-table-modal .cc-rt-status{-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px 14px;padding:0 12px 8px}.cc-ratings-table-modal .cc-rt-chips:empty{display:none}.cc-ratings-table-modal .cc-rt-chips{-webkit-box-ordinal-group:2;-ms-flex-order:1;order:1;-ms-flex-preferred-size:100%;flex-basis:100%}.cc-ratings-table-modal .cc-rt-summary{min-width:172px}.cc-ratings-table-modal .cc-rt-histogram{-webkit-box-flex:1;-ms-flex:1;flex:1;-webkit-box-pack:end;-ms-flex-pack:end;justify-content:flex-end}.cc-ratings-table-modal .cc-rt-histogram button{-webkit-box-flex:0;-ms-flex:0 1 24px;flex:0 1 24px}.cc-ratings-table-modal .cc-ratings-table :is(th,td):first-child{padding-left:12px}.cc-ratings-table-modal .cc-ratings-table td,.cc-ratings-table-modal .cc-ratings-table th{padding:6px 8px}}@media (max-width:730px){.cc-ratings-table-modal .cc-ratings-table{display:block;min-width:0}.cc-ratings-table-modal .cc-ratings-table thead{display:block;position:sticky;top:0;z-index:1}.cc-ratings-table-modal .cc-ratings-table tbody{display:block}.cc-ratings-table-modal .cc-ratings-table thead tr{background:#f7f7f7;display:-webkit-box;display:-ms-flexbox;display:flex}.cc-ratings-table-modal .cc-ratings-table th{display:-webkit-box;display:-ms-flexbox;display:flex;height:auto;min-height:31px;padding:0 12px 0 0;position:static;width:auto}.cc-ratings-table-modal .cc-ratings-table th:first-child{-webkit-box-flex:1;-ms-flex:1;flex:1;padding-left:12px}.cc-ratings-table-modal .cc-ratings-table tbody tr{display:grid;grid-template-columns:1fr 78px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-bottom:1px solid #efefef;padding:6px 12px}.cc-ratings-table-modal .cc-ratings-table td{border:0;line-height:18px;padding:0}.cc-ratings-table-modal .cc-ratings-table td:first-child{grid-row:span 2;padding:0 12px 0 0}.cc-ratings-table-modal .cc-ratings-table :is(th,td):is(:nth-child(2),:nth-child(3)){display:none}.cc-ratings-table-modal .cc-ratings-table-date{color:#595959;font-size:12px}}@media (max-width:520px){.cc-ratings-table-modal .cc-ratings-scope-toggle button{font-size:12px;padding:6px 3px}.cc-rating-detail-row{grid-template-columns:110px 1fr}.cc-lc-table th:nth-child(2),.cc-lc-value{display:none}.cc-lc-table th:first-child{width:auto}.cc-lc-table td.cc-lc-key{white-space:normal;word-wrap:anywhere}}@media (min-width:560px) and (max-width:840px) and (max-height:480px){.cc-ratings-table-modal .cc-ratings-table-head{-ms-flex-wrap:nowrap;flex-wrap:nowrap}.cc-ratings-table-modal .cc-ratings-table-head h3{display:none}.cc-ratings-table-modal .cc-ratings-table-close{position:static}.cc-ratings-table-modal .cc-ratings-scope-toggle{-webkit-box-ordinal-group:1;-ms-flex-order:0;order:0;-ms-flex-preferred-size:auto;flex-basis:auto;margin:0 auto 0 0}.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop{-ms-flex-preferred-size:0;flex-basis:0}}@media (min-width:841px) and (max-width:960px){.cc-ratings-table-modal .cc-rt-toolbar{-ms-flex-wrap:wrap;flex-wrap:wrap}.cc-ratings-table-modal .cc-rt-search{-ms-flex-preferred-size:100%;flex-basis:100%}.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop{-webkit-box-flex:1;-ms-flex-positive:1;flex-grow:1}.cc-ratings-table-modal .cc-rt-drop[data-drop=types] .cc-rt-menu{left:0;right:auto}}@media (max-width:760px){.cc-ratings-table-modal .cc-ratings-table-review-btn+.cc-ratings-table-details-btn{display:none}}@media (min-width:700px) and (max-width:840px){.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop{-ms-flex-preferred-size:0;flex-basis:0}.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop[data-drop=ratings]{-webkit-box-flex:1.3;-ms-flex-positive:1.3;flex-grow:1.3}}@media (max-width:960px) and (max-height:620px){.cc-ratings-table-modal .cc-rt-histogram{display:none}.cc-ratings-table-modal .cc-rt-status{min-height:28px}}@media (max-width:520px),(max-width:960px) and (max-height:480px){.cc-ratings-table-modal .cc-rt-chips{-ms-flex-wrap:nowrap;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.cc-ratings-table-modal .cc-rt-chips>*{-webkit-box-flex:0;-ms-flex:none;flex:none}.cc-ratings-table-modal .cc-rt-clear{-webkit-box-ordinal-group:0;-ms-flex-order:-1;order:-1}}@media (max-width:350px){.cc-ratings-table-modal .cc-ratings-scope-toggle{gap:0}.cc-ratings-table-modal .cc-ratings-scope-toggle button{padding-inline:1px}.cc-ratings-table-modal .cc-rt-range{-ms-flex-wrap:wrap;flex-wrap:wrap}.cc-ratings-table-modal .cc-rt-range>:not(span:not([class])){-ms-flex-preferred-size:100%;flex-basis:100%}}@media (pointer:coarse){.cc-ratings-table-modal .cc-ratings-table-details-btn,.cc-ratings-table-modal .cc-ratings-table-link-icon,.cc-ratings-table-modal .cc-ratings-table-review-btn{height:28px;width:28px}.cc-ratings-table-modal .cc-ratings-table th button,.cc-ratings-table-modal .cc-rt-chip,.cc-ratings-table-modal .cc-rt-clear{min-height:32px}.cc-ratings-table-modal .cc-rt-menu label,.cc-ratings-table-modal .cc-rt-quick button{min-height:36px}.cc-ratings-table-modal .cc-rt-range input,.cc-ratings-table-modal .cc-rt-search-input{font-size:16px}}";
-          const ccStyle = document.createElement('style');
-          ccStyle.textContent = css_248z;
-          (document.head || document.documentElement).appendChild(ccStyle);
+  function normalizeModalType(rawType) {
+    const normalized = normalizeCsfdShowType(rawType, 'movie');
+    if (normalized === 'episode') return { key: 'episode', label: TYPE_LABELS.episode };
+    if (normalized === 'serial') return { key: 'series', label: TYPE_LABELS.series };
+    if (normalized === 'season') return { key: 'season', label: TYPE_LABELS.season };
+    return { key: 'movie', label: TYPE_LABELS.movie };
+  }
 
-  var htmlContent = "<svg style=\"display: none;\" xmlns=\"http://www.w3.org/2000/svg\">\r\n    <symbol id=\"cc-icon-info\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <circle cx=\"12\" cy=\"12\" r=\"10\"></circle>\r\n        <line x1=\"12\" y1=\"16\" x2=\"12\" y2=\"12\"></line>\r\n        <line x1=\"12\" y1=\"8\" x2=\"12.01\" y2=\"8\"></line>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-image\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" ry=\"2\"></rect>\r\n        <circle cx=\"8.5\" cy=\"8.5\" r=\"1.5\"></circle>\r\n        <polyline points=\"21 15 16 10 5 21\"></polyline>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-menu-logo\" viewBox=\"0 0 24 24\" fill=\"none\">\r\n        <text x=\"12\" y=\"12\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"currentColor\" font-size=\"11\"\r\n            font-weight=\"800\" letter-spacing=\"0.2\">CC</text>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-download\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"></path>\r\n        <polyline points=\"7 10 12 15 17 10\"></polyline>\r\n        <line x1=\"12\" y1=\"15\" x2=\"12\" y2=\"3\"></line>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-star\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <polygon\r\n            points=\"12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2\">\r\n        </polygon>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-cloud\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\"></path>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-chevron\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <polyline points=\"6 9 12 15 18 9\"></polyline>\r\n    </symbol>\r\n</svg>\r\n\r\n<a href=\"javascript:void(0)\" rel=\"dropdownContent\" class=\"user-link csfd-compare-menu initialized\">\r\n    <svg class=\"cc-menu-icon\" width=\"24\" height=\"24\">\r\n        <use href=\"#cc-icon-menu-logo\"></use>\r\n    </svg>\r\n    <span class=\"cc-menu-update-pill\" id=\"cc-menu-update-pill\" aria-hidden=\"true\">1</span>\r\n</a>\r\n\r\n<div id=\"dropdown-compare-menu\" class=\"dropdown-content cc-settings\">\r\n    <div class=\"cc-settings-shell\">\r\n        <div class=\"cc-settings-shell-head\">\r\n            <div class=\"dropdown-content-head\">\r\n                <div class=\"left-head\">\r\n                    <h2>CSFD-Compare</h2>\r\n                    <div class=\"cc-version-row\">\r\n                        <a class=\"cc-version-link\" id=\"cc-version-value\"\r\n                            href=\"https://greasyfork.org/cs/scripts/425054-%C4%8Dsfd-compare\" target=\"_blank\"\r\n                            rel=\"noopener noreferrer\">v0.11.0</a>\r\n                        <a class=\"cc-version-status\" id=\"cc-version-status\"\r\n                            href=\"https://greasyfork.org/cs/scripts/425054-%C4%8Dsfd-compare\" target=\"_blank\"\r\n                            rel=\"noopener noreferrer\" tabindex=\"-1\" aria-hidden=\"true\"></a>\r\n                    </div>\r\n                </div>\r\n                <div class=\"right-head cc-ml-auto cc-head-right\">\r\n                    <div class=\"cc-head-tools\">\r\n                        <div class=\"cc-badges-pill\" title=\"Tvá uložená hodnocení\">\r\n                            <span id=\"cc-badge-red\" class=\"cc-badge cc-badge-red\"\r\n                                title=\"Uloženo / Celkem: Počet přímo načtených hodnocení\">0 / 0</span>\r\n                            <span id=\"cc-badge-black\" class=\"cc-badge cc-badge-black\"\r\n                                title=\"Spočtená hodnocení: Počet hodnocení automaticky dopočítaných pro seriály\">0</span>\r\n                        </div>\r\n\r\n                        <button type=\"button\" class=\"cc-sync-icon-btn\" id=\"cc-sync-cloud-btn\"\r\n                            title=\"Synchronizace s cloudem\">\r\n                            <svg width=\"14\" height=\"14\">\r\n                                <use href=\"#cc-icon-cloud\"></use>\r\n                            </svg>\r\n                        </button>\r\n\r\n                        <button type=\"button\" class=\"cc-sync-icon-btn cc-version-info-btn\" id=\"cc-version-info-btn\"\r\n                            title=\"Informace o verzi\">\r\n                            <svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\"\r\n                                stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n                                <circle cx=\"12\" cy=\"12\" r=\"10\"></circle>\r\n                                <line x1=\"12\" y1=\"16\" x2=\"12\" y2=\"12\"></line>\r\n                                <line x1=\"12\" y1=\"8\" x2=\"12.01\" y2=\"8\"></line>\r\n                            </svg>\r\n                        </button>\r\n\r\n                        <button type=\"button\" class=\"cc-sync-icon-btn cc-settings-pin-close\"\r\n                            id=\"cc-settings-pinned-close-btn\" title=\"Zavřít připnuté menu\"\r\n                            aria-label=\"Zavřít připnuté menu\">\r\n                            <svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\"\r\n                                stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n                                <line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"></line>\r\n                                <line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"></line>\r\n                            </svg>\r\n                        </button>\r\n                    </div>\r\n                </div>\r\n            </div>\r\n\r\n            <div class=\"cc-settings-section\">\r\n                <div class=\"cc-settings-section-content\">\r\n                    <h3 class=\"cc-section-title cc-load-title\" id=\"cc-load-title\">Načíst z ČSFD</h3>\r\n                    <div class=\"cc-settings-actions\" role=\"group\" aria-labelledby=\"cc-load-title\">\r\n                        <button id=\"cc-load-ratings-btn\" class=\"cc-button cc-button-red cc-grow cc-button-iconed\"\r\n                            title=\"Načte vaše hodnocení. Shift+klik: načte znovu všechna.\">\r\n                            <span class=\"cc-button-icon\" aria-hidden=\"true\"><svg width=\"14\" height=\"14\">\r\n                                    <use href=\"#cc-icon-download\"></use>\r\n                                </svg></span>\r\n                            <span>Hodnocení</span>\r\n                        </button>\r\n                        <button id=\"cc-load-computed-btn\" class=\"cc-button cc-button-black cc-button-iconed\"\r\n                            title=\"Doplní spočtená hodnocení seriálů a sérií.\">\r\n                            <span class=\"cc-button-icon\" aria-hidden=\"true\"><svg width=\"14\" height=\"14\">\r\n                                    <use href=\"#cc-icon-star\"></use>\r\n                                </svg></span>\r\n                            <span>Spočtené</span>\r\n                        </button>\r\n                        <button id=\"cc-load-reviews-btn\" class=\"cc-button cc-button-outline cc-button-iconed\"\r\n                            title=\"Uloží vaše recenze. Shift+klik: načte znovu všechny.\">\r\n                            <span class=\"cc-button-icon\" aria-hidden=\"true\"><svg width=\"14\" height=\"14\"\r\n                                    viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\"\r\n                                    stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n                                    <path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z\"></path>\r\n                                </svg></span>\r\n                            <span>Recenze</span>\r\n                        </button>\r\n                        <button id=\"cc-open-ratings-table-btn\"\r\n                            class=\"cc-button cc-button-outline cc-button-iconed cc-span-all\"\r\n                            title=\"Hledání, filtry a export hodnocení i recenzí.\">\r\n                            <span class=\"cc-button-icon\" aria-hidden=\"true\"><svg width=\"14\" height=\"14\"\r\n                                    viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\"\r\n                                    stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n                                    <line x1=\"8\" y1=\"6\" x2=\"21\" y2=\"6\"></line>\r\n                                    <line x1=\"8\" y1=\"12\" x2=\"21\" y2=\"12\"></line>\r\n                                    <line x1=\"8\" y1=\"18\" x2=\"21\" y2=\"18\"></line>\r\n                                    <line x1=\"3\" y1=\"6\" x2=\"3.01\" y2=\"6\"></line>\r\n                                    <line x1=\"3\" y1=\"12\" x2=\"3.01\" y2=\"12\"></line>\r\n                                    <line x1=\"3\" y1=\"18\" x2=\"3.01\" y2=\"18\"></line>\r\n                                </svg></span>\r\n                            <span>Tabulka všech hodnocení</span>\r\n                            <span class=\"cc-ratings-check-alert\" hidden\r\n                                title=\"Poslední kontrola hodnocení našla rozdíl. Detail v tabulce pod tlačítkem Kontrola.\">!</span>\r\n                        </button>\r\n                    </div>\r\n                </div>\r\n            </div>\r\n        </div>\r\n\r\n        <div class=\"cc-settings-shell-body\">\r\n            <div class=\"cc-settings-scroll-region\">\r\n                <div class=\"cc-settings-section\" hidden>\r\n                    <div class=\"cc-settings-section-content\">\r\n                        <div id=\"cc-ratings-progress\" class=\"cc-ratings-progress\" hidden>\r\n                            <div class=\"cc-ratings-progress-head\">\r\n                                <span id=\"cc-ratings-progress-label\">Připravuji načítání…</span>\r\n                                <span id=\"cc-ratings-progress-count\">0 / 0</span>\r\n                            </div>\r\n                            <div class=\"cc-ratings-progress-track\">\r\n                                <div id=\"cc-ratings-progress-bar\" class=\"cc-ratings-progress-bar\" style=\"width: 0%\">\r\n                                </div>\r\n                            </div>\r\n                            <div class=\"cc-ratings-progress-actions\">\r\n                                <button id=\"cc-cancel-ratings-loader-btn\" class=\"cc-ratings-cancel-link\" hidden>Zrušit\r\n                                    načítání</button>\r\n                            </div>\r\n                        </div>\r\n                    </div>\r\n                </div>\r\n\r\n                <div class=\"cc-settings-section\">\r\n                    <div class=\"cc-settings-section-content\" style=\"padding-top: 8px;\"\r\n                        id=\"cc-dynamic-settings-container\">\r\n                    </div>\r\n                </div>\r\n            </div>\r\n        </div>\r\n\r\n        <div class=\"cc-settings-shell-foot\">\r\n            <div class=\"cc-settings-section\">\r\n                <div class=\"cc-settings-section-content\">\r\n                    <h3 class=\"cc-section-title\" style=\"margin-top: 0;\">Další akce</h3>\r\n                    <div class=\"cc-maint-actions cc-dev-only\">\r\n                        <button type=\"button\" class=\"cc-button cc-button-red cc-button-small\"\r\n                            id=\"cc-maint-clear-lc-btn\" title=\"Otevře okno pro manuální smazání dat z LocalStorage.\">\r\n                            LC\r\n                        </button>\r\n                        <button type=\"button\" class=\"cc-button cc-button-red cc-button-small\"\r\n                            id=\"cc-maint-clear-db-btn\"\r\n                            title=\"Smaže lokální CC hodnocení (IndexedDB). CSFD.cz hodnocení zůstanou nedotčena.\">\r\n                            Smazat hodnocení\r\n                        </button>\r\n                        <button type=\"button\" class=\"cc-button cc-button-red cc-button-small\"\r\n                            id=\"cc-maint-clear-reviews-btn\"\r\n                            title=\"Smaže uložené recenze (IndexedDB). Recenze na ČSFD zůstanou nedotčeny.\">\r\n                            Smazat recenze\r\n                        </button>\r\n                    </div>\r\n                    <div class=\"cc-maint-actions\" style=\"width: 100%;\">\r\n                        <button type=\"button\" class=\"cc-button cc-button-black cc-button-small\" id=\"cc-maint-reset-btn\"\r\n                            title=\"Vrátí veškeré přepínače a nastavení tohoto doplňku (včetně skrytých uživatelů) do původního, výchozího stavu.\">\r\n                            Reset\r\n                        </button>\r\n                        <button type=\"button\" class=\"cc-button cc-button-black cc-button-small\" id=\"cc-maint-log-btn\" aria-label=\"Log aktivity\"\r\n                            title=\"Zobrazí, co skript naposledy udělal (načítání hodnocení, synchronizace, chyby). Data zůstávají jen v tomto prohlížeči.\">\r\n                            Log\r\n                        </button>\r\n                        <div style=\"flex-grow: 1;\"></div>\r\n\r\n                        <button type=\"button\" class=\"cc-button cc-button-black cc-button-small\" id=\"cc-maint-dev-btn\"\r\n                            title=\"Zapne/vypne vývojářský režim (skryje nebo zobrazí testovací prvky).\">DEV:\r\n                            OFF</button>\r\n                    </div>\r\n                </div>\r\n            </div>\r\n        </div>\r\n    </div>\r\n\r\n</div>";
+  function formatRatingForModal(ratingValue, isDeleted, isUnrated) {
+    if (isUnrated) return { text: '—', bucket: 'none', isOdpad: false };
+    if (isDeleted) return { text: 'SMAZÁNO', bucket: 'unknown', isOdpad: false };
+    if (!Number.isFinite(ratingValue)) return { text: 'Odpad!', bucket: '0', isOdpad: true };
+    if (ratingValue === 0) return { text: 'Odpad!', bucket: '0', isOdpad: true };
+
+    // Filter buckets are ČSFD's half-star steps: "3.5".
+    const bucket = String(Math.min(5, Math.max(0.5, Math.round(ratingValue * 2) / 2)));
+    return { text: formatRatingStarsText(ratingValue), bucket, isOdpad: false };
+  }
+
+  function getRatingSquareClass(ratingValue, isDeleted) {
+    if (isDeleted || !Number.isFinite(ratingValue)) return 'is-unknown';
+    if (ratingValue === 0) return 'is-0';
+    return `is-${Math.min(5, Math.max(1, Math.round(ratingValue)))}`;
+  }
+
+  function parseCzechDateToSortableValue(dateStr) {
+    if (!dateStr) return 0;
+    const match = String(dateStr).match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+    if (!match) return 0;
+    const day = Number.parseInt(match[1], 10);
+    const month = Number.parseInt(match[2], 10);
+    const year = Number.parseInt(match[3], 10);
+    return year * 10000 + month * 100 + day;
+  }
+
+  function stripDiacritics(text) {
+    return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function normalizeRatingsSearchText(text) {
+    return stripDiacritics(String(text || '').toLowerCase());
+  }
+
+  /** "2982-dvanact-opic" → "dvanact opic": ČSFD builds the slug from the local (Czech or Slovak) title. */
+  function slugToSearchText(slug) {
+    return normalizeRatingsSearchText(slug).replace(/^\d+-?/, '').replaceAll('-', ' ');
+  }
+
+  function buildTypeDisplay(record, { key, label }) {
+    const isPartOfSeries = key === 'season' || key === 'episode';
+    return isPartOfSeries && record.seriesToken ? `${label} · ${record.seriesToken}` : label;
+  }
+
+  /**
+   * Rows for the table: every rating with the user's review of the same title, then the reviewed
+   * titles without a rating.
+   */
+  function toModalRows(records, baseOrigin = globalThis.location?.origin || '', reviews = []) {
+    if (!Array.isArray(records)) return [];
+
+    const reviewsByMovieId = new Map(reviews.map((review) => [review.movieId, review]));
+    const ratedIds = new Set(records.filter((record) => record.deleted !== true).map((record) => record.movieId));
+    const unratedReviews = reviews.filter((review) => !ratedIds.has(review.movieId));
+
+    return [...records, ...unratedReviews.map((review) => ({ ...review, date: '', deleted: false }))].map((record, index) => {
+      const isUnrated = index >= records.length;
+      // A deleted rating leaves the review to its own row, which is not hidden with the deleted ones.
+      const review = record.deleted === true ? undefined : reviewsByMovieId.get(record.movieId);
+      const normalizedType = normalizeModalType(record.type);
+      const typeDisplay = buildTypeDisplay(record, normalizedType);
+      const parsedYear = Number.parseInt(record.year, 10);
+      const ratingValue = Number.isFinite(record.rating) ? record.rating : NaN;
+      const formattedRating = formatRatingForModal(ratingValue, record.deleted === true, isUnrated);
+
+      return {
+        name: (record.name || '').trim(),
+        url: resolveRecordUrl(record, baseOrigin),
+        typeKey: normalizedType.key,
+        typeDisplay,
+        yearValue: parsedYear,
+        ratingText: formattedRating.text,
+        ratingBucket: formattedRating.bucket,
+        ratingIsOdpad: formattedRating.isOdpad,
+        ratingValue,
+        ratingSquareClass: getRatingSquareClass(ratingValue, record.deleted === true),
+        date: (record.date || '').trim(),
+        dateSortValue: parseCzechDateToSortableValue(record.date),
+        isComputed: record.computed === true,
+        isDeleted: record.deleted === true,
+        isUnrated,
+        review: review && { html: getReviewHtml(review), date: review.date, isDeleted: review.deleted === true },
+        searchText: {
+          name: normalizeRatingsSearchText(record.name),
+          local: slugToSearchText(record.url),
+          parent: slugToSearchText(record.parentName),
+          review: normalizeRatingsSearchText(review?.text),
+        },
+        rawRecord: record,
+      };
+    });
+  }
+
+  function isInScope(row, scope) {
+    if (scope === 'deleted') return row.isDeleted;
+    if (row.isDeleted) return false;
+    if (scope === 'direct') return !row.isComputed && !row.isUnrated;
+    if (scope === 'computed') return row.isComputed;
+    return true;
+  }
+
+  /**
+   * Turns the typed text into a row test. Words are matched without diacritics and all of them must
+   * be found, each in any of the chosen fields. Text written as /pattern/ is a regular expression.
+   * @returns {{ test: (row) => boolean, isInvalid: boolean }}
+   */
+  function compileSearch(search, fields) {
+    const text = String(search || '').trim();
+    const pattern = text.match(/^\/(.+)\/i?$/)?.[1];
+    if (pattern) {
+      try {
+        const regex = new RegExp(pattern, 'i');
+        const plainRegex = new RegExp(stripDiacritics(pattern), 'i');
+        return {
+          test: (row) =>
+            fields.some((field) => plainRegex.test(row.searchText[field])) ||
+            (fields.includes('name') && regex.test(row.name)),
+          isInvalid: false,
+        };
+      } catch {
+        return { test: () => true, isInvalid: true };
+      }
+    }
+
+    // Slugs have no punctuation, so "duna:" also has to match "duna" and "spider-man" "spider man".
+    const words = normalizeRatingsSearchText(text)
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => ({ word, plain: word.replace(/[^\p{L}\p{N}]+/gu, ' ').trim() }));
+    // A lone dash between words says nothing.
+    const required = words.some(({ plain }) => plain) ? words.filter(({ plain }) => plain) : words;
+    return {
+      test: (row) =>
+        required.every(({ word, plain }) =>
+          fields.some((field) => {
+            const value = row.searchText[field];
+            // Only from the start of a word: "E.T." must not match "the thing".
+            return value.includes(word) || (plain !== '' && ` ${value}`.includes(` ${plain}`));
+          }),
+        ),
+      isInvalid: false,
+    };
+  }
+
+  /** Test for a from-to range; either end may be missing and a swapped range still works. */
+  function compileRange(from, to, getValue) {
+    if (!from && !to) return () => true;
+    const [min, max] = from && to && from > to ? [to, from] : [from || -Infinity, to || Infinity];
+    return (row) => {
+      const value = getValue(row);
+      return Number.isFinite(value) && value > 0 && value >= min && value <= max;
+    };
+  }
+
+  /** "5/3/2024", "05.03.2024", "05032024" or "2024-03-05" (calendar) → 20240305; anything else → 0. */
+  function parseDate(text) {
+    const iso = text.replace(/^\s*(\d{1,2})(\D+|(?=\d{6}\s*$))(\d{1,2})\D*(\d{4})\s*$/, '$4-$3-$1');
+    const [year, month, day] = iso.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    const isReal = year >= 1900 && year <= 9999 && date.getMonth() === month - 1 && date.getDate() === day;
+    return isReal ? year * 10000 + month * 100 + day : 0;
+  }
+
+  const getReviewKey = (row) => (row.review ? 'with' : 'without');
+
+  /**
+   * Filters the rows in one pass (their order is kept) and counts what the filter menus offer. The
+   * count next to an option says how many rows it would show with all the other filters applied.
+   */
+  function filterRatingsRows(
+    rows,
+    { scope = 'all', search = '', fields = ['name', 'local', 'parent'], types, ratings, reviews, yearFrom, yearTo, dateFrom, dateTo },
+  ) {
+    const { test: matchesSearch, isInvalid: isSearchInvalid } = compileSearch(search, fields);
+    const facets = [
+      { counts: {}, getKey: (row) => row.typeKey, test: (row) => !types?.size || types.has(row.typeKey) },
+      { counts: {}, getKey: (row) => row.ratingBucket, test: (row) => !ratings?.size || ratings.has(row.ratingBucket) },
+      { counts: {}, getKey: getReviewKey, test: (row) => !reviews?.size || reviews.has(getReviewKey(row)) },
+      {
+        counts: {},
+        getKey: (row) => Math.floor(row.yearValue / 10) * 10,
+        test: compileRange(yearFrom, yearTo, (row) => row.yearValue),
+      },
+      {
+        counts: {},
+        getKey: (row) => Math.floor(row.dateSortValue / 10000),
+        test: compileRange(dateFrom, dateTo, (row) => row.dateSortValue),
+      },
+    ];
+    const visible = [];
+    let scopeCount = 0;
+    let ratingSum = 0;
+    let ratedCount = 0;
+
+    for (const row of rows) {
+      if (!isInScope(row, scope)) continue;
+      scopeCount += 1;
+      if (!matchesSearch(row)) continue;
+
+      const failed = facets.filter((facet) => !facet.test(row));
+      if (failed.length > 1) continue;
+      for (const facet of failed.length ? failed : facets) {
+        const key = facet.getKey(row);
+        if (key || key === '0') facet.counts[key] = (facet.counts[key] || 0) + 1;
+      }
+      if (failed.length) continue;
+      visible.push(row);
+      ratingSum += row.ratingValue || 0;
+      if (!row.isUnrated) ratedCount += 1;
+    }
+
+    const [typeCounts, ratingCounts, reviewCounts, decadeCounts, ratedYearCounts] = facets.map((facet) => facet.counts);
+    return {
+      rows: visible,
+      scopeCount,
+      average: ratedCount && scope !== 'deleted' ? ratingSum / ratedCount : NaN,
+      isSearchInvalid,
+      typeCounts,
+      ratingCounts,
+      reviewCounts,
+      decadeCounts,
+      ratedYearCounts,
+    };
+  }
+
+  function compareNullableNumbers(left, right, direction) {
+    const leftFinite = Number.isFinite(left);
+    const rightFinite = Number.isFinite(right);
+    if (leftFinite && rightFinite) return (left - right) * direction;
+    if (leftFinite) return -1;
+    if (rightFinite) return 1;
+    return 0;
+  }
+
+  function sortRows(rows, sortKey, sortDir) {
+    const direction = sortDir === 'desc' ? -1 : 1;
+    const sorted = [...rows].sort((a, b) => {
+      let result;
+      if (sortKey === 'type') result = csCollator.compare(a.typeDisplay, b.typeDisplay) * direction;
+      else if (sortKey === 'year') result = compareNullableNumbers(a.yearValue, b.yearValue, direction);
+      else if (sortKey === 'rating') result = compareNullableNumbers(a.ratingValue, b.ratingValue, direction);
+      else if (sortKey === 'date') result = compareNullableNumbers(a.dateSortValue || NaN, b.dateSortValue || NaN, direction);
+      else result = csCollator.compare(a.name, b.name) * direction;
+
+      if (result === 0 && sortKey !== 'name') return csCollator.compare(a.name, b.name);
+      return result;
+    });
+
+    return sorted;
+  }
+
+  function csvEscape(value) {
+    return `"${(value != null ? String(value) : '').replace(/"/g, '""')}"`;
+  }
+
+  function getCsvStatus(row) {
+    if (row.isUnrated) return 'unrated';
+    if (row.isDeleted) return 'deleted';
+    return row.isComputed ? 'computed' : 'direct';
+  }
+
+  function createRatingsCsv(rows) {
+    // The review is by far the longest value: it stays the last column, whatever else is added.
+    const header = [
+      'Název',
+      'Typ',
+      'Rok',
+      'Hodnocení',
+      'Datum hodnocení',
+      'URL',
+      'movieID',
+      'Stav',
+      'Datum recenze',
+      'Recenze',
+    ];
+    const lines = [header.map(csvEscape).join(',')];
+
+    for (const row of rows) {
+      let ratingNum = '';
+      if (Number.isFinite(row.ratingValue)) ratingNum = row.ratingValue;
+      else if (row.ratingBucket === '0') ratingNum = 0;
+
+      lines.push(
+        [
+          row.name,
+          row.typeDisplay,
+          Number.isFinite(row.yearValue) ? row.yearValue : '',
+          ratingNum,
+          row.date,
+          row.rawRecord?.fullUrl || row.url || '',
+          row.rawRecord?.movieId || '',
+          getCsvStatus(row),
+          row.review?.date,
+          row.review?.html,
+        ]
+          .map(csvEscape)
+          .join(','),
+      );
+    }
+
+    return `\uFEFF${lines.join('\r\n')}`;
+  }
+
+  /*
+   * The card with the whole review shown when the mouse points at a review icon, in the ratings table
+   * and by the ratings on the page (review-icons.js). The mouse may move onto the card to scroll it or
+   * to use its links.
+   */
+
+  const SHOW_DELAY_MS$1 = 150;
+  const HIDE_DELAY_MS$1 = 200;
+  // This long the mouse may only be crossing the card on its way to an icon under it.
+  const CROSSING_MS = 1000;
+  const GAP_PX = 6;
+  const MAX_HEIGHT_PX = 460;
+  const MIN_WIDTH_PX = 280; // Beside the icon the card may be narrower than usual.
+
+  const EDIT_ICON = `
+  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <path d="M4 20H8L19 9L15 5L4 16ZM12.5 7.5L16.5 11.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+`;
+
+  /** The rating as stars, the missing ones grey. */
+  function buildStarsHtml(row) {
+    const missing = row.ratingValue > 0 ? '★'.repeat(5 - Math.ceil(row.ratingValue)) : '';
+    return escapeHtml(row.ratingText) + (missing && `<span aria-hidden="true">${missing}</span>`);
+  }
+
+  function buildCardHtml(row) {
+    const rating = row.isUnrated ? 'Nehodnoceno' : buildStarsHtml(row);
+    const ratingClass = row.isComputed || !(row.ratingValue > 0) ? 'is-dark' : '';
+    const date = row.review.isDeleted ? `${row.review.date} · na ČSFD už není` : row.review.date;
+    const name = escapeHtml(row.name);
+    const editLink = row.editUrl
+      ? `<a class="cc-rt-review-edit" data-cc-no-preview href="${escapeHtml(row.editUrl)}" title="Upravit recenzi" aria-label="Upravit recenzi">${EDIT_ICON}</a>`
+      : '';
+    return `
+    <div class="cc-rt-review-head">
+      <span class="cc-rt-review-film">
+        <strong>${row.reviewUrl ? `<a href="${escapeHtml(row.reviewUrl)}">${name}</a>` : name}</strong>
+        ${row.isRatingHidden ? '' : `<span class="cc-rt-review-rating ${ratingClass}">${rating}</span>`}
+      </span>
+      <span>${escapeHtml(date)}${editLink}</span>
+    </div>
+    <div class="cc-review-text">${openLinksInNewTab(row.review.html)}</div>`;
+  }
+
+  /**
+   * @param {Element} container where the card is put
+   * @param {EventTarget} area element with the icons
+   * @param {string} iconSelector
+   * @param {(icon: HTMLElement) => Element} [getBesideElement] the card opens beside this element, by default the icon,
+   *   so the icons in other rows stay free; below only without room there
+   * @param {(icon: HTMLElement) => object | undefined} getRow row of the ratings table for the icon
+   */
+  function attachReviewCard({ container, area, iconSelector, getBesideElement = (icon) => icon, getRow }) {
+    const card = document.createElement('div');
+    card.className = 'cc-rt-review-card';
+    card.hidden = true;
+    container.append(card);
+
+    let timer = null;
+    // The icon whose card is open, and the one whose card is about to open.
+    let shownButton = null;
+    let waitingButton = null;
+
+    /** @returns {boolean} whether a card was open */
+    const hide = () => {
+      clearTimeout(timer);
+      const wasOpen = !card.hidden;
+      card.hidden = true;
+      shownButton = null;
+      waitingButton = null;
+      return wasOpen;
+    };
+
+    /** @returns {boolean} false without room on either side */
+    const placeBeside = (button) => {
+      const icon = button.getBoundingClientRect();
+      const right = getBesideElement(button).getBoundingClientRect().right + GAP_PX;
+      const left = icon.left - GAP_PX - card.offsetWidth;
+      const roomRight = innerWidth - right - GAP_PX;
+      const fitsRight = roomRight >= Math.min(MIN_WIDTH_PX, card.offsetWidth);
+      // On the left it would cover the stars, unless they come after the icon.
+      if (!fitsRight && (left < GAP_PX || button.previousElementSibling)) return false;
+      if (fitsRight && roomRight < card.offsetWidth) card.style.width = `${roomRight}px`;
+      card.style.maxHeight = `${Math.min(MAX_HEIGHT_PX, innerHeight - 2 * GAP_PX)}px`;
+      card.style.left = `${fitsRight ? right : left}px`;
+      const lowestTop = innerHeight - GAP_PX - card.offsetHeight;
+      card.style.top = `${Math.max(GAP_PX, Math.min(icon.top - GAP_PX, lowestTop))}px`;
+      return true;
+    };
+
+    const show = (button) => {
+      waitingButton = null;
+      const row = button.isConnected ? getRow(button) : undefined;
+      if (!row?.review) return;
+      shownButton = button;
+      card.innerHTML = buildCardHtml(row);
+      applyReviewTextLinkIcons(card);
+      card.hidden = false;
+
+      card.scrollTop = 0;
+      card.style.width = '';
+      if (placeBeside(button)) return;
+
+      // Below the icon, or above it when there is more room.
+      const icon = button.getBoundingClientRect();
+      const spaceBelow = innerHeight - icon.bottom - 2 * GAP_PX;
+      const spaceAbove = icon.top - 2 * GAP_PX;
+      card.style.maxHeight = `${MAX_HEIGHT_PX}px`;
+      const isBelow = card.offsetHeight <= spaceBelow || spaceBelow >= spaceAbove;
+      card.style.maxHeight = `${Math.min(MAX_HEIGHT_PX, isBelow ? spaceBelow : spaceAbove)}px`;
+      card.style.top = `${isBelow ? icon.bottom + GAP_PX : icon.top - GAP_PX - card.offsetHeight}px`;
+      card.style.left = `${Math.max(GAP_PX, Math.min(icon.left, innerWidth - card.offsetWidth - GAP_PX))}px`;
+    };
+
+    // Not "pointerover": that also comes to a resting mouse when the detail closes or the rows scroll under it.
+    area.addEventListener('pointermove', (event) => {
+      const button = event.target.closest?.(iconSelector);
+      if (!button || event.pointerType !== 'mouse') return;
+      if (button === waitingButton) return;
+      clearTimeout(timer);
+      waitingButton = null;
+      if (button === shownButton) return;
+      waitingButton = button;
+      timer = setTimeout(() => show(button), SHOW_DELAY_MS$1);
+    });
+    const hideSoon = () => {
+      clearTimeout(timer);
+      waitingButton = null;
+      // Nothing to wait for before the card opens; coming back starts over.
+      if (card.hidden) hide();
+      else timer = setTimeout(hide, HIDE_DELAY_MS$1);
+    };
+    area.addEventListener('pointerout', (event) => {
+      const button = event.target.closest?.(iconSelector);
+      // Also fires between the button and the picture inside it, which is not leaving.
+      if (button && !button.contains(event.relatedTarget)) hideSoon();
+    });
+    let enteredAt = 0;
+    card.addEventListener('pointerenter', () => {
+      clearTimeout(timer);
+      enteredAt = Date.now();
+    });
+    // The card may cover the icon the mouse is heading for: resting over that icon opens its card.
+    card.addEventListener('pointermove', (event) => {
+      if (event.pointerType !== 'mouse') return;
+      const covered =
+        Date.now() - enteredAt < CROSSING_MS
+          ? document
+              .elementsFromPoint?.(event.clientX, event.clientY)
+              .map((element) => element.closest(iconSelector))
+              .find((icon) => icon && icon !== shownButton && area.contains(icon))
+          : null;
+      if (covered && covered === waitingButton) return;
+      clearTimeout(timer);
+      waitingButton = covered || null;
+      if (covered) timer = setTimeout(() => show(covered), SHOW_DELAY_MS$1);
+    });
+    // A finger "leaves" after every tap and scroll.
+    card.addEventListener('pointerleave', (event) => {
+      if (event.pointerType !== 'mouse') return;
+      // The card of a covered icon has just opened beside the resting mouse.
+      if (shownButton?.contains(event.relatedTarget)) clearTimeout(timer);
+      else hideSoon();
+    });
+
+    return {
+      card,
+      hide,
+      /** For a click or a tap: opens right away. */
+      showNow: (button) => {
+        hide();
+        show(button);
+      },
+      /** For scrolling: a card that is just about to open under a resting mouse still opens. */
+      hideShown: () => {
+        if (!card.hidden) hide();
+      },
+    };
+  }
 
   const ALL_RATINGS_FETCH_DELAY_MIN_MS = 50;
   const ALL_RATINGS_FETCH_DELAY_MAX_MS = 500;
@@ -5846,161 +5294,1581 @@
   }
 
   /*
-   * Pure helpers for the backup of the user's own reviews: reading them from ČSFD pages and comparing
-   * them with the stored ones. No storage and no network here.
+   * Keeps the review backup up to date from the film's review page: the user's own review is added,
+   * updated, or marked as deleted there, without any request of our own.
    */
 
-  const REVIEW_CONTENT_SELECTOR = '[data-film-review-content]';
-  const REVIEW_HEADING_REGEX = /recenz[^(]*\(([\d\s]+)\)/i;
-  // Icons and stars the script itself adds to links in a review.
-  const INJECTED_SELECTOR = '.cc-link-icon, .cc-own-rating-inline, .cc-own-rating';
+  // Only the plain review page: "/recenze/k-serialu/" and the like list reviews of other titles too.
+  const FILM_REVIEWS_PATH_REGEX = new RegExp(
+    String.raw`^/film/\d[^/]*/(?:\d[^/]*/)?(?:${getCsfdPathSegmentPattern('reviews')})/?$`,
+    'i',
+  );
+  const RECHECK_DELAY_MS = 400;
 
-  const KEPT_TAGS = { STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', U: 'u', S: 's' };
+  /** @returns {Promise<'added' | 'updated' | 'deleted' | 'unchanged'>} */
+  async function syncReviewFromPage() {
+    const userSlug = extractUserSlug(getCurrentProfilePath());
+    if (!userSlug || !FILM_REVIEWS_PATH_REGEX.test(location.pathname)) return 'unchanged';
+    const own = readOwnReview(document);
+    // Only the first page, without a filter, is sure to show the user's review.
+    if (own.status === 'unknown' || (own.status === 'none' && location.search)) return 'unchanged';
+    const base = createReviewRecord(location.pathname, userSlug);
+    if (!base) return 'unchanged';
 
-  // Our star injection swaps the hyphens in rated film titles for non-breaking ones (addStars in csfd.js).
-  const readText = (node) => node.textContent.replaceAll('\u2011', '-');
+    const existing = await getItemFromIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, base.id);
+    const lastUpdate = new Date().toISOString();
+    let result;
+    let record;
+    if (own.status === 'none') {
+      if (!existing || existing.deleted === true) return 'unchanged';
+      result = 'deleted';
+      record = { ...existing, deleted: true, lastUpdate };
+    } else {
+      const { text, html, date } = own;
+      if (!hasReviewChanged(existing, { html, date })) return 'unchanged';
+      result = existing ? 'updated' : 'added';
+      record = {
+        ...base,
+        name: existing?.name || parsePageName(document),
+        year: existing?.year || parsePageYear(document),
+        type: existing?.type || parsePageType(document),
+        date,
+        text,
+        html,
+        lastUpdate,
+      };
+    }
 
-  // Quotes stay readable in the CSV export; only what could start a tag or an entity is escaped.
-  const escapeText = (text) => text.replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]);
+    await saveToIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, record);
+    logActivity('reviews', `Review ${result} from film page: ${record.name} (${record.movieId})`);
+    window.dispatchEvent(new CustomEvent(REVIEWS_UPDATED_EVENT));
+    return result;
+  }
 
-  /** Rebuilt from a list of allowed tags, never copied, so the result is safe to show as HTML. */
-  function serializeNode(node) {
-    if (node.nodeType === Node.TEXT_NODE) return escapeText(readText(node));
-    if (node.nodeType !== Node.ELEMENT_NODE || node.matches(INJECTED_SELECTOR)) return '';
-    if (node.tagName === 'BR') return '\u2028';
-    const content = Array.from(node.childNodes, serializeNode).join('');
-    if (!content.trim()) return content;
-    const tag = KEPT_TAGS[node.tagName];
-    if (tag) return `<${tag}>${content}</${tag}>`;
-    if (node.tagName !== 'A' || !node.hasAttribute('href')) return content;
-    let url;
+  /** @returns {boolean} whether the page shows the user's review */
+  function scrollToOwnReview() {
+    const article = document.querySelector('article.my-review');
+    if (!article?.getClientRects().length) return false;
+    article.scrollIntoView({ block: 'start' });
+    return true;
+  }
+
+  async function initializeReviewBackup() {
+    const followHash = () => {
+      if (location.hash !== OWN_REVIEW_HASH || !scrollToOwnReview()) return;
+      // So that the same link works again and a reload does not jump here.
+      history.replaceState(history.state, '', location.pathname + location.search);
+    };
+    followHash();
+    window.addEventListener('hashchange', followHash);
+    if (!FILM_REVIEWS_PATH_REGEX.test(location.pathname)) return;
+
+    let queue = syncReviewFromPage();
+    await queue;
+
+    // A sent, edited or deleted review replaces a part of the page.
+    let timer = null;
+    const observer = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        queue = queue
+          .then(syncReviewFromPage)
+          .catch((error) => logActivity('reviews', `Review backup failed: ${error?.message || error}`, 'error'));
+      }, RECHECK_DELAY_MS);
+    });
+    observer.observe(document.querySelector('div.page-content') || document.body, { childList: true, subtree: true });
+  }
+
+  /*
+   * Icon by the user's own rating of films they reviewed, with the review in a card (reviews stored by reviews-loader.js / reviews-page.js).
+   * Only the reviews of films on the page are read: all of them can be several MB of text.
+   */
+
+  const REVIEW_ICON = `
+  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <path d="M20 15.5A1.5 1.5 0 0 1 18.5 17H8L4 21V5.5A1.5 1.5 0 0 1 5.5 4H18.5A1.5 1.5 0 0 1 20 5.5ZM8 8.5H16M8 12.5H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+`;
+
+  // ČSFD's own: its links "Upravit recenzi" lead there.
+  const EDIT_HASH = '#open-review-form';
+
+  // movieId → the stored review, null without one
+  let knownReviews = new Map();
+
+  function forgetReviewIcons() {
+    knownReviews = new Map();
+  }
+
+  /** Reads which of the films have a review; to be called before createReviewIcon(). */
+  async function prepareReviewIcons(movieIds, userSlug) {
+    if (!userSlug || !getFeatureState(SHOW_REVIEW_ICONS_KEY, true)) return;
+    const missing = [...new Set(movieIds)].filter((movieId) => movieId && !knownReviews.has(movieId));
+    if (missing.length === 0) return;
+
+    const target = knownReviews; // A read that is still running must not fill the new map.
     try {
-      url = new URL(node.getAttribute('href'), location.origin);
-    } catch {
-      return content;
+      const ids = missing.map((movieId) => buildRatingRecordId(userSlug, movieId));
+      const reviews = await getItemsFromIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, ids);
+      missing.forEach((movieId, index) => {
+        const review = reviews[index];
+        target.set(movieId, review && review.deleted !== true ? review : null);
+      });
+    } catch (error) {
+      // Ratings are shown even without the icons.
+      console.error('[CC] Failed to read reviews for the icons:', error);
     }
-    return /^https?:$/.test(url.protocol) ? `<a href="${escapeHtml(url.href)}">${content}</a>` : content;
   }
 
-  /** The review with its bold text, italics, links and line breaks; no other markup. */
-  function readReviewHtml(contentElement) {
-    return Array.from(contentElement?.childNodes || [], serializeNode)
-      .join('')
-      .replace(/[^\S\u2028]+/g, ' ')
-      .replace(/ ?\u2028 ?/g, '<br>')
-      .trim();
+  /** @returns {HTMLElement | undefined} */
+  function createReviewIcon(movieId) {
+    const review = knownReviews.get(movieId);
+    if (!review || !getFeatureState(SHOW_REVIEW_ICONS_KEY, true)) return undefined;
+    const icon = document.createElement('span');
+    icon.className = 'cc-review-icon';
+    icon.dataset.movieId = movieId;
+    icon.setAttribute('role', 'img');
+    icon.setAttribute('aria-label', review.date ? `Vlastní recenze (${review.date})` : 'Vlastní recenze');
+    icon.innerHTML = REVIEW_ICON;
+    return icon;
   }
 
-  /** The formatted review; one stored before the formatting was saved has only its text. */
-  function getReviewHtml(review) {
-    return review.html ?? escapeText(review.text).replaceAll('\n', '<br>');
-  }
+  /** Places where ČSFD itself shows the user's rating: `item` holds the film link and the `rating`. */
+  const NATIVE_RATINGS = [
+    // Charts
+    { item: 'article', rating: '.rating-mine .star-rating' },
+    // Own ratings page and the last ratings on the own profile
+    { item: 'tr', rating: 'td.star-rating-only .star-rating', isOwnPage: true },
+    // "Mé hodn." in the detailed search
+    { item: 'tr', rating: 'td.rating .star-rating', tableHead: ':scope > thead th.rating' },
+  ];
 
-  /** For showing a review in our windows, so a link does not leave the page with the table. */
-  function openLinksInNewTab(html) {
-    return html.replaceAll('<a href=', '<a target="_blank" rel="noopener noreferrer" href=');
-  }
+  /** Adds the icon to ratings that ČSFD shows itself. Not for profiles of other users. */
+  async function addNativeRatingReviewIcons(userSlug) {
+    if (!userSlug) return;
+    const isOwnPage = location.pathname.includes(`/${userSlug}/`);
+    const found = [];
+    for (const native of NATIVE_RATINGS) {
+      if (native.isOwnPage && !isOwnPage) continue;
+      for (const rating of document.querySelectorAll(native.rating)) {
+        if (native.tableHead && !rating.closest('table')?.querySelector(native.tableHead)) continue;
+        const link = rating.closest(native.item)?.querySelector('a.film-title-name, a[href*="/film/"]');
+        found.push([rating, getMovieIdFromUrl(link?.getAttribute('href'))]);
+      }
+    }
 
-  /** Plain text of a review as the user wrote it: line breaks stay, everything else is one space. */
-  function readReviewText(contentElement) {
-    if (!contentElement) return '';
-    const copy = contentElement.cloneNode(true);
-    copy.querySelectorAll(INJECTED_SELECTOR).forEach((element) => element.remove());
-    copy.querySelectorAll('br').forEach((element) => element.replaceWith('\u2028'));
-    return readText(copy)
-      .replace(/[^\S\u2028]+/g, ' ')
-      .replace(/ ?\u2028 ?/g, '\n')
-      .trim();
-  }
-
-  function findReviewDate(article) {
-    return article.querySelector('time')?.textContent?.trim() || '';
-  }
-
-  /** The ids and links shared by every stored review, from a film path like "/film/1-serial/2-season-1/". */
-  function createReviewRecord(filmUrl, userSlug) {
-    const filmPath = parseFilmPath(filmUrl);
-    if (!filmPath) return null;
-    const { ids, segments } = filmPath;
-    const movieId = ids.at(-1);
-    return {
-      id: buildRatingRecordId(userSlug, movieId),
+    await prepareReviewIcons(
+      found.map(([, movieId]) => movieId),
       userSlug,
-      movieId,
-      url: segments.at(-1),
-      fullUrl: new URL(`/film/${segments.join('/')}/`, location.origin).toString(),
-      parentId: ids.length > 1 ? ids[0] : NaN,
-      parentName: segments.length > 1 ? segments[0] : '',
-    };
-  }
-
-  function parseReviewArticle(article, userSlug) {
-    const titleLink = article.querySelector('a.film-title-name');
-    const record = createReviewRecord(titleLink?.getAttribute('href'), userSlug);
-    const content = article.querySelector(REVIEW_CONTENT_SELECTOR);
-    const text = readReviewText(content);
-    if (!record || !text) return null;
-
-    const infoValues = Array.from(article.querySelectorAll('.film-title-info .info'), (el) => el.textContent.trim());
-    const isYear = (value) => /^\d{4}$/.test(value);
-    return {
-      ...record,
-      name: titleLink.textContent.trim(),
-      year: Number.parseInt(infoValues.find(isYear), 10),
-      type: normalizeCsfdShowType(infoValues.find((value) => !isYear(value)), 'movie'),
-      date: findReviewDate(article),
-      text,
-      html: readReviewHtml(content),
-    };
-  }
-
-  /** Reviews on one page of "/uzivatel/123-name/recenze/"; `unreadable` counts those that could not be read. */
-  function parseReviewsPage(doc, userSlug) {
-    const articles = Array.from(doc.querySelectorAll('article')).filter((article) =>
-      article.querySelector(`a.film-title-name`) && article.querySelector(REVIEW_CONTENT_SELECTOR),
     );
-    const reviews = articles.map((article) => parseReviewArticle(article, userSlug)).filter(Boolean);
-    return { reviews, unreadable: articles.length - reviews.length };
+    for (const [rating, movieId] of found) {
+      if (rating.querySelector('.cc-review-icon')) continue;
+      const icon = createReviewIcon(movieId);
+      if (!icon) continue;
+      icon.classList.add('is-beside');
+      rating.append(icon);
+    }
   }
 
-  /** "Recenze (1 844)" → 1844, 0 when the page does not say. */
-  function parseTotalReviews(doc) {
-    for (const heading of doc.querySelectorAll('h2')) {
-      const match = heading.textContent.match(REVIEW_HEADING_REGEX);
-      if (match) return Number.parseInt(match[1].replace(/\s+/g, ''), 10) || 0;
-    }
-    return 0;
+  /** The film's review page on the site the user is on, at their own review; with EDIT_HASH in the form to edit it. */
+  function getOwnReviewUrl(review, hash = OWN_REVIEW_HASH) {
+    const { pathname } = new URL(review.fullUrl, location.origin);
+    return `${location.origin}${pathname.replace(/\/$/, '')}/${getCsfdPathSegment('reviews')}/${hash}`;
   }
 
   /**
-   * The user's own review on a film's review page.
-   * @returns {{ status: 'found', text: string, html: string, date: string } | { status: 'none' } | { status: 'unknown' }}
-   * `none` only when ČSFD itself offers to write one, so an unfinished page never looks like a deleted review.
+   * The card with the review when the mouse points at an icon. A click opens the review on ČSFD;
+   * a tap opens the card, whose title is a link there.
+   * @param {(movieId: number) => object | number | undefined} getRating stored rating of the film
    */
-  function readOwnReview(doc) {
-    const article = doc.querySelector('article.my-review');
-    if (article) {
-      const content = article.querySelector(REVIEW_CONTENT_SELECTOR);
-      const text = readReviewText(content);
-      if (!text) return { status: 'unknown' };
-      return { status: 'found', text, html: readReviewHtml(content), date: findReviewDate(article) };
-    }
-    const addButton = doc.querySelector('#review-add-button');
-    const offersNewReview = addButton && !/uprav/i.test(addButton.textContent);
-    return { status: offersNewReview ? 'none' : 'unknown' };
-  }
+  function initializeReviewIconCard(getRating) {
+    const reviewCard = attachReviewCard({
+      container: document.body,
+      area: document,
+      iconSelector: '.cc-review-icon',
+      getRow: (icon) => {
+        const movieId = Number(icon.dataset.movieId);
+        const review = knownReviews.get(movieId);
+        if (!review) return undefined;
+        const stored = getRating(movieId);
+        const rating = typeof stored === 'number' ? { movieId, rating: stored } : stored;
+        const row = toModalRows(rating && rating.deleted !== true ? [{ ...review, ...rating }] : [], undefined, [review])[0];
+        // Right beside the rating of ČSFD, which may be newer than the stored one.
+        row.isRatingHidden = icon.classList.contains('is-beside');
+        row.reviewUrl = getOwnReviewUrl(review);
+        row.editUrl = getOwnReviewUrl(review, EDIT_HASH);
+        return row;
+      },
+    });
+    reviewCard.card.classList.add('is-on-page');
 
-  // Links to ČSFD itself carry the domain the review was read on.
-  const withoutCsfdDomain = (html) => html?.replace(/csfd\.(?:cz|sk)/g, 'csfd');
-
-  function hasReviewChanged(existing, next) {
-    return (
-      !existing ||
-      existing.deleted === true ||
-      existing.date !== next.date ||
-      withoutCsfdDomain(existing.html) !== withoutCsfdDomain(next.html)
+    // Some icons are inside links or the stars to click, which must not react.
+    let pointerType = 'mouse'; // Not every browser tells it in the click itself.
+    document.addEventListener('pointerdown', (event) => (pointerType = event.pointerType), true);
+    // On the review page itself the link would only change the hash, which opens nothing.
+    const editOnThisPage = (event) => {
+      const link = event.target.closest('.cc-rt-review-edit');
+      const button = document.querySelector('#review-add-button');
+      if (!link || !button || event.button !== 0 || new URL(link.href).pathname !== location.pathname) return;
+      event.preventDefault();
+      reviewCard.hide();
+      button.click();
+    };
+    const onClick = (event) => {
+      const icon = event.target.closest?.('.cc-review-icon');
+      if (!icon) {
+        if (!reviewCard.card.contains(event.target)) reviewCard.hide();
+        else editOnThisPage(event);
+        return;
+      }
+      if (event.button > 1) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const movieId = Number(icon.dataset.movieId);
+      const review = knownReviews.get(movieId);
+      if (pointerType !== 'mouse' || !review) {
+        reviewCard.showNow(icon);
+        return;
+      }
+      const isNewTab = event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey;
+      reviewCard.hide(); // The browser may show this page again as it was, after going back.
+      if (isNewTab) window.open(getOwnReviewUrl(review), '_blank', 'noopener');
+      else if (getMovieIdFromUrl(location.pathname) === movieId && scrollToOwnReview()) return;
+      else location.assign(getOwnReviewUrl(review));
+    };
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('auxclick', onClick, true); // the middle button
+    document.addEventListener('mousedown', (event) => {
+      // Otherwise the middle button starts scrolling on Windows.
+      if (event.button === 1 && event.target.closest?.('.cc-review-icon')) event.preventDefault();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') reviewCard.hide();
+    });
+    document.addEventListener(
+      'scroll',
+      (event) => {
+        if (!reviewCard.card.contains(event.target)) reviewCard.hideShown();
+      },
+      { capture: true, passive: true },
     );
+    for (const eventName of ['cc-ratings-updated', REVIEWS_UPDATED_EVENT]) window.addEventListener(eventName, reviewCard.hide);
   }
+
+  const OVERVIEW_SEGMENTS_PATTERN$1 = getCsfdPathSegmentPattern('overview');
+  const CREATOR_PATHS_PATTERN$1 = getCsfdPathAliasPattern('creator');
+  const GALLERY_PATHS_PATTERN = getCsfdPathAliasPattern('gallery');
+  const RATINGS_SEGMENTS_PATTERN = getCsfdPathSegmentPattern('ratings');
+  const REVIEWS_SEGMENTS_PATTERN$1 = getCsfdPathSegmentPattern('reviews');
+
+  // Page-detection regexes, precompiled once. Use String.raw — in a plain
+  // template literal `\d` silently cooks to `d` and the regex never matches.
+  const CREATOR_PAGE_REGEX = new RegExp(String.raw`^/(${CREATOR_PATHS_PATTERN$1})/\d+-[^/]+/`, 'i');
+  const USER_OVERVIEW_PAGE_REGEX = new RegExp(String.raw`^/uzivatel/\d+-[^/]+/(${OVERVIEW_SEGMENTS_PATTERN$1})(/|$)`, 'i');
+  const USER_REVIEWS_PAGE_REGEX = new RegExp(String.raw`^/uzivatel/\d+-[^/]+/(${REVIEWS_SEGMENTS_PATTERN$1})(/|$)`, 'i');
+  const RATINGS_PAGE_SLUG_REGEX = new RegExp(String.raw`^/uzivatel/(\d+-[^/]+)/(${RATINGS_SEGMENTS_PATTERN})/?`, 'i');
+  const RATINGS_SEGMENT_REGEX = new RegExp(`/(${RATINGS_SEGMENTS_PATTERN})/`, 'i');
+  const FILM_SECTION_SUFFIX_REGEX = new RegExp(
+    `/(${REVIEWS_SEGMENTS_PATTERN$1}|komentare|${OVERVIEW_SEGMENTS_PATTERN$1})/?$`,
+    'i',
+  );
+  // Links pointing to film sub-sections that are not actual film pages
+  const NON_FILM_SECTION_REGEX = new RegExp(String.raw`/(?:${GALLERY_PATHS_PATTERN}|videa?|tvurci|obsahy?)/`, 'i');
+
+  function getRowMovieId(row) {
+    return getMovieIdFromUrl(row.querySelector('td.name a[href*="/film/"]').getAttribute('href'));
+  }
+
+  class Csfd {
+    constructor(pageContent) {
+      this.csfdPage = pageContent;
+      this.stars = {};
+      this.storageKey = undefined;
+      this.userUrl = undefined;
+      this.username = undefined;
+      this.userRatingsUrl = undefined;
+      this.isLoggedIn = false;
+      this.userSlug = undefined;
+      this.favoriteRatingsModalUrl = undefined;
+      this.favoriteRatingsModalDocument = undefined;
+    }
+
+    getCurrentUser() {
+      const userEl = getProfileLinkElement();
+      if (userEl) {
+        this.isLoggedIn = true;
+        return userEl.getAttribute('href');
+      }
+      this.isLoggedIn = false;
+      console.debug('🟣 User not found');
+      return undefined;
+    }
+
+    getUsername() {
+      const userHref = this.userUrl || this.getCurrentUser();
+      if (!userHref) {
+        console.debug('🟣 User URL not found');
+        return undefined;
+      }
+      const username = extractUsernameFromHref(userHref);
+      if (username) {
+        this.username = username;
+        return this.username;
+      }
+      console.debug('🟣 Username not found');
+      return undefined;
+    }
+
+    getIsLoggedIn() {
+      console.debug('🟣 Login state:', this.isLoggedIn);
+      return this.isLoggedIn;
+    }
+
+    async initialize() {
+      this.userUrl = this.getCurrentUser();
+      console.debug('🟣 User URL:', this.userUrl);
+
+      this.username = this.getUsername();
+      console.debug('🟣 Username:', this.username);
+
+      this.storageKey = `CSFD-Compare_${this.username || 'guest'}`;
+      console.debug('🟣 Storage Key:', this.storageKey);
+
+      this.userSlug = extractUserSlug(this.userUrl);
+      console.debug('🟣 User Slug:', this.userSlug);
+
+      this.userRatingsUrl = this.userUrl ? this.userUrl + getCsfdPathSegment('ratings') : undefined;
+      console.debug('🟣 User Ratings URL:', this.userRatingsUrl);
+
+      const settings = await getSettings(SETTINGSNAME);
+      this.stars = settings?.stars || {};
+
+      await runLogged(
+        'ratings',
+        'load stored ratings',
+        () => this.loadStarsFromIndexedDb(),
+        () => `${Object.keys(this.stars).length} ratings`,
+      );
+      await runLogged('ratings', 'film page rating sync', () => this.syncCurrentPageRatingWithIndexedDb());
+
+      // Each feature runs on its own: one that throws is logged and the rest still run.
+      const features = [
+        ['all creator tabs', getFeatureState(SHOW_ALL_CREATOR_TABS_KEY), () => this.showAllCreatorTabs()],
+        ['revert star style', getFeatureState(REVERT_STAR_STYLE_KEY), () => this.revertStarStyle()],
+        ['clickable header boxes', getFeatureState(CLICKABLE_HEADER_BOXES_KEY), () => this.clickableHeaderBoxes()],
+        ['ratings estimate', getFeatureState(RATINGS_ESTIMATE_KEY), () => this.ratingsEstimate()],
+        ['ratings from favorites', getFeatureState(RATINGS_FROM_FAVORITES_KEY), () => this.ratingsFromFavorites()],
+        ['ratings date', getFeatureState(ADD_RATINGS_DATE_KEY), () => this.addRatingsDate()],
+        ['self-reply button', getFeatureState(SELF_REPLY_IN_DISCUSSIONS_KEY, true), () => this.enableSelfReplyInDiscussions()],
+        ['post permalinks', true, () => this.addPostPermalinks()],
+      ];
+      for (const [label, enabled, run] of features) {
+        if (enabled) await runLogged('feature', label, run);
+      }
+
+      // Dynamic Filter Trigger (runs immediately and whenever the list is updated)
+      await runLogged('feature', 'hide selected reviews', () => applyHiddenReviewers());
+      window.addEventListener('cc-hide-selected-reviews-updated', () => {
+        runLogged('feature', 'hide selected reviews (list changed)', () => applyHiddenReviewers());
+      });
+
+      // Initialize Home Panels Hiding
+      window.addEventListener(HIDDEN_PANELS_UPDATED_EVENT, () => {
+        if (typeof this._syncVisibility === 'function') this._syncVisibility();
+      });
+      await runLogged('feature', 'home panels', () => this.initHomePanels());
+
+      // LIVE DOM REFRESH LISTENER (Triggered by Settings Menu)
+      window.addEventListener('cc-ratings-updated', () => this.redrawRatings());
+      window.addEventListener(REVIEWS_UPDATED_EVENT, () => this.redrawRatings());
+    }
+
+    /** Reads the ratings and reviews again and draws them anew. */
+    async redrawRatings() {
+      const settings = await getSettings(SETTINGSNAME);
+      this.stars = settings?.stars || {};
+      await this.loadStarsFromIndexedDb();
+      forgetReviewIcons();
+      const filmLinks = Array.from(document.querySelectorAll('a[href*="/film/"]'));
+      await prepareReviewIcons(
+        filmLinks.map((link) => getMovieIdFromUrl(link.getAttribute('href'))),
+        this.getResolvedUserSlug(),
+      );
+
+      // Wiped only now: the page does not jump, and what another run drew from the old data meanwhile goes too.
+      document
+        .querySelectorAll('.cc-my-rating-col, .cc-my-rating-cell, .cc-own-rating-inline, .cc-own-rating, .cc-review-icon')
+        .forEach((el) => el.remove());
+      document.querySelectorAll('a[data-cc-star-added="true"]').forEach((el) => {
+        delete el.dataset.ccStarAdded;
+      });
+      await this.addStars();
+    }
+
+    initHomePanels() {
+      if (!isOnHomepage()) return;
+      migrateHiddenHomePanels();
+
+      const syncPanels = createHomePanelsVisibilitySync({
+        getHiddenList: readHiddenHomePanels,
+        onHidePanel: ({ key, label }) => {
+          if (!setHomePanelHidden(key, true)) return;
+          showSettingsInfoToast(`Panel „${label}“ je skrytý. Vrátit ho lze tužkou v menu CC.`);
+        },
+        onEdit: openHomeEdit,
+      });
+      // Save reference so event listeners can call it without recreating it
+      this._syncVisibility = () => {
+        applyHomeLayout(syncPanels());
+      };
+
+      this._syncVisibility();
+      setTimeout(this._syncVisibility, 500);
+      setTimeout(this._syncVisibility, 1500);
+      openHomeEditFromUrl();
+    }
+
+    showAllCreatorTabs() {
+      document.body.classList.add('cc-show-all-tabs-enabled');
+    }
+
+    restoreCreatorTabs() {
+      document.body.classList.remove('cc-show-all-tabs-enabled');
+      window.dispatchEvent(new Event('resize'));
+    }
+
+    revertStarStyle() {
+      document.body.classList.add('cc-revert-star-style');
+    }
+
+    restoreStarStyle() {
+      document.body.classList.remove('cc-revert-star-style');
+    }
+
+    getCurrentItemUrlAndIds() {
+      const path = location.pathname || '';
+      if (!path.includes('/film/')) {
+        return { movieId: NaN, urlSlug: '', parentId: NaN, parentName: '', fullUrl: '' };
+      }
+
+      const filmPath = parseFilmPath(path);
+      const slugMatches = filmPath?.segments || [];
+      const idMatches = filmPath?.ids || [];
+
+      const movieId = idMatches.length ? idMatches[idMatches.length - 1] : NaN;
+      const parentId = idMatches.length > 1 ? idMatches[0] : NaN;
+      const parentName = slugMatches.length > 1 ? slugMatches[0] : '';
+      const urlSlug = slugMatches.length ? slugMatches[slugMatches.length - 1] : '';
+
+      const cleanPath = path.replace(FILM_SECTION_SUFFIX_REGEX, '/');
+
+      return { movieId, urlSlug, parentId, parentName, fullUrl: `${location.origin}${cleanPath}` };
+    }
+
+    getCurrentPageOwnRating() {
+      const activeStars = Array.from(document.querySelectorAll('.my-rating .stars-rating a.star.active[data-rating]'));
+      if (!activeStars.length) return null;
+
+      const rawRatings = activeStars
+        .map((star) => Number.parseInt(star.getAttribute('data-rating') || '', 10))
+        .filter((val) => Number.isFinite(val));
+
+      if (!rawRatings.length) return null;
+      if (rawRatings.includes(0)) return 0;
+
+      // data-rating is 10-100 in half-star steps (70 = 3.5 stars).
+      return ratingFromPercent(Math.max(...rawRatings));
+    }
+
+    getCurrentPageRatingDate() {
+      const title = document.querySelector('.my-rating .stars-rating')?.getAttribute('title') || '';
+      return (title.match(/(\d{1,2}\.\d{1,2}\.\d{4})/) || [])[1] || '';
+    }
+
+    getCurrentPageName() {
+      return document.querySelector('.film-header h1')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+    }
+
+    getCurrentPageYear() {
+      const originText = document.querySelector('.film-info-content .origin')?.textContent || '';
+      const yearMatch = originText.match(/\b(19|20)\d{2}\b/);
+      return yearMatch ? Number.parseInt(yearMatch[0], 10) : NaN;
+    }
+
+    getCurrentPageType() {
+      const typeText = document.querySelector('.film-header .type')?.textContent?.toLowerCase() || '';
+      return normalizeCsfdShowType(typeText, 'movie');
+    }
+
+    getCurrentPageComputedInfo() {
+      const isStarComputed = document.querySelectorAll('.my-rating .stars-rating a.star.computed').length > 0;
+
+      const titleSelectors = [
+        '.others-rating .current-user-rating [title*="spočten" i]',
+        '.mobile-film-rating-detail [title*="spočten" i]',
+        '.my-rating .stars-rating[title*="spočten" i]',
+        '.others-rating .current-user-rating [title*="spocten" i]',
+        '.mobile-film-rating-detail [title*="spocten" i]',
+        '.my-rating .stars-rating[title*="spocten" i]',
+      ].join(', ');
+
+      const computedTitle = document.querySelector(titleSelectors)?.getAttribute('title') || '';
+      const computedCountMatch = computedTitle.match(/(\d+)/);
+
+      return {
+        isComputed: isStarComputed || computedTitle.length > 0,
+        computedFromText: computedTitle,
+        computedCount: computedCountMatch ? Number.parseInt(computedCountMatch[1], 10) : NaN,
+      };
+    }
+
+    _parseRatingFromStars(starElem) {
+      return parseRatingFromStars(starElem);
+    }
+
+    _getRatingColor(percent) {
+      if (percent >= 70) return '#ba0305'; // Native CSFD red
+      if (percent >= 30) return '#62829d'; // Native CSFD blue
+      return '#545454'; // Native CSFD gray/black
+    }
+
+    /** The percentage box: one in the sidebar, one in the mobile layout. */
+    _getRatingAverageElements() {
+      return Array.from(
+        document.querySelectorAll(
+          '.box-rating-container .film-rating-average, .box-rating.box-rating-withtabs > .film-rating-average, .mobile-film-rating .film-rating-average',
+        ),
+      );
+    }
+
+    _getFavoriteRatingsStarElements(root = document) {
+      return Array.from(root.querySelectorAll('li.favored:not(.current-user-rating) .star-rating .stars'));
+    }
+
+    async _getRatingsFanclubDocument() {
+      const modalLink = document.querySelector('a[href*="modal=ratingAndFanclub"]');
+      const href = modalLink?.getAttribute('href');
+      if (!href) return null;
+
+      const url = new URL(href, location.origin).toString();
+      if (this.favoriteRatingsModalUrl === url && this.favoriteRatingsModalDocument) {
+        return this.favoriteRatingsModalDocument;
+      }
+
+      try {
+        const response = await fetch(url);
+        if (!response.ok) return null;
+
+        const html = await response.text();
+        const documentNode = new DOMParser().parseFromString(html, 'text/html');
+        this.favoriteRatingsModalUrl = url;
+        this.favoriteRatingsModalDocument = documentNode;
+        return documentNode;
+      } catch {
+        return null;
+      }
+    }
+
+    async _getFavoriteRatingsStars() {
+      const inlineStars = this._getFavoriteRatingsStarElements(document);
+      if (inlineStars.length) return inlineStars;
+
+      const ratingsFanclubDocument = await this._getRatingsFanclubDocument();
+      return ratingsFanclubDocument ? this._getFavoriteRatingsStarElements(ratingsFanclubDocument) : [];
+    }
+
+    clickableHeaderBoxes() {
+      // Aplikujeme pouze na klasické boxy a hlavičky v rozbalovacích menu
+      document.querySelectorAll('.dropdown-content-head, .box-header, .updated-box-header').forEach((div) => {
+        if (div.dataset.ccClickable === 'true') return;
+
+        const btn = div.querySelector('a.button');
+        if (!btn) return;
+        const text = btn.textContent.trim().toLowerCase();
+        if (!['více', 'viac'].includes(text)) return;
+        const href = btn.getAttribute('href');
+        if (!href) return;
+
+        div.dataset.ccClickable = 'true';
+
+        const wrapper = document.createElement('a');
+        wrapper.setAttribute('href', href);
+        wrapper.dataset.ccHeaderWrapper = 'true';
+        wrapper.style.display = 'block';
+        wrapper.style.textDecoration = 'none';
+        wrapper.style.color = 'inherit';
+
+        div.parentNode.replaceChild(wrapper, div);
+        wrapper.appendChild(div);
+
+        const h2 = div.querySelector('h2');
+        const spanCount = h2?.querySelector('span.count');
+
+        div.ccHoverEnter = () => {
+          div.dataset.origBg = div.style.backgroundColor || '';
+          div.style.backgroundColor = '#ba0305';
+          if (h2) {
+            h2.dataset.origBg = h2.style.backgroundColor || '';
+            h2.dataset.origColor = h2.style.color || '';
+            h2.style.backgroundColor = '#ba0305';
+            h2.style.color = '#fff';
+          }
+          if (spanCount) {
+            spanCount.dataset.origColor = spanCount.style.color || '';
+            spanCount.style.color = '#fff';
+          }
+        };
+
+        div.ccHoverLeave = () => {
+          div.style.backgroundColor = div.dataset.origBg || '';
+          if (h2) {
+            h2.style.backgroundColor = h2.dataset.origBg || '';
+            h2.style.color = h2.dataset.origColor || '';
+          }
+          if (spanCount) {
+            spanCount.style.color = spanCount.dataset.origColor || '';
+          }
+        };
+
+        div.addEventListener('mouseenter', div.ccHoverEnter);
+        div.addEventListener('mouseleave', div.ccHoverLeave);
+      });
+    }
+
+    clearClickableHeaderBoxes() {
+      document.querySelectorAll('a[data-cc-header-wrapper="true"]').forEach((wrapper) => {
+        const div = wrapper.firstElementChild;
+        if (div) {
+          div.dataset.ccClickable = 'false';
+
+          // Clear hover styles if the mouse is currently over the element
+          if (div.ccHoverLeave) {
+            div.removeEventListener('mouseenter', div.ccHoverEnter);
+            div.removeEventListener('mouseleave', div.ccHoverLeave);
+            div.ccHoverLeave();
+          }
+
+          // Unwrap the div from the anchor
+          wrapper.parentNode.replaceChild(div, wrapper);
+        }
+      });
+    }
+
+    /** Wraps the percentages in our own elements, so the original text can be put back later. */
+    _getOrInitRatingContainers() {
+      return this._getRatingAverageElements().map((avgEl) => {
+        if (avgEl.dataset.ccInitialized) return avgEl;
+
+        avgEl.dataset.ccOriginalText = avgEl.textContent.trim();
+        avgEl.dataset.ccOriginalBg = avgEl.style.backgroundColor || '';
+        avgEl.dataset.ccOriginalColor = avgEl.style.color || '';
+        avgEl.dataset.ccOriginalTitle = avgEl.getAttribute('title') || '';
+
+        const mainSpan = document.createElement('span');
+        mainSpan.className = 'cc-main-rating';
+        mainSpan.textContent = avgEl.dataset.ccOriginalText;
+
+        const favSpan = document.createElement('span');
+        favSpan.className = 'cc-fav-rating';
+        favSpan.style.position = 'relative';
+        favSpan.style.top = '25px';
+        favSpan.style.fontSize = '0.3em';
+        favSpan.style.fontWeight = '600';
+        favSpan.style.display = 'none';
+
+        avgEl.replaceChildren(mainSpan, favSpan);
+        avgEl.dataset.ccInitialized = 'true';
+        return avgEl;
+      });
+    }
+
+    /** The mobile layout has no room in the box itself: extra facts go on one small line under it. */
+    _setMobileRatingNote(part, text) {
+      const box = document.querySelector('.mobile-film-rating');
+      if (!box) return;
+
+      let note = box.querySelector('.cc-mobile-rating-note');
+      if (!note) {
+        if (!text) return;
+        note = document.createElement('div');
+        note.className = 'cc-mobile-rating-note';
+        box.append(note);
+      }
+      note.dataset[part] = text;
+      const parts = [note.dataset.favorites, note.dataset.date].filter(Boolean);
+      note.textContent = parts.join(' · ');
+      if (parts.length === 0) note.remove();
+    }
+
+    /** ČSFD replaces the rating box after you rate the film; put our additions back. */
+    refreshRatingBox() {
+      if (getFeatureState(RATINGS_ESTIMATE_KEY)) this.ratingsEstimate();
+      if (getFeatureState(ADD_RATINGS_DATE_KEY)) this.addRatingsDate();
+      if (getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return this.ratingsFromFavorites();
+      return undefined;
+    }
+
+    /** Average of star ratings in percent, or null when there is nothing to count. */
+    _averagePercent(starElements) {
+      let sum = 0;
+      let count = 0;
+      for (const starEl of starElements) {
+        const num = this._parseRatingFromStars(starEl);
+        if (Number.isFinite(num)) {
+          sum += num * 20;
+          count++;
+        }
+      }
+      return count === 0 ? null : { average: Math.round(sum / count), count };
+    }
+
+    ratingsEstimate() {
+      const unrated = this._getOrInitRatingContainers().filter((avgEl) => avgEl.dataset.ccOriginalText.includes('?'));
+      if (unrated.length === 0) return;
+
+      const result = this._averagePercent(document.querySelectorAll('section.others-rating .star-rating .stars'));
+      if (!result) return;
+
+      for (const avgEl of unrated) {
+        avgEl.querySelector('.cc-main-rating').textContent = `${result.average}%`;
+        avgEl.style.color = '#fff';
+        avgEl.style.backgroundColor = this._getRatingColor(result.average);
+        avgEl.setAttribute('title', `spočteno z hodnocení: ${result.count}`);
+      }
+    }
+
+    clearRatingsEstimate() {
+      for (const avgEl of this._getRatingAverageElements()) {
+        if (!avgEl.dataset.ccInitialized) continue;
+
+        avgEl.querySelector('.cc-main-rating').textContent = avgEl.dataset.ccOriginalText;
+        avgEl.style.color = avgEl.dataset.ccOriginalColor;
+        avgEl.style.backgroundColor = avgEl.dataset.ccOriginalBg;
+
+        if (avgEl.dataset.ccOriginalTitle) {
+          avgEl.setAttribute('title', avgEl.dataset.ccOriginalTitle);
+        } else {
+          avgEl.removeAttribute('title');
+        }
+      }
+    }
+
+    async ratingsFromFavorites() {
+      // Favourite users exist only for a logged-in user, don't ask ČSFD for them otherwise.
+      if (!this.isLoggedIn || this._getRatingAverageElements().length === 0) return;
+
+      const result = this._averagePercent(await this._getFavoriteRatingsStars());
+      if (!result || !getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return;
+
+      for (const avgEl of this._getOrInitRatingContainers()) {
+        if (avgEl.closest('.mobile-film-rating')) continue;
+        const favSpan = avgEl.querySelector('.cc-fav-rating');
+        favSpan.textContent = `oblíbení: ${result.average}%`;
+        favSpan.style.display = 'inline-block';
+        avgEl.querySelector('.cc-main-rating').style.position = 'absolute';
+      }
+      this._setMobileRatingNote('favorites', `Oblíbení ${result.average} %`);
+    }
+
+    clearRatingsFromFavorites() {
+      for (const avgEl of this._getRatingAverageElements()) {
+        if (!avgEl.dataset.ccInitialized) continue;
+        avgEl.querySelector('.cc-fav-rating').style.display = 'none';
+        avgEl.querySelector('.cc-main-rating').style.position = 'static';
+      }
+      this._setMobileRatingNote('favorites', '');
+    }
+
+    clearRatingsDate() {
+      const caption = document.querySelector('.my-rating h3');
+      if (caption?.dataset.original) {
+        caption.textContent = caption.dataset.original;
+        delete caption.dataset.original;
+      }
+      this._setMobileRatingNote('date', '');
+    }
+
+    addRatingsDate() {
+      const ratingText =
+        document.querySelector('span.stars-rating.initialized')?.getAttribute('title') ||
+        document.querySelector('.mobile-film-rating-detail a span')?.getAttribute('title') ||
+        '';
+      const ratingDate = ratingText.match(/\d{2}\.\d{2}\.\d{4}/)?.[0];
+      if (!ratingDate) {
+        this.clearRatingsDate();
+        return;
+      }
+
+      const caption = document.querySelector('.my-rating h3');
+      if (caption) {
+        caption.dataset.original ||= caption.textContent.trim();
+        caption.innerHTML = `${caption.dataset.original}<br>${ratingDate}`;
+      }
+      this._setMobileRatingNote('date', `hodnoceno ${ratingDate}`);
+    }
+
+    createCurrentPageRecord({ movieId, urlSlug, parentId, parentName, fullUrl, rating, existingRecord }) {
+      const computedInfo = this.getCurrentPageComputedInfo();
+      return {
+        ...(existingRecord || {}),
+        id: buildRatingRecordId(this.userSlug, movieId),
+        userSlug: this.userSlug,
+        movieId,
+        url: urlSlug,
+        fullUrl,
+        name: this.getCurrentPageName() || existingRecord?.name || '',
+        year: this.getCurrentPageYear(),
+        type: this.getCurrentPageType(),
+        rating,
+        date: this.getCurrentPageRatingDate() || existingRecord?.date || '',
+        parentId,
+        parentName,
+        computed: computedInfo.isComputed,
+        computedCount: computedInfo.computedCount,
+        computedFromText: computedInfo.computedFromText,
+        lastUpdate: new Date().toISOString(),
+      };
+    }
+
+    async syncCurrentPageRatingWithIndexedDb() {
+      if (!this.userSlug || !this.getIsLoggedIn()) return;
+
+      const pageInfo = this.getCurrentItemUrlAndIds();
+      if (!Number.isFinite(pageInfo.movieId) || !pageInfo.urlSlug) {
+        if (location.pathname.includes('/film/')) {
+          logActivity('ratings', `Film page: could not read the film id from ${location.pathname}`, 'warn');
+        }
+        return;
+      }
+
+      let pageRating = this.getCurrentPageOwnRating();
+      if (pageRating === null) {
+        await delay(250);
+        pageRating = this.getCurrentPageOwnRating();
+      }
+
+      const existingRecord = this.stars[pageInfo.movieId];
+      const storageId = buildRatingRecordId(this.userSlug, pageInfo.movieId);
+
+      if (pageRating === null) {
+        if (existingRecord) {
+          const tombstone = {
+            ...existingRecord,
+            id: storageId,
+            rating: null,
+            deleted: true,
+            lastUpdate: new Date().toISOString(),
+          };
+          await saveToIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, tombstone);
+          if (existingRecord.id && existingRecord.id !== storageId) {
+            await deleteItemFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, existingRecord.id);
+          }
+          this.stars[pageInfo.movieId] = tombstone;
+          logActivity('ratings', `Rating removed on film page: ${existingRecord.name || ''} (${pageInfo.movieId})`);
+          window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
+        } else {
+          logActivity('ratings', `Film page: not rated (${pageInfo.movieId})`, 'debug');
+        }
+        return;
+      }
+
+      const normalizedExistingRating =
+        typeof existingRecord === 'number' ? existingRecord : (existingRecord?.rating ?? NaN);
+
+      const currentComputedInfo = this.getCurrentPageComputedInfo();
+      const existingComputed = typeof existingRecord === 'object' && existingRecord?.computed === true;
+      const existingComputedCount = existingRecord?.computedCount ?? null;
+      const currentComputedCount = Number.isFinite(currentComputedInfo.computedCount)
+        ? currentComputedInfo.computedCount
+        : null;
+
+      const computedUnchanged =
+        existingComputed === currentComputedInfo.isComputed &&
+        existingComputedCount === currentComputedCount &&
+        (existingRecord?.computedFromText || '') === currentComputedInfo.computedFromText;
+
+      if (normalizedExistingRating === pageRating && existingRecord?.id === storageId && computedUnchanged) {
+        logActivity('ratings', `Film page: rating unchanged (${pageInfo.movieId}) = ${pageRating}`, 'debug');
+        return;
+      }
+
+      const newRecord = this.createCurrentPageRecord({
+        ...pageInfo,
+        rating: pageRating,
+        existingRecord: typeof existingRecord === 'object' ? existingRecord : undefined,
+      });
+
+      await saveToIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, newRecord);
+      if (existingRecord?.id && existingRecord.id !== storageId) {
+        await deleteItemFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, existingRecord.id);
+      }
+      this.stars[pageInfo.movieId] = newRecord;
+      logActivity(
+        'ratings',
+        `Rating saved from film page: ${newRecord.name} (${pageInfo.movieId}) = ${pageRating === 0 ? 'odpad' : `${pageRating}*`}${newRecord.computed ? ' (computed)' : ''}`,
+      );
+      window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
+    }
+
+    async loadStarsFromIndexedDb() {
+      if (!this.userSlug) return;
+
+      try {
+        const records = await getAllFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME);
+        const reconciledRecords = reconcileUserRatingRecords(records, this.userSlug);
+
+        if (reconciledRecords.hasChanges) {
+          await saveToIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, reconciledRecords.normalizedRecords);
+          await Promise.all(
+            reconciledRecords.staleRecordIds.map((recordId) =>
+              deleteItemFromIndexedDB(INDEXED_DB_NAME, RATINGS_STORE_NAME, recordId),
+            ),
+          );
+        }
+
+        const userRecords = reconciledRecords.normalizedRecords;
+
+        for (const record of userRecords) {
+          this.stars[record.movieId] = record;
+        }
+      } catch (error) {
+        console.error('[CC] Failed to load stars from IndexedDB:', error);
+      }
+    }
+
+    getCandidateFilmLinks() {
+      const searchRoot = this.csfdPage || document;
+      const searchRoots = [searchRoot];
+      const movieSidebar = document.querySelector('aside.aside-movie-profile');
+
+      if (movieSidebar && !searchRoot.contains(movieSidebar)) {
+        searchRoots.push(movieSidebar);
+      }
+
+      const showInReviews = getFeatureState(SHOW_RATINGS_IN_REVIEWS_KEY);
+      const showInForeignReviews = getFeatureState(SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY, true);
+      const showInDiaries = getFeatureState(SHOW_RATINGS_IN_DIARIES_KEY, true); // ZDE
+
+      const isCreatorPage = this.isOnCreatorPage();
+      const isUserReviewsPage = this.isOnUserReviewsPage();
+      const isOtherUser = this.isOnOtherUserProfilePage();
+      const isOwnProfile = this.isOnUserProfilePage() && !isOtherUser;
+
+      // Links containing 'page' or 'comment' query parameters (usually pagination or comment links)
+      const ignoreParamRegex = /[?&](page|comment|modal|review)=/i;
+      // Links missing the expected numeric film ID ("/film/12345-slug/" or, without a slug, "/film/12345/")
+      const validFilmRegex = /\/film\/\d+(?:[-/?#]|$)/;
+
+      return Array.from(
+        new Set(searchRoots.flatMap((root) => Array.from(root.querySelectorAll('a[href*="/film/"]')))),
+      ).filter((link) => {
+        const href = link.getAttribute('href') || '';
+
+        if (!validFilmRegex.test(href) || ignoreParamRegex.test(href) || NON_FILM_SECTION_REGEX.test(href)) {
+          return false;
+        }
+
+        // Exclude links in /tvurce/ (creator) pages except for those in the filmography section
+        if (isCreatorPage && link.closest('.creator-filmography')) return false;
+
+        // Exclude links that are likely for editing reviews (identified by classes or icons)
+        if (
+          link.classList.contains('edit-review') ||
+          link.matches('[class*="edit-review"]') ||
+          link.querySelector('.icon-edit-square, img')
+        ) {
+          return false;
+        }
+
+        // Controls, not titles: the film's action panel, the counts in the mobile rating box and the saga "previous / next" arrows
+        // (a star inside .series-control pushes the "next" arrow out of its fixed-size box).
+        if (link.closest('.action-panel, .dropdown-content.control-panel, .series-control, .mobile-film-count')) {
+          return false;
+        }
+
+        if (link.closest('.updated-box-header, .box-header') && !link.classList.contains('film-title-name')) {
+          return false;
+        }
+
+        // Include links in related boxes only if they match the film title pattern
+        if (link.closest('section.box-related, div.box-related, .box-related')) {
+          return link.classList.contains('film-title-name');
+        }
+
+        // Exclude links in the ratings comparison table (/profile/xxx/prehled) to not duplicate the title links
+        if (link.closest('.cc-compare-ratings-table')) {
+          return false;
+        }
+
+        // Tables that already show the user's own rating in a column ("Mé hodn." in the detailed
+        // search results): a star by the title would show it twice.
+        if (link.closest('table')?.querySelector(':scope > thead th.rating')) {
+          return false;
+        }
+
+        const linkText = link.textContent?.replace(/\s+/g, ' ').trim().toLowerCase() || '';
+        if (linkText === 'více' || linkText === 'viac') return false;
+
+        const isTitleLink = link.classList.contains('film-title-name');
+        const isMovieSidebarTitleLink = isTitleLink && link.closest('aside.aside-movie-profile .article-header') !== null;
+        const inlineRatingContext = this.getInlineRatingContext(link);
+        const isDiaryLink = inlineRatingContext === 'diary';
+        const isReviewTextLink = inlineRatingContext === 'review';
+
+        if (isDiaryLink) {
+          // Diaries should be treated differently
+          if (!showInDiaries) return false;
+        } else if (isReviewTextLink) {
+          // Review text links should be treated differently and also depend on whether it's own or foreign profile
+          if (isOtherUser) {
+            if (!showInForeignReviews) return false;
+          } else {
+            if (!showInReviews) return false;
+          }
+        }
+
+        if (isOwnProfile && isTitleLink) {
+          if (isUserReviewsPage) return false;
+          if (link.closest('.last-ratings table')) return false;
+          // On the overview page, we want to include the title links in the main sections but exclude those in the review/rating sections to avoid duplicates and false positives
+          if (this.shouldSkipProfileSectionLink(link)) return false;
+        }
+
+        if (link.closest(LINK_ICON_BLOCKED_LINK_CLOSEST_SELECTORS) && !isMovieSidebarTitleLink) {
+          return false;
+        }
+
+        return true;
+      });
+    }
+
+    getResolvedUserSlug() {
+      if (this.userSlug) return this.userSlug;
+
+      const resolvedUserSlug = extractUserSlug(this.userUrl || this.getCurrentUser());
+      if (resolvedUserSlug) {
+        this.userSlug = resolvedUserSlug;
+      }
+
+      return resolvedUserSlug;
+    }
+
+    isOnOwnRatingsPage() {
+      const currentUserSlug = this.getResolvedUserSlug();
+      if (!currentUserSlug) return false;
+      const path = location.pathname || '';
+      return path.startsWith(`/uzivatel/${currentUserSlug}/`) && RATINGS_SEGMENT_REGEX.test(path);
+    }
+
+    isOnCreatorPage() {
+      return CREATOR_PAGE_REGEX.test(location.pathname || '');
+    }
+
+    isOnUserProfilePage() {
+      return extractUserSlug(location.pathname);
+    }
+
+    isOnOtherUserProfilePage() {
+      const pageUserSlug = this.isOnUserProfilePage();
+      const currentUserSlug = this.getResolvedUserSlug();
+      return Boolean(pageUserSlug && currentUserSlug && pageUserSlug !== currentUserSlug);
+    }
+
+    isOnUserOverviewPage() {
+      return USER_OVERVIEW_PAGE_REGEX.test(location.pathname || '');
+    }
+
+    isOnUserReviewsPage() {
+      return USER_REVIEWS_PAGE_REGEX.test(location.pathname || '');
+    }
+
+    /**
+     * Determines if a given link on the user overview page should be skipped when looking for film links,
+     * based on its context in the DOM. Returns 'true' if the links should be skipped
+     * @param {*} link
+     * @returns {boolean}
+     */
+    shouldSkipProfileSectionLink(link) {
+      if (!this.isOnUserOverviewPage()) return false;
+
+      const explicitReviewOrRatingContainer = link.closest(
+        '[id*="review" i], [id*="recenz" i], [id*="rating" i], [id*="hodnoc" i], [id*="hodnoten" i], [class*="review" i], [class*="recenz" i], [class*="rating" i], [class*="hodnoc" i], [class*="hodnoten" i]',
+      );
+      const explicitDiaryContainer = link.closest(
+        '[id*="diar" i], [id*="denik" i], [id*="denic" i], [class*="diar" i], [class*="denik" i], [class*="denic" i]',
+      );
+
+      if (explicitReviewOrRatingContainer && !explicitDiaryContainer) return true;
+
+      const searchRoot = this.csfdPage || document.body;
+      let sectionNode = link;
+
+      while (sectionNode && sectionNode !== searchRoot && sectionNode !== document.body) {
+        if (!(sectionNode instanceof HTMLElement)) {
+          sectionNode = sectionNode.parentElement;
+          continue;
+        }
+
+        const titleEl = sectionNode.querySelector(
+          ':scope > .box-header h2, :scope > .box-header h3, :scope > .updated-box-header h2, :scope > .updated-box-header h3, :scope > header h2, :scope > header h3, :scope > a[data-cc-header-wrapper] > .box-header h2, :scope > a[data-cc-header-wrapper] > .box-header h3, :scope > a[data-cc-header-wrapper] > .updated-box-header h2, :scope > a[data-cc-header-wrapper] > .updated-box-header h3, :scope > h2, :scope > h3',
+        );
+        const sectionTitle = titleEl?.textContent?.replace(/\s+/g, ' ').trim().toLowerCase() || '';
+
+        if (sectionTitle) {
+          if (matchesCsfdTextVariant('recentReviewsOrRatingsHeading', sectionTitle)) return true;
+          if (matchesCsfdTextVariant('recentDiaryHeading', sectionTitle)) return false;
+        }
+        sectionNode = sectionNode.parentElement;
+      }
+      return false;
+    }
+
+    hasNativeTitleRating(link) {
+      if (!(link instanceof Element)) return false;
+
+      const titleContainer = link.closest('h1, h2, h3, h4, h5, h6, .film-title-inline, .film-title-ellipsis');
+      if (!titleContainer) return false;
+
+      return Boolean(titleContainer.querySelector('.star-rating:not(.cc-own-rating)'));
+    }
+
+    getRatingsPageSlug() {
+      return (location.pathname || '').match(RATINGS_PAGE_SLUG_REGEX)?.[1];
+    }
+
+    isOnForeignRatingsPage() {
+      const ratingsPageSlug = this.getRatingsPageSlug();
+      const currentUserSlug = this.getResolvedUserSlug();
+      return Boolean(ratingsPageSlug && currentUserSlug && ratingsPageSlug !== currentUserSlug);
+    }
+
+    async addComparisonColumnOnOverviewPage() {
+      const table = document.querySelector('.last-ratings table');
+
+      if (!table) return;
+
+      console.debug('🔵 Found ratings table on overview page, adding comparison column');
+      table.classList.add('cc-compare-ratings-table');
+
+      const rows = Array.from(table.querySelectorAll('tbody tr')).filter(
+        (row) => row.querySelector('td.name a[href*="/film/"]') && row.querySelector('td.star-rating-only'),
+      );
+
+      await prepareReviewIcons(rows.map(getRowMovieId), this.getResolvedUserSlug());
+      for (const row of rows) {
+        if (row.querySelector('td.cc-my-rating-cell')) continue;
+
+        const nameLink = row.querySelector('td.name a[href*="/film/"]');
+        const ratingCell = row.querySelector('td.star-rating-only');
+        const movieId = getMovieIdFromUrl(nameLink.getAttribute('href'));
+
+        const myRatingCell = document.createElement('td');
+        myRatingCell.className = 'cc-my-rating-cell star-rating-only';
+
+        this.fillMyRatingCell(myRatingCell, movieId);
+        // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
+        ratingCell.insertAdjacentElement('afterend', myRatingCell);
+      }
+    }
+
+    async addComparisonColumnOnForeignRatingsPage() {
+      const getRatingsTables = () =>
+        Array.from(
+          document.querySelectorAll('#snippet--ratings table, #snippet-ratings table, .snippet-ratings table, table'),
+        ).filter(
+          (table) => table.querySelector('td.star-rating-only') && table.querySelector('td.name a[href*="/film/"]'),
+        );
+
+      let ratingsTables = getRatingsTables();
+      if (!ratingsTables.length) {
+        await delay(350);
+        ratingsTables = getRatingsTables();
+        if (!ratingsTables.length) return;
+      }
+
+      for (const table of ratingsTables) {
+        table.classList.add('cc-compare-ratings-table');
+
+        const rows = Array.from(table.querySelectorAll('tbody tr')).filter(
+          (row) => row.querySelector('td.name a[href*="/film/"]') && row.querySelector('td.star-rating-only'),
+        );
+
+        if (!rows.length) continue;
+
+        await prepareReviewIcons(rows.map(getRowMovieId), this.getResolvedUserSlug());
+        const headerRow = table.querySelector('thead tr');
+        if (headerRow && !headerRow.querySelector('.cc-my-rating-col')) {
+          const colHeader = document.createElement('th');
+          colHeader.className = 'cc-my-rating-col';
+          colHeader.textContent = 'Moje';
+          const ratingHeader = headerRow.querySelector('th.star-rating-only');
+          // ratingHeader ? ratingHeader.insertAdjacentElement('beforebegin', colHeader) : headerRow.appendChild(colHeader);
+          ratingHeader ? ratingHeader.insertAdjacentElement('afterend', colHeader) : headerRow.appendChild(colHeader);
+        }
+
+        for (const row of rows) {
+          if (row.querySelector('td.cc-my-rating-cell')) continue;
+
+          const nameLink = row.querySelector('td.name a[href*="/film/"]');
+          const ratingCell = row.querySelector('td.star-rating-only');
+          const movieId = getMovieIdFromUrl(nameLink.getAttribute('href'));
+
+          const myRatingCell = document.createElement('td');
+          myRatingCell.className = 'cc-my-rating-cell star-rating-only';
+
+          this.fillMyRatingCell(myRatingCell, movieId);
+          // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
+          ratingCell.insertAdjacentElement('afterend', myRatingCell);
+        }
+      }
+    }
+
+    /** The user's rating of the film with the icon of their review; either may be missing. */
+    createOwnRatingElement(movieId, outlined = false, withReviewIcon = true) {
+      const record = this.stars[movieId];
+      const ratingValue = typeof record === 'number' ? record : record?.rating;
+      const stars =
+        record && record.deleted !== true
+          ? this.createStarElement(ratingValue, record.computed === true, record.computedCount, outlined)
+          : undefined;
+      const icon = withReviewIcon ? createReviewIcon(movieId) : undefined;
+      if (!icon) return stars;
+      if (stars) {
+        stars.append(icon);
+        return stars;
+      }
+
+      const element = document.createElement('span');
+      element.className = 'cc-own-rating';
+      if (outlined) element.classList.add('cc-own-rating-foreign-profile');
+      element.append(icon);
+      return element;
+    }
+
+    fillMyRatingCell(cell, movieId) {
+      const element = this.createOwnRatingElement(movieId, true);
+      if (!element) return;
+      element.classList.remove('cc-own-rating');
+      cell.append(element);
+    }
+
+    createStarElement(ratingValue, isComputed = false, computedCount = NaN, outlined = false) {
+      if (!Number.isFinite(ratingValue)) return undefined;
+
+      const starRating = document.createElement('span');
+      starRating.className = 'star-rating cc-own-rating';
+      if (outlined) starRating.classList.add('cc-own-rating-foreign-profile');
+      if (isComputed) starRating.classList.add('computed', 'cc-own-rating-computed');
+
+      const stars = document.createElement('span');
+      stars.className = 'stars';
+
+      if (ratingValue === 0) {
+        stars.classList.add('trash');
+        stars.textContent = 'odpad!';
+      } else {
+        const classes = ratingToStarClasses(ratingValue);
+        stars.classList.add(...classes);
+        // ČSFD draws the half star from this inner span (same markup as its own ratings).
+        if (classes.includes('stars-half')) {
+          const half = document.createElement('span');
+          half.className = 'star-half';
+          stars.appendChild(half);
+        }
+      }
+
+      starRating.appendChild(stars);
+
+      if (isComputed && Number.isFinite(computedCount) && computedCount > 0) {
+        const sup = document.createElement('sup');
+        sup.className = 'cc-own-rating-computed-count';
+        sup.textContent = ` (${computedCount})`;
+        starRating.appendChild(sup);
+      }
+
+      return starRating;
+    }
+
+    isInlineTextRatingLink(link) {
+      if (!(link instanceof Element)) return false;
+
+      return Boolean(
+        link.closest('[data-film-review-content], span.comment') ||
+        link.closest(
+          '.diary-post .article-content.article-content-justify p, .diary-post .article-content.article-content-justify li',
+        ) ||
+        link.closest(
+          'article.article-forum .article-content.article-content-icons p, article.article-forum .article-content.article-content-icons li',
+        ) ||
+        link.closest(
+          '.article-news-content.article-content-justify p, .article-news-content.article-content-justify li',
+        ) ||
+        this.getInlineRatingContext(link),
+      );
+    }
+
+    getInlineRatingContext(link) {
+      if (!(link instanceof Element)) return undefined;
+
+      if (
+        link.closest(
+          '.diary-post .article-content.article-content-justify p, .diary-post .article-content.article-content-justify li',
+        )
+      ) {
+        return 'diary';
+      }
+
+      if (
+        link.closest('[data-film-review-content], span.comment') ||
+        link.closest(
+          'article.article-forum .article-content.article-content-icons p, article.article-forum .article-content.article-content-icons li',
+        ) ||
+        link.closest('.article-news-content.article-content-justify p, .article-news-content.article-content-justify li')
+      ) {
+        return 'review';
+      }
+
+      const favoritesActivityTextContainer = link.closest('.favorite-users-ratings .article-content-reviewtext');
+      const favoritesInlineTextNode = link.closest(
+        '.favorite-users-ratings .article-content-reviewtext p, .favorite-users-ratings .article-content-reviewtext li',
+      );
+
+      if (favoritesActivityTextContainer && favoritesInlineTextNode && !link.closest('h1, h2, h3, h4, h5, h6')) {
+        const activityLeadText =
+          favoritesActivityTextContainer.querySelector('p')?.textContent?.replace(/\s+/g, ' ').trim().toLowerCase() || '';
+
+        if (/(den[ií]čku|den[ií]k)/i.test(activityLeadText)) {
+          return 'diary';
+        }
+
+        if (/(recenzoval|komentoval|diskutoval)/i.test(activityLeadText)) {
+          return 'review';
+        }
+      }
+
+      if (this.isOnUserReviewsPage() && !link.classList.contains('film-title-name')) {
+        return 'review';
+      }
+
+      return undefined;
+    }
+
+    createInlineRatingGroup(link, starElement) {
+      const group = document.createElement('span');
+      group.className = 'cc-own-rating-inline';
+      group.append(document.createTextNode('\u00A0'), starElement);
+      // The icon of the link stays beside it.
+      (link.closest('.cc-link-icon-inline') || link).after(group);
+      return group;
+    }
+
+    makeTrailingHyphenUnbreakable(link) {
+      if (!(link instanceof Element)) return;
+
+      const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          return node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        },
+      });
+
+      const textNodes = [];
+      while (walker.nextNode()) {
+        textNodes.push(walker.currentNode);
+      }
+
+      const lastTextNode = textNodes.at(-1);
+      if (!lastTextNode?.textContent) return;
+
+      const text = lastTextNode.textContent;
+      const trailingWhitespaceMatch = text.match(/\s*$/);
+      const trailingWhitespace = trailingWhitespaceMatch?.[0] || '';
+      const contentEnd = text.length - trailingWhitespace.length;
+      if (contentEnd <= 0) return;
+
+      const content = text.slice(0, contentEnd);
+      const lastWhitespaceIndex = content.search(/\s+[^\s]*$/);
+      const tokenStart = lastWhitespaceIndex >= 0 ? lastWhitespaceIndex + 1 : 0;
+      const prefix = content.slice(0, tokenStart);
+      const token = content.slice(tokenStart);
+
+      if (!token.includes('-')) return;
+
+      lastTextNode.textContent = `${prefix}${token.replace(/-/g, '\u2011')}${trailingWhitespace}`;
+    }
+
+    /** Icons of reviews by the ratings ČSFD shows itself. */
+    async addNativeReviewIcons() {
+      if (this.isOnOtherUserProfilePage()) return;
+      await addNativeRatingReviewIcons(this.getResolvedUserSlug());
+    }
+
+    async addStars() {
+      if (!getFeatureState(SHOW_RATINGS_KEY)) {
+        console.debug('🟣 Ratings not added: SHOW_RATINGS_KEY disabled');
+        return;
+      }
+
+      await this.addNativeReviewIcons();
+
+      if (location.href.match(/\/(zebricky|rebricky)\//)) {
+        console.debug('🟣 Ratings not added: on leaderboards page');
+        return;
+      }
+      if (this.isOnUserReviewsPage() && !this.isOnOtherUserProfilePage()) {
+        console.debug('🟣 Ratings not added: on user reviews page (not other user)');
+        return;
+      }
+      if (this.isOnOwnRatingsPage()) {
+        console.debug('🟣 Ratings not added: on own ratings page');
+        return;
+      }
+
+      const isForeignProfilePage = this.isOnOtherUserProfilePage();
+      const hasForeignOverviewRatingsTable = Boolean(
+        isForeignProfilePage && document.querySelector('.last-ratings table'),
+      );
+      const hasForeignRatingsPageTable = Boolean(
+        isForeignProfilePage &&
+        document.querySelector('#snippet--ratings table, #snippet-ratings table, .snippet-ratings table'),
+      );
+
+      if (this.isOnForeignRatingsPage() || hasForeignRatingsPageTable) {
+        console.debug('🟣 Ratings not added: on foreign ratings page — adding comparison column instead');
+        return this.addComparisonColumnOnForeignRatingsPage();
+      }
+
+      // Handle the header-less table on the Overview page
+      if ((this.isOnUserOverviewPage() && isForeignProfilePage) || hasForeignOverviewRatingsTable) {
+        console.debug('🟣 On other user overview page — adding column to last ratings table');
+        await this.addComparisonColumnOnOverviewPage();
+      }
+
+      const links = this.getCandidateFilmLinks();
+      console.debug(`🔵 Found ${links.length} candidate links for adding ratings`);
+      console.debug({ links });
+      await prepareReviewIcons(
+        links.map((link) => getMovieIdFromUrl(link.getAttribute('href'))),
+        this.getResolvedUserSlug(),
+      );
+      const outlinedOnThisPage = isForeignProfilePage || isOnFavoritesActivityPage();
+
+      const areIconsInTexts = getFeatureState(SHOW_REVIEW_ICONS_IN_TEXTS_KEY, true);
+
+      for (const link of links) {
+        if (link.dataset.ccStarAdded === 'true') continue;
+
+        if (link.classList.contains('film-title-name') && !isForeignProfilePage && this.hasNativeTitleRating(link)) {
+          continue;
+        }
+
+        const movieId = getMovieIdFromUrl(link.getAttribute('href'));
+        const textKind = this.getInlineRatingContext(link);
+        const isInText = Boolean(textKind || link.closest('.article-trivia li, .plot-full, .plot-preview'));
+        const starElement = this.createOwnRatingElement(
+          movieId,
+          outlinedOnThisPage || textKind === 'review',
+          areIconsInTexts || !isInText,
+        );
+        if (!starElement) continue;
+
+        // Check if we are inside a list item that has a dedicated .time-rating block (TV program pages)
+        const listItem = link.closest('.program-item, .box-item, article, li, tr');
+        const timeRatingDiv = listItem ? listItem.querySelector('.time-rating') : null;
+
+        if (timeRatingDiv) {
+          timeRatingDiv.appendChild(starElement);
+        } else {
+          const headingAncestor = link.closest('h1, h2, h3, h4, h5, h6');
+          if (headingAncestor && link.classList.contains('film-title-name')) {
+            // Another user's rating comes after the year and the type, ours belongs right behind it.
+            const info = isForeignProfilePage && headingAncestor.querySelector('.film-title-info');
+            if (info) info.append(starElement);
+            else link.insertAdjacentElement('afterend', starElement);
+          } else if (headingAncestor) {
+            headingAncestor.appendChild(starElement);
+          } else if (this.isInlineTextRatingLink(link)) {
+            this.makeTrailingHyphenUnbreakable(link);
+            this.createInlineRatingGroup(link, starElement);
+          } else {
+            link.insertAdjacentElement('afterend', starElement);
+          }
+        }
+
+        link.dataset.ccStarAdded = 'true';
+      }
+    }
+
+    isOnGalleryPage() {
+      return isOnGalleryPage();
+    }
+
+    isGalleryImageLinksEnabled() {
+      return isGalleryImageLinksEnabled();
+    }
+
+    areLinkIconsEnabled() {
+      return getFeatureState(LINK_ICONS_ENABLED_KEY, true);
+    }
+
+    getLinkIconsPosition() {
+      return localStorage.getItem(LINK_ICONS_POSITION_KEY) === 'after' ? 'after' : 'before';
+    }
+
+    addConfiguredLinkIcons(root = this.csfdPage || document) {
+      applyConfiguredLinkIcons(root, {
+        iconsEnabled: this.areLinkIconsEnabled(),
+        position: this.getLinkIconsPosition(),
+        isProviderEnabled: (provider) => getFeatureState(provider.storageKey, true),
+      });
+    }
+
+    refreshLinkIcons(root = this.csfdPage || document) {
+      refreshConfiguredLinkIcons(root, {
+        iconsEnabled: this.areLinkIconsEnabled(),
+        position: this.getLinkIconsPosition(),
+        isProviderEnabled: (provider) => getFeatureState(provider.storageKey, true),
+      });
+    }
+
+    clearGalleryImageFormatLinks() {
+      clearGalleryImageFormatLinks();
+    }
+
+    getGalleryImageFormatLinks(pictureEl) {
+      return getGalleryImageFormatLinks(pictureEl);
+    }
+
+    async addGalleryImageFormatLinks() {
+      return addGalleryImageFormatLinks();
+    }
+
+    /**
+     * Adds a "Reagovat" button to the logged-in user's own discussion posts.
+     * See discussions.js for the implementation.
+     */
+    enableSelfReplyInDiscussions() {
+      enableSelfReplyInDiscussions();
+    }
+
+    clearSelfReplyInDiscussions() {
+      clearSelfReplyInDiscussions();
+    }
+
+    addPostPermalinks() {
+      addPostPermalinks();
+    }
+
+    clearPostPermalinks() {
+      clearPostPermalinks();
+    }
+  }
+
+  var css_248z = ".dark-mode :is(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal,.cc-rt-review-card:not(.is-on-page)){--color-white:#fff;--color-near-white-lighter:#fafafa;--color-near-white:#f7f7f7;--color-grey-lighter3:#eee;--color-grey-lighter:#ececec;--color-grey-light:#e2e2e2;--color-grey-lighter2:#e3e3e3;--color-grey-light3:#c9c9c9;--color-border:#e3e3e3;--color-grey-dark:#d2d2d2;--color-gray-stars:#c4c4c4;--color-grey-light2:#7b7b7b;--color-grey-dark6:#777;--color-grey-dark2:#393939;--color-black:#000;--color-red:#ba0305;--color-red-dark:#9c0608;--color-red-darker:#8c0406;--color-red-text:#ba0305;--color-red-dark-text:#8c0406;--color-blue:#22549c}.dark-mode :is(.cc-settings,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal){color:#000}.dark-mode.dark-mode :where(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal,.cc-rt-review-card:not(.is-on-page)) :is(h2,h3,h4,p,ul,ol,table){color:inherit}.dark-mode.dark-mode.dark-mode :where(.cc-settings,.cc-sync-modal,.cc-lc-modal) input:not([type=checkbox]):focus{border-color:var(--color-red)}.dark-mode.dark-mode .cc-section-title{color:#444}.dark-mode.dark-mode .cc-category-title{color:#1f4f8f}.dark-mode.dark-mode.dark-mode :where(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal) input:not([type=checkbox]){background-color:#fff;color:#222}.dark-mode.dark-mode.dark-mode :where(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal) input::-webkit-input-placeholder{color:#777}.dark-mode.dark-mode.dark-mode :where(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal) input::-moz-placeholder{color:#777}.dark-mode.dark-mode.dark-mode :where(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal) input::-ms-input-placeholder{color:#777}.dark-mode.dark-mode.dark-mode :where(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal) input::placeholder{color:#777}.dark-mode.dark-mode :where(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal) select:not(:focus),.dark-mode.dark-mode.dark-mode :where(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal) input:not([type=checkbox]):not(:focus){border-color:#d3d3d3}.dark-mode.dark-mode :where(.cc-settings,.cc-ratings-table-modal,.cc-rating-detail-card,.cc-sync-modal,.cc-lc-modal,.cc-version-info-modal) select{background-color:#fff;background-image:none}.dark-mode.dark-mode .cc-settings .cc-select-compact{background-image:url('data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"%23777777\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg>')}.dropdown-content.cc-settings{background-color:#fff!important;border:1px solid #eaeaea;border-radius:8px;border-top:none;-webkit-box-shadow:0 12px 34px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.08);box-shadow:0 12px 34px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.08);-webkit-box-sizing:border-box;box-sizing:border-box;display:-webkit-box;display:-ms-flexbox;display:flex;margin-top:0;overflow:hidden;padding:0;right:8px!important;top:100%;width:360px;z-index:10000!important;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;max-height:min(65vh,calc(100vh - 48px));min-height:0}header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-settings,header.page-header.user-not-logged .header-bar>li.cc-menu-item .dropdown-content.cc-settings{left:auto;margin-top:-4px;right:0;z-index:10000!important}.dropdown-content.cc-settings.cc-settings-pinned-root{border-radius:10px;border-top:1px solid #eaeaea;display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;left:auto;margin-top:0!important;max-height:min(65vh,calc(100vh - 60px));opacity:1!important;position:fixed!important;right:30px;top:30px;visibility:visible!important;width:388px;z-index:10020!important}@media (max-width:450px){.dropdown-content.cc-settings.cc-settings-pinned-root{left:8px;right:8px;width:auto}}.cc-settings-shell{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto;height:100%;min-height:0;width:100%}.cc-settings-shell-foot,.cc-settings-shell-head{-webkit-box-flex:0;background:#fff;-ms-flex:0 0 auto;flex:0 0 auto}.cc-settings-shell-head{border-bottom:1px solid #efefef}.cc-settings-shell-foot{border-top:1px solid #efefef}.cc-settings-shell-body{background:#fff;display:-webkit-box;display:-ms-flexbox;display:flex;overflow:hidden}.cc-settings-scroll-region,.cc-settings-shell-body{-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto;min-height:0}.cc-settings-scroll-region{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}.cc-head-tools .cc-settings-pin-close{display:none!important}.dropdown-content.cc-settings.cc-settings-pinned-root .cc-settings-pin-close{display:-webkit-inline-box!important;display:-ms-inline-flexbox!important;display:inline-flex!important}.dropdown-content.cc-settings .dropdown-content-head{position:relative}.dropdown-content.cc-settings.cc-settings-pinned-root .right-head{padding-right:34px;position:relative}.dropdown-content.cc-settings.cc-settings-pinned-root .cc-settings-pin-close{position:absolute;right:0;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%)}.dropdown-content.cc-settings.cc-settings-pinned-root .left-head{cursor:move;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.dropdown-content.cc-settings.cc-settings-pinned-root .left-head a,.dropdown-content.cc-settings.cc-settings-pinned-root .left-head button,.dropdown-content.cc-settings.cc-settings-pinned-root .left-head input,.dropdown-content.cc-settings.cc-settings-pinned-root .left-head select,.dropdown-content.cc-settings.cc-settings-pinned-root .left-head textarea{cursor:pointer}.dropdown-content.cc-settings .cc-settings-section,.dropdown-content.cc-settings .dropdown-content-head{-webkit-box-sizing:border-box;box-sizing:border-box;margin:0;width:100%}.cc-settings-section .cc-settings-section-content{-webkit-box-sizing:border-box;box-sizing:border-box;padding:10px;width:100%}.cc-settings-section+.cc-settings-section .cc-settings-section-content{border-top:1px solid #efefef}.cc-settings-shell-body .cc-settings-section:first-child .cc-settings-section-content,.cc-settings-shell-foot .cc-settings-section+.cc-settings-section .cc-settings-section-content,.cc-settings-shell-head .cc-settings-section+.cc-settings-section .cc-settings-section-content{border-top:none}.dropdown-content.cc-settings .left-head{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;-webkit-box-align:start;-ms-flex-align:start;align-items:flex-start;gap:2px}.dropdown-content.cc-settings .left-head h2{line-height:1.1;margin:0}.user-link.csfd-compare-menu{position:relative}.cc-menu-update-pill{background:#ffefbe;border:1px solid #efdb9d;border-radius:10px;-webkit-box-sizing:border-box;box-sizing:border-box;color:rgba(70,50,0,.733);font-size:10px;font-weight:700;height:16px;line-height:14px;min-width:16px;opacity:0;padding:0 4px;position:absolute;right:0;text-align:center;top:3px}.cc-menu-update-pill.is-visible{opacity:1;-webkit-transform:translateY(0);transform:translateY(0)}.cc-version-row{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:6px}.cc-version-link{color:#555;font-size:11px;line-height:1;opacity:.9;text-decoration:none}.cc-version-link:hover{color:#aa2c16;text-decoration:underline}.cc-version-status{background:#b8b8b8;border-radius:999px;display:inline-block;height:8px;opacity:0;pointer-events:none;text-decoration:none;-webkit-transition:opacity .18s ease;transition:opacity .18s ease;width:8px}.cc-version-status.is-visible{opacity:1}.cc-version-status.is-checking{background:#9ca3af}.cc-version-status.is-ok{background:rgba(52,191,36,.69)}.cc-version-status.is-error{background:#9b9b9b}.cc-version-status.is-update{background:#ffefbe;border:1px solid #efdb9d;border-radius:999px;color:#6d5200;font-size:10px;font-weight:700;height:auto;letter-spacing:.02em;line-height:1.3;padding:1px 6px;pointer-events:auto;white-space:nowrap;width:auto}.cc-version-status.is-update:hover{background:#f8e39b;border-color:#d7bf72;color:#5f4700}.cc-head-right,.cc-head-tools{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:4px}.cc-version-info-btn{font-weight:700}.cc-version-info-btn svg{height:15px;width:15px}.cc-sync-icon-btn{border:1px solid #cfcfcf;border-radius:8px;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;height:28px;width:28px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:#fff;color:#202020;cursor:pointer;justify-content:center;padding:0;text-decoration:none;-webkit-transition:background-color .15s ease,border-color .15s ease,color .15s ease;transition:background-color .15s ease,border-color .15s ease,color .15s ease}.cc-sync-icon-btn:focus-visible,.cc-sync-icon-btn:hover{background:#f3f3f3;border-color:#bdbdbd;color:#aa2c16;outline:none}.cc-sync-icon-btn.is-enabled{background:#cae8cd!important;border-color:#6bb475!important;color:#184e21!important}.cc-badge{background-color:#2c3e50;border-radius:6px;color:#fff;cursor:help;font-size:11.2px;font-size:.7rem;font-weight:700;line-height:1.4;padding:2px 6px}.cc-badge-red{background-color:#aa2c16}.cc-badge-black{background-color:#000}.cc-button{border:none;border-radius:7px;color:#fff;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;padding:6px 8px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;cursor:pointer;font-size:12px;font-weight:600;height:auto;justify-content:center;line-height:1.2;-webkit-transition:background .2s,color .2s;transition:background .2s,color .2s}.cc-button-red,.cc-button-red:focus{background-color:#aa2c16}.cc-button-red:hover{background-color:#8b2414}.cc-button-red:active{background-color:#7a1f12}.cc-button-black{background-color:#242424!important;color:#fff!important}.cc-button-black:active{background-color:#000!important}.cc-button-black:hover:not(:active){background-color:#4a4a4a!important}.cc-button-outline,.cc-button-outline:focus{background:#fff;border:1.5px solid #aa2c16;color:#aa2c16!important}.cc-button-outline:hover{background:#aa2c16;color:#fff!important}.cc-button:focus-visible{outline:2px solid #1f4f8f;outline-offset:2px}.cc-button:disabled{opacity:.5;pointer-events:none}.cc-settings-actions .cc-span-all{grid-column:1/-1}.cc-button-iconed{gap:5px}.cc-button-icon,.cc-button-iconed{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center}.cc-button-icon{height:12px;width:12px}.cc-settings-actions{display:grid;gap:5px;grid-template-columns:repeat(3,minmax(0,1fr))}.cc-load-title{margin-bottom:5px}.cc-settings-actions .cc-button{min-width:0;padding-inline:4px;width:100%}.cc-settings-actions .cc-button-iconed span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-section-title{color:#444;font-size:12px;font-weight:700;margin:0 0 8px}.cc-category-title{border-top:1px solid #f0f0f0;color:#1f4f8f;font-size:12px;font-weight:700;margin:14px 0 6px;padding-top:10px}.cc-category-title.cc-category-first{border-top:none;margin-top:0;padding-top:0}.cc-config-list{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;gap:5px}.cc-config-list>.cc-setting-row{padding-left:9px;padding-right:9px}.cc-setting-row{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-backface-visibility:hidden;backface-visibility:hidden;background-color:#fff;border-radius:4px;contain:layout;gap:8px;padding:2px 0;position:relative;-webkit-transform:translateZ(0);transform:translateZ(0);z-index:1}.cc-setting-row:hover{background:#f8f8f8;z-index:10}.cc-setting-label{color:#444;cursor:inherit;font-size:11px;font-weight:500;line-height:1.3}.cc-setting-label-content{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:4px}.cc-link-icons-preview-after .cc-setting-label-content-with-leading-icon{-webkit-box-orient:horizontal;-webkit-box-direction:reverse;-ms-flex-direction:row-reverse;flex-direction:row-reverse}.cc-link-icons-preview-after .cc-setting-row,.cc-link-icons-preview-before .cc-setting-row{min-height:24px}.cc-setting-leading-icon{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;height:16px;justify-content:center;width:16px;-webkit-box-flex:0;-ms-flex:0 0 16px;flex:0 0 16px;line-height:1;-webkit-transform:translateY(-1px);transform:translateY(-1px)}.cc-setting-leading-icon svg{display:block;height:100%;width:100%}.cc-grow{-webkit-box-flex:1;-ms-flex-positive:1;flex-grow:1}.cc-switch{display:inline-block;height:16px;position:relative;width:28px;-ms-flex-negative:0;flex-shrink:0}.cc-switch input{opacity:0;pointer-events:none;position:absolute}.cc-switch-bg{background-color:#d4d4d4;border-radius:20px;bottom:0;cursor:pointer;left:0;right:0;top:0}.cc-switch-bg,.cc-switch-bg:before{position:absolute;-webkit-transition:.25s ease;transition:.25s ease}.cc-switch-bg:before{background-color:#fff;border-radius:50%;bottom:2px;-webkit-box-shadow:0 1px 2px rgba(0,0,0,.2);box-shadow:0 1px 2px rgba(0,0,0,.2);content:\"\";height:12px;left:2px;width:12px}.cc-switch input:checked+.cc-switch-bg{background-color:#aa2c16}.cc-switch input:focus-visible+.cc-switch-bg{-webkit-box-shadow:0 0 0 2px rgba(170,44,22,.4);box-shadow:0 0 0 2px rgba(170,44,22,.4)}.cc-switch input:checked+.cc-switch-bg:before{-webkit-transform:translateX(12px);transform:translateX(12px)}.cc-setting-group{background:#fdfdfd;border:1px solid #eaeaea;border-radius:6px;border-right:2px solid #9d3b20;padding:4px 8px;position:relative;-webkit-transition:background-color .2s;transition:background-color .2s;z-index:1}.cc-setting-group:focus-within,.cc-setting-group:hover{background:#f8f8f8;z-index:10}.cc-setting-collapse-trigger{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-flex:1;-ms-flex-positive:1;cursor:pointer;flex-grow:1;padding:4px 0;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.cc-setting-collapse-trigger:hover .cc-setting-label{color:#aa2c16}.cc-info-icon:focus-visible,.cc-setting-collapse-trigger:focus-visible{border-radius:3px;outline:2px solid #aa2c16;outline-offset:2px}.cc-chevron{color:#888;height:14px;margin-left:auto;-webkit-transition:-webkit-transform .2s ease;transition:-webkit-transform .2s ease;transition:transform .2s ease;transition:transform .2s ease,-webkit-transform .2s ease;width:14px}.cc-setting-group.is-collapsed .cc-chevron{-webkit-transform:rotate(-90deg);transform:rotate(-90deg)}.cc-setting-sub{-webkit-box-sizing:border-box;box-sizing:border-box;display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;padding:4px 8px 2px 36px;-webkit-box-orient:vertical;-webkit-box-direction:normal;border-top:1px solid transparent;-ms-flex-direction:column;flex-direction:column;gap:6px;max-height:520px;opacity:1;overflow:visible;-webkit-transform-origin:top;transform-origin:top;-webkit-transition:max-height .3s cubic-bezier(.4,0,.2,1),opacity .25s ease-out,padding .3s cubic-bezier(.4,0,.2,1);transition:max-height .3s cubic-bezier(.4,0,.2,1),opacity .25s ease-out,padding .3s cubic-bezier(.4,0,.2,1)}.cc-setting-group.is-collapsed .cc-setting-sub,.cc-setting-sub[hidden]{max-height:0;opacity:0;overflow:hidden;padding-bottom:0;padding-top:0;pointer-events:none;visibility:hidden}.cc-setting-sub.is-disabled{filter:url('data:image/svg+xml;charset=utf-8,<svg xmlns=\"http://www.w3.org/2000/svg\"><filter id=\"filter\"><feColorMatrix type=\"matrix\" color-interpolation-filters=\"sRGB\" values=\"0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0\" /></filter></svg>#filter');-webkit-filter:grayscale(100%);filter:grayscale(100%);opacity:.45;pointer-events:none}.cc-form-field{color:#444;display:grid;font-size:11px;gap:4px}.cc-sub-inline-field{border-top:1px solid #f1e4de;margin-top:2px;padding-top:6px}.cc-sub-inline-control{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;gap:8px;justify-content:space-between;min-height:24px}.cc-sub-inline-label{color:#555;font-size:11px}.cc-setting-sub .cc-form-field:last-child{padding-bottom:6px}.cc-form-field input[type=text]{border:1px solid #d4d4d4;border-radius:6px;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:11px;line-height:1.2;padding:6px 8px;width:100%}.cc-button-small{font-size:11px;padding:4px 10px}.cc-setting-icons{-ms-flex-align:center;gap:6px}.cc-setting-action,.cc-setting-icons{display:-webkit-box;display:-ms-flexbox;display:flex;margin-left:auto;-webkit-box-align:center;align-items:center}.cc-setting-action{-webkit-box-flex:0;-ms-flex:none;flex:none;-ms-flex-align:center;-webkit-box-pack:center;-ms-flex-pack:center;background:none;border:0;color:#999;cursor:pointer;height:22px;justify-content:center;padding:0;width:22px}.cc-setting-action:focus,.cc-setting-action:hover{background:none;color:#ba0305}.cc-setting-row:has(>.cc-switch input:not(:checked)) .cc-setting-action{display:none}.cc-info-icon{color:#a0a0a0;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:transparent;border:none;cursor:pointer;justify-content:center;padding:0;position:relative;-webkit-transition:color .2s ease;transition:color .2s ease}.cc-info-icon:hover{color:#aa2c16}.cc-info-icon:after,.cc-info-icon:before{content:none}.cc-settings-info-tooltip{left:0;opacity:0;pointer-events:none;position:fixed;top:0;-webkit-transform:translateY(4px);transform:translateY(4px);-webkit-transition:opacity .18s ease,-webkit-transform .18s ease;transition:opacity .18s ease,-webkit-transform .18s ease;transition:opacity .18s ease,transform .18s ease;transition:opacity .18s ease,transform .18s ease,-webkit-transform .18s ease;visibility:hidden;z-index:10031}.cc-settings-info-tooltip.is-open{opacity:1;-webkit-transform:translateY(0);transform:translateY(0);visibility:visible}.cc-settings-info-tooltip-body{background-color:#242424;border-radius:6px;-webkit-box-shadow:0 4px 15px rgba(0,0,0,.2);box-shadow:0 4px 15px rgba(0,0,0,.2);color:#fff;font-size:11px;font-weight:500;line-height:1.4;max-width:240px;padding:8px 12px;position:relative;text-align:left;white-space:pre-wrap;width:-webkit-max-content;width:-moz-max-content;width:max-content}.cc-settings-info-tooltip-arrow{border-color:#242424 transparent transparent;border-style:solid;border-width:5px 5px 0;left:20px;position:absolute;top:100%;-webkit-transform:translateX(-50%);transform:translateX(-50%)}.cc-ratings-progress{background:#f9f9f9;border:1px solid #e4e4e4;border-radius:6px;margin:0;padding:8px}.cc-ratings-progress-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between;-webkit-box-align:start;-ms-flex-align:start;align-items:flex-start;color:#555;font-size:11px;gap:10px;margin-bottom:6px}#cc-ratings-progress-label{-webkit-box-flex:1;-ms-flex:1;flex:1;line-height:1.3;min-height:2.6em;min-width:0}#cc-ratings-progress-count{-webkit-box-flex:0;-ms-flex:0 0 auto;flex:0 0 auto;white-space:nowrap}.cc-ratings-progress-track{background:#e6e6e6;border-radius:999px;height:8px;overflow:hidden;width:100%}.cc-ratings-progress-bar{background:-webkit-gradient(linear,left top,right top,from(#aa2c16),to(#d13b1f));background:linear-gradient(90deg,#aa2c16,#d13b1f);border-radius:999px;height:100%;-webkit-transition:width .25s ease;transition:width .25s ease;width:0}.cc-ratings-progress-actions{display:-webkit-box;display:-ms-flexbox;display:flex;margin-top:6px;-webkit-box-pack:end;-ms-flex-pack:end;justify-content:flex-end}.cc-ratings-cancel-link{background:transparent;border:0;border-radius:4px;color:#7a7a7a;cursor:pointer;font-size:11px;padding:2px 6px;text-decoration:none;-webkit-transition:background-color .15s ease,color .15s ease;transition:background-color .15s ease,color .15s ease}.cc-ratings-cancel-link:hover{background:rgba(0,0,0,.06);color:#444}.cc-maint-actions{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:6px;min-height:23px}.cc-dev-only{display:none!important}body.cc-dev-mode-active .cc-maint-actions.cc-dev-only{display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;margin-bottom:6px}#cc-maint-dev-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;min-width:74px;text-align:center}#cc-maint-dev-btn:active,#cc-maint-dev-btn:hover{-webkit-transform:none;transform:none}.cc-version-info-overlay{background:rgba(0,0,0,.36);display:none;inset:0;position:fixed;z-index:10030;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);-webkit-box-sizing:border-box;box-sizing:border-box;justify-content:center;overscroll-behavior:contain;padding:16px}.cc-version-info-overlay.is-open{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-version-info-modal{background:#fff;border-radius:10px;-webkit-box-shadow:0 20px 45px rgba(0,0,0,.25);box-shadow:0 20px 45px rgba(0,0,0,.25);color:#222;display:grid;grid-template-rows:auto minmax(0,1fr);max-height:min(86vh,920px);overflow:hidden;width:min(850px,100%)}.cc-version-info-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;border-bottom:1px solid #ececec;justify-content:space-between;padding:12px 14px}.cc-version-info-head.is-title-hidden{-webkit-box-pack:end;-ms-flex-pack:end;border-bottom:0;justify-content:flex-end;padding-bottom:0}.cc-version-info-title-wrap{min-width:0}.cc-version-info-head h3{font-size:14px;font-weight:700;margin:0}.cc-version-info-close{background:transparent;border:0;border-radius:7px;color:#666;cursor:pointer;font-size:20px;height:28px;line-height:1;width:28px}.cc-version-info-close:hover{background:#f1f1f1;color:#222}.cc-version-info-body{font-size:13px;line-height:1.7;overflow:auto;overscroll-behavior:contain;padding:18px 20px}.cc-version-info-modal.is-whats-new-modal .cc-version-info-body{padding-top:10px}.cc-version-info-foot{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:end;-ms-flex-pack:end;border-top:1px solid #efefef;justify-content:flex-end;margin-top:0;padding:10px 14px 14px}.cc-version-info-meta{display:grid;gap:12px;margin-bottom:22px}.cc-version-info-key{color:#666;font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase}.cc-version-info-value{color:#222;font-size:14px;min-width:0}.cc-version-info-meta-cards{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:12px}.cc-version-info-card{min-width:150px;-webkit-box-flex:1;background:#fafafa;border:1px solid #ececec;border-radius:10px;-ms-flex:1 1 150px;flex:1 1 150px;padding:10px 12px}.cc-version-info-card .cc-version-info-value{font-size:19px;font-weight:700;line-height:1.2;margin-top:4px}.cc-version-info-status-row{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;min-height:20px}.cc-version-shortcuts{margin:0 0 22px}.cc-version-shortcuts-list{display:grid;gap:8px}.cc-version-shortcut-item{display:grid;gap:10px 14px;grid-template-columns:minmax(180px,auto) minmax(0,1fr);-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-bottom:1px solid #efefef;padding:8px 0}.cc-version-shortcut-item:last-child{border-bottom:0;padding-bottom:0}.cc-version-shortcut-keys{color:#444;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px}.cc-version-shortcut-keys,.cc-version-shortcut-keys kbd{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-version-shortcut-keys kbd{-webkit-box-pack:center;-ms-flex-pack:center;background:#fff;border:solid #d6d6d6;border-radius:7px;border-width:1px 1px 2px;-webkit-box-shadow:inset 0 -1px 0 rgba(0,0,0,.04);box-shadow:inset 0 -1px 0 rgba(0,0,0,.04);color:#222;font-family:inherit;font-size:12px;font-weight:700;justify-content:center;line-height:1;min-width:32px;padding:3px 8px}.cc-version-shortcut-text{color:#444;line-height:1.5}.cc-version-info-section-title{color:#222;font-size:15px;font-weight:700;margin:0 0 14px}.cc-version-info-empty,.cc-version-info-loading{color:#666;margin:0 0 12px}.cc-version-info-warning{background:#fff6e8;border:1px solid #f0d2a8;border-radius:10px;color:#8a5a14;margin:0 0 12px;padding:10px 12px}.cc-version-info-status{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;font-weight:600;gap:6px}.cc-version-info-status-dot{background:#8f8f8f;border-radius:999px;height:8px;width:8px}.cc-version-info-status.is-update .cc-version-info-status-dot{background:#aa2c16}.cc-version-changelog-section+.cc-version-changelog-section{border-top:1px solid #e7e7e7;margin-top:28px;padding-top:28px}.cc-version-changelog-section{padding:2px 0 0}.cc-version-update-summary{margin-bottom:22px}.cc-version-update-title{color:#202020;font-size:20px;font-weight:700;line-height:1.25;margin:0 0 10px}.cc-version-update-text{color:#555;font-size:14px;margin:0}.cc-version-markdown-heading-version{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline;border-bottom:1px solid #e8e8e8;gap:10px;margin:0 0 14px;padding-bottom:10px}.cc-version-markdown-version{color:#202020;font-size:20px;font-weight:700}.cc-version-markdown-date{color:#8a8a8a;font-size:14px;font-weight:400}.cc-version-markdown-kind-item-icon{height:16px;width:16px;-webkit-box-flex:0;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-ms-flex:0 0 16px;flex:0 0 16px;margin-top:.15em;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center}.cc-version-markdown-kind-item.is-new .cc-version-markdown-kind-item-icon,.cc-version-markdown-list>li.is-new{position:relative}.cc-version-markdown-kind-item.is-new .cc-version-markdown-kind-item-icon:after,.cc-version-markdown-list>li.is-new:after{background:rgba(186,3,5,.6);border-radius:50%;content:\"\";height:4px;left:19px;position:absolute;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%);width:4px}.cc-version-markdown-list>li.is-new:after{left:-8px;top:.65em}.cc-version-markdown-kind-item-icon svg{display:block;height:16px;width:16px}.cc-version-markdown-kind-list{list-style:none;margin:0 0 12px;padding:0}.cc-version-markdown-kind-item{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:start;-ms-flex-align:start;align-items:flex-start;color:#333;gap:10px}.cc-version-markdown-kind-item+.cc-version-markdown-kind-item{margin-top:8px}.cc-version-markdown-kind-item.is-added .cc-version-markdown-kind-item-icon{color:#2ba24c}.cc-version-markdown-kind-item.is-changed .cc-version-markdown-kind-item-icon{color:#3b78c2}.cc-version-markdown-kind-item.is-development .cc-version-markdown-kind-item-icon{color:#6b7280}.cc-version-markdown-kind-item.is-fixed .cc-version-markdown-kind-item-icon{color:#d98d19}.cc-version-markdown-kind-item-text{min-width:0;padding-top:1px}.cc-version-markdown-heading{color:#202020;line-height:1.3;margin:0 0 12px}.cc-version-markdown-heading-1{font-size:21px}.cc-version-markdown-heading-2{font-size:18px;margin-top:8px}.cc-version-markdown-heading-3,.cc-version-markdown-heading-4{color:#333;font-size:15px}.cc-version-markdown-paragraph{color:#333;margin:0 0 14px}.cc-version-markdown-list{margin:0 0 16px 22px;padding:0}.cc-version-markdown-list li+li{margin-top:8px}.cc-version-markdown-rule{border:0;border-top:1px solid #ececec;margin:14px 0}.cc-version-markdown-pre{background:#f6f6f6;border-radius:8px;margin:0 0 12px;overflow:auto;padding:10px 12px}.cc-version-markdown-heading code,.cc-version-markdown-kind-item-text code,.cc-version-markdown-list code,.cc-version-markdown-paragraph code,.cc-version-markdown-pre code{font-family:Consolas,Courier New,monospace}.cc-version-markdown-heading code,.cc-version-markdown-kind-item-text code,.cc-version-markdown-list code,.cc-version-markdown-paragraph code{background:#fafafa;border:solid #d6d6d6;border-radius:6px;border-width:1px 1px 2px;-webkit-box-shadow:inset 0 -1px 0 rgba(0,0,0,.04);box-shadow:inset 0 -1px 0 rgba(0,0,0,.04);color:#222;display:inline-block;font-size:.86em;font-weight:500;line-height:1.1;margin:0 1px;padding:3px 7px;vertical-align:baseline;white-space:nowrap}.cc-version-info-body a{color:#1f4f8f;text-decoration:none}.cc-version-info-body a:hover{text-decoration:underline}.cc-version-markdown-image{background:#fff;border:1px solid #ececec;border-radius:8px;display:block;height:auto;margin:16px auto 6px;max-width:100%}.cc-version-markdown-paragraph-image{text-align:center}body.cc-version-info-open{overflow:hidden}@media (max-width:768px){.cc-version-info-body{font-size:12.5px;padding:16px}.cc-version-info-meta,.cc-version-info-meta-cards{gap:10px}.cc-version-info-card{min-width:0}.cc-version-shortcut-item{gap:6px;grid-template-columns:1fr}.cc-version-changelog-section{padding:2px 0 0}.cc-version-markdown-heading-version{-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;-webkit-box-align:start;-ms-flex-align:start;align-items:flex-start;gap:4px}}.cc-ratings-table-overlay{display:none;inset:0;position:fixed;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:rgba(0,0,0,.45);justify-content:center;padding:clamp(16px,2.5vh,40px) 24px;z-index:10010}.cc-ratings-table-overlay.is-open{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-ratings-table-search{border:1px solid #d8d8d8;border-radius:8px;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:12px;height:34px;line-height:34px;margin:0!important;padding:0 10px;width:min(440px,100%)}.cc-ratings-table-modal{background:#fff;border-radius:10px;-webkit-box-shadow:0 16px 42px rgba(0,0,0,.28);box-shadow:0 16px 42px rgba(0,0,0,.28);display:-webkit-box;display:-ms-flexbox;display:flex;height:100%;overflow:hidden;width:min(1080px,100%);-webkit-box-orient:vertical;-webkit-box-direction:normal;color:#222;-ms-flex-direction:column;flex-direction:column;font-size:13px;line-height:1.4}.cc-ratings-table-overlay .cc-ratings-table-modal :where(button,input,label,tr,th,td){background:none;border:0;-webkit-box-sizing:border-box;box-sizing:border-box;color:inherit;font:inherit;height:auto;letter-spacing:normal;margin:0;min-width:0;opacity:1;padding:0;text-transform:none;-webkit-transition:none;transition:none}.cc-ratings-table-modal:focus{outline:0}.cc-ratings-table-modal :is(button,input,a):focus-visible{outline:2px solid #1f4f8f;outline-offset:1px}.cc-ratings-table-modal .cc-ratings-table-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-bottom:1px solid #e6e6e6;gap:10px;padding:8px 18px}.cc-ratings-table-modal .cc-ratings-table-head h3{font-size:16px;margin:0 12px 0 0;white-space:nowrap}.cc-ratings-table-modal .cc-ratings-scope-toggle{background:#eef0f2;border-radius:8px;display:-webkit-box;display:-ms-flexbox;display:flex;gap:2px;margin:0 auto;padding:3px}.cc-ratings-table-modal .cc-ratings-scope-toggle button{border-radius:6px;color:#595959;font-weight:600;padding:4px 14px;white-space:nowrap}.cc-ratings-table-modal .cc-ratings-scope-toggle button:hover{color:#111}.cc-ratings-table-modal .cc-ratings-scope-toggle button.is-active{background:#fff;-webkit-box-shadow:0 1px 4px rgba(0,0,0,.15);box-shadow:0 1px 4px rgba(0,0,0,.15);color:#222}.cc-ratings-table-modal .cc-ratings-scope-toggle button[data-scope=direct].is-active{background:#aa2c16;color:#fff}.cc-ratings-table-modal .cc-ratings-scope-toggle button[data-scope=computed].is-active{background:#000;color:#fff}.cc-ratings-table-modal .cc-ratings-scope-toggle .cc-ratings-scope-dev-btn{font-style:italic}.cc-ratings-table-modal .cc-ratings-scope-toggle [hidden]{display:none}.cc-ratings-table-modal .cc-ratings-table-close{background:none;border:0;border-radius:6px;color:#666;font-size:24px;height:32px;line-height:1;padding:0;width:32px}.cc-ratings-table-modal .cc-ratings-table-close:hover{background:#f1f1f1;color:#222}.cc-ratings-table-modal .cc-rt-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:#fff;border:1px solid #d3d3d3;border-radius:6px;color:#222;font-size:13px;font-weight:400;gap:7px;height:32px;padding:0 11px;white-space:nowrap}.cc-ratings-table-modal .cc-rt-btn:disabled{cursor:default;opacity:.5}.cc-ratings-table-modal .cc-rt-btn.is-active{background:#fdf4f2;border-color:#aa2c16;color:#aa2c16;font-weight:600}.cc-ratings-table-modal .cc-rt-btn[aria-expanded=true]{background:#aa2c16;border-color:#aa2c16;color:#fff}@media (hover:hover){.cc-ratings-table-modal .cc-rt-btn:hover:enabled{background:#aa2c16;border-color:#aa2c16;color:#fff}}.cc-ratings-table-modal .cc-rt-toolbar{display:-webkit-box;display:-ms-flexbox;display:flex;gap:8px;padding:10px 18px 6px;position:relative;z-index:3}.cc-ratings-table-modal .cc-rt-search{-webkit-box-flex:1;display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex:1;flex:1;min-width:0}.cc-ratings-table-modal .cc-rt-search-input{-webkit-box-flex:1;background:#fff;border:1px solid #d3d3d3;border-radius:6px 0 0 6px;border-right:0;color:#222;-ms-flex:1;flex:1;font-size:13px;height:32px;min-width:0;padding:0 10px}.cc-ratings-table-modal .cc-rt-search-input:focus{border-color:#d3d3d3;outline:0}.cc-ratings-table-modal .cc-rt-search:has(.cc-rt-search-input:focus){border-radius:6px;outline:2px solid #1f4f8f;outline-offset:-1px}.cc-ratings-table-modal .cc-rt-search .cc-rt-btn{border-radius:0 6px 6px 0}.cc-ratings-table-modal .cc-rt-drop{position:relative}.cc-ratings-table-modal .cc-rt-drop[data-drop=fields]{-webkit-box-flex:0;-ms-flex:0 0 122px;flex:0 0 122px}.cc-ratings-table-modal .cc-rt-drop[data-drop=types]{-webkit-box-flex:0;-ms-flex:0 0 82px;flex:0 0 82px}.cc-ratings-table-modal .cc-rt-drop[data-drop=ratings]{-webkit-box-flex:0;-ms-flex:0 0 134px;flex:0 0 134px}.cc-ratings-table-modal .cc-rt-drop[data-drop=reviews]{-webkit-box-flex:0;-ms-flex:0 0 110px;flex:0 0 110px}.cc-ratings-table-modal .cc-rt-drop[data-drop=year]{-webkit-box-flex:0;-ms-flex:0 0 104px;flex:0 0 104px}.cc-ratings-table-modal .cc-rt-drop[data-drop=date]{-webkit-box-flex:0;-ms-flex:0 0 122px;flex:0 0 122px}.cc-ratings-table-modal .cc-rt-drop>.cc-rt-btn{width:100%;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between}.cc-ratings-table-modal .cc-rt-drop>.cc-rt-btn:after{content:\"▾\"}.cc-ratings-table-modal .cc-rt-drop>.cc-rt-btn[aria-expanded=true]:after{content:\"▴\"}.cc-ratings-table-modal .cc-rt-menu{background:#fff;border:1px solid #cfcfcf;border-radius:8px;-webkit-box-shadow:0 8px 24px rgba(0,0,0,.2);box-shadow:0 8px 24px rgba(0,0,0,.2);-webkit-box-sizing:border-box;box-sizing:border-box;min-width:180px;overflow:auto;padding:7px;position:absolute;right:0;top:calc(100% + 5px)}.cc-ratings-table-modal .cc-rt-menu[hidden]{display:none}.cc-ratings-table-modal .cc-rt-menu label{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-radius:5px;cursor:pointer;gap:8px;margin:0;padding:5px 7px;white-space:nowrap}.cc-ratings-table-modal .cc-rt-menu label:hover{background:#f4f4f4}.cc-ratings-table-modal .cc-rt-menu input[type=checkbox]{-webkit-box-flex:0;accent-color:#aa2c16;-ms-flex:0 0 auto;flex:0 0 auto;height:14px;top:0;width:14px}.cc-ratings-table-modal .cc-rt-menu i{color:#707070;-webkit-font-feature-settings:\"tnum\";font-feature-settings:\"tnum\";font-size:12px;font-style:normal;font-variant-numeric:tabular-nums;margin-left:auto;padding-left:12px}.cc-ratings-table-modal .cc-rt-drop[data-drop=ratings] label span{color:#b8321d;letter-spacing:1px}.cc-ratings-table-modal .cc-rt-drop[data-drop=ratings] label:last-child span{color:#000;letter-spacing:0}.cc-ratings-table-modal .cc-rt-drop:is([data-drop=year],[data-drop=date]) .cc-rt-menu{padding:13px;width:320px}.cc-ratings-table-modal .cc-rt-drop[data-drop=date] .cc-rt-menu{width:380px}.cc-ratings-table-modal .cc-rt-menu p{color:#666;font-size:12px;margin:9px 0 6px}.cc-ratings-table-modal .cc-rt-range{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:8px}.cc-ratings-table-modal .cc-rt-range>*{-webkit-box-flex:1;-ms-flex:1;flex:1}.cc-ratings-table-modal .cc-rt-range>span:not([class]){-webkit-box-flex:0;-ms-flex:none;flex:none}.cc-ratings-table-modal .cc-rt-range input{background:#fff;border:1px solid #d3d3d3;border-radius:5px;color:#222;font-size:13px;height:32px;padding:0 8px;width:100%}.cc-ratings-table-modal .cc-rt-range input:invalid:not(:focus){background:#fdf4f2;border-color:#aa2c16}.cc-ratings-table-modal .cc-rt-date{position:relative}.cc-ratings-table-modal .cc-rt-date svg{color:#666;pointer-events:none;position:absolute;right:9px;top:9px}.cc-ratings-table-modal .cc-rt-date input[type=date]{cursor:pointer;opacity:0;padding:0;position:absolute;right:0;width:32px}.cc-ratings-table-modal .cc-rt-date input[type=date]::-webkit-calendar-picker-indicator{cursor:pointer;height:auto;inset:0;position:absolute;width:auto}.cc-ratings-table-modal .cc-rt-quick{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}.cc-ratings-table-modal [data-drop=date] .cc-rt-quick{grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}.cc-ratings-table-modal .cc-rt-quick button{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;-ms-flex-wrap:wrap;flex-wrap:wrap;justify-content:space-between;-ms-flex-line-pack:center;align-content:center;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline;background:#fff;border:1px solid #d3d3d3;border-radius:5px;color:#222;font-size:13px;font-weight:400;padding:3px 6px}.cc-ratings-table-modal .cc-rt-quick button:hover{border-color:#999}.cc-ratings-table-modal .cc-rt-quick i{padding-left:6px}.cc-ratings-table-modal .cc-rt-quick button.is-active,.cc-ratings-table-modal .cc-rt-quick button.is-active i{background:#aa2c16;border-color:#aa2c16;color:#fff}.cc-ratings-table-modal .cc-rt-status{-ms-flex-align:center;gap:14px;min-height:48px;padding:0 18px 6px}.cc-ratings-table-modal .cc-rt-chips,.cc-ratings-table-modal .cc-rt-status{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;align-items:center}.cc-ratings-table-modal .cc-rt-chips{-webkit-box-flex:1;-ms-flex:1;flex:1;-ms-flex-wrap:wrap;flex-wrap:wrap;-ms-flex-align:center;gap:6px}.cc-ratings-table-modal .cc-rt-chip{background:#efefef;border:0;border-radius:12px;color:#222;font-size:12px;font-weight:400;padding:2px 9px}.cc-ratings-table-modal .cc-rt-chip:hover{background:#e2e2e2}.cc-ratings-table-modal .cc-rt-chip b{color:#aa2c16;margin-left:7px}.cc-ratings-table-modal .cc-rt-clear{background:none;border:0;color:#1f4f8f;font-size:12px;font-weight:400;padding:2px 4px}.cc-ratings-table-modal .cc-rt-clear:hover{text-decoration:underline}.cc-ratings-table-modal .cc-rt-error{color:#aa2c16;font-weight:600}.cc-ratings-table-modal .cc-rt-summary{color:#595959;min-width:176px;white-space:nowrap}.cc-ratings-table-modal .cc-rt-summary b{color:#222}.cc-ratings-table-modal .cc-rt-histogram{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-item-align:start;align-self:flex-start;color:#707070;-webkit-font-feature-settings:\"tnum\";font-feature-settings:\"tnum\";font-size:10px;font-variant-numeric:tabular-nums;line-height:12px}.cc-ratings-table-modal .cc-rt-histogram button{position:relative;-webkit-box-flex:0;-ms-flex:none;flex:none;height:48px;padding-top:12px;width:13px}.cc-ratings-table-modal .cc-rt-histogram button:disabled{cursor:default}.cc-ratings-table-modal .cc-rt-histogram b{color:#111;font-size:11px;left:50%;position:absolute;top:0;-webkit-transform:translateX(-50%);transform:translateX(-50%);visibility:hidden}.cc-ratings-table-modal .cc-rt-histogram button:hover b{visibility:visible}.cc-ratings-table-modal .cc-rt-histogram span{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:end;-ms-flex-align:end;align-items:flex-end;border-bottom:1px solid #ddd;height:24px;padding:0 1px}.cc-ratings-table-modal .cc-rt-histogram i{background:#b8321d;border-radius:2px 2px 0 0;width:100%}.cc-ratings-table-modal .cc-rt-histogram button:first-child i{background:#000}.cc-ratings-table-modal .cc-rt-histogram.is-filtered button:not(.is-active):not(:hover) i{opacity:.3}.cc-ratings-table-modal .cc-rt-histogram small{display:block;font-size:inherit;height:12px}.cc-ratings-table-modal .cc-rt-histogram .is-active small{color:#aa2c16;font-weight:700}.cc-ratings-table-modal .cc-ratings-table-wrap{-webkit-box-flex:1;-ms-flex:1;flex:1;overflow:auto;scrollbar-gutter:stable}.cc-ratings-table-modal .cc-ratings-table{border-collapse:collapse;margin:0;table-layout:fixed;width:100%}.cc-ratings-table-modal .cc-ratings-table td,.cc-ratings-table-modal .cc-ratings-table th{border-bottom:1px solid #efefef;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:13px;padding:6px 18px;text-align:left;vertical-align:middle}.cc-ratings-table-modal .cc-ratings-table th{background:#f7f7f7;-webkit-box-shadow:inset 0 1px #e6e6e6,inset 0 -1px #e6e6e6;box-shadow:inset 0 1px #e6e6e6,inset 0 -1px #e6e6e6;height:31px;padding-block:0;position:sticky;top:0;z-index:1}.cc-ratings-table-modal .cc-ratings-table th button{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:none;border:0;color:#505050;font-size:12px;font-weight:600;gap:6px;padding:0}.cc-ratings-table-modal .cc-ratings-table th button.is-active,.cc-ratings-table-modal .cc-ratings-table th button:hover{color:#111}.cc-ratings-table-modal .cc-sort-indicator{color:#999;font-size:10px}.cc-ratings-table-modal .cc-ratings-table th button.is-active .cc-sort-indicator{color:#aa2c16}.cc-ratings-table-modal .cc-ratings-table tbody tr:not(.is-empty):hover{background:#fafafa}.cc-ratings-table-modal .cc-ratings-table th:first-child{width:47%}.cc-ratings-table-modal .cc-ratings-table th:nth-child(2){width:17%}.cc-ratings-table-modal .cc-ratings-table th:nth-child(3){width:9%}.cc-ratings-table-modal .cc-ratings-table-name-row{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:8px}.cc-ratings-table-modal .cc-ratings-table-name-link{-webkit-box-flex:1;color:#1f4f8f;-ms-flex:1;flex:1;font-weight:600;text-decoration:none;word-wrap:anywhere}.cc-ratings-table-modal .cc-ratings-table-name-link:hover{text-decoration:underline}.cc-ratings-table-modal .cc-ratings-table-details-btn,.cc-ratings-table-modal .cc-ratings-table-link-icon,.cc-ratings-table-modal .cc-ratings-table-review-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;-webkit-box-flex:0;background:#fff;border:1px solid #dcdcdc;border-radius:5px;-webkit-box-sizing:border-box;box-sizing:border-box;color:#767676;-ms-flex:0 0 auto;flex:0 0 auto;height:22px;padding:0;-webkit-transition:none;transition:none;width:22px}.cc-ratings-table-modal .cc-ratings-table-details-btn:hover,.cc-ratings-table-modal .cc-ratings-table-link-icon:hover,.cc-ratings-table-modal .cc-ratings-table-review-btn:hover{border-color:#999;color:#aa2c16}.cc-ratings-table-modal .cc-ratings-table-type{color:#595959}.cc-ratings-table-modal .cc-ratings-table-date,.cc-ratings-table-modal .cc-ratings-table-rating,.cc-ratings-table-modal .cc-ratings-table-year{-webkit-font-feature-settings:\"tnum\";font-feature-settings:\"tnum\";font-variant-numeric:tabular-nums;white-space:nowrap}.cc-ratings-table-modal .cc-ratings-table-rating{color:#b8321d;letter-spacing:1px}.cc-ratings-table-modal .cc-ratings-table-rating span{color:#dcdcdc}.cc-ratings-table-modal .cc-ratings-table-rating.is-odpad{color:#000;font-weight:700;letter-spacing:0}.cc-ratings-table-modal .cc-ratings-table-rating.is-computed{color:#000}.cc-ratings-table-modal .cc-ratings-table-rating.is-unrated{color:inherit;letter-spacing:0}.cc-ratings-table-modal .cc-ratings-square{-webkit-box-flex:0;border-radius:2px;-ms-flex:0 0 11px;flex:0 0 11px;height:11px}.cc-ratings-table-modal .cc-ratings-square.is-0{background:#333}.cc-ratings-table-modal .cc-ratings-square.is-1{background:#465982}.cc-ratings-table-modal .cc-ratings-square.is-2{background:#5c6f96}.cc-ratings-table-modal .cc-ratings-square.is-3{background:#9a3d2b}.cc-ratings-table-modal .cc-ratings-square.is-4,.cc-ratings-table-modal .cc-ratings-square.is-5{background:#b8321d}.cc-ratings-table-modal .cc-ratings-square.is-unknown{background:#9a9a9a}.cc-ratings-table-modal .cc-ratings-square.is-computed{background:#000}.cc-ratings-table-modal .cc-ratings-table .cc-ratings-table-empty{border:0;color:#666;padding:18px}body.cc-ratings-modal-open{overflow:hidden}.cc-rating-detail-overlay{display:none;inset:0;position:fixed;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:rgba(0,0,0,.32);justify-content:center;padding:20px;z-index:10011}.cc-rating-detail-card,.cc-rating-detail-overlay.is-open{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-rating-detail-card{background:#fff;border-radius:12px;-webkit-box-shadow:0 14px 38px rgba(0,0,0,.24);box-shadow:0 14px 38px rgba(0,0,0,.24);max-height:calc(100vh - 60px);overflow:hidden;width:min(760px,calc(100vw - 32px));-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column}.cc-rating-detail-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;border-bottom:1px solid #ececec;justify-content:space-between;padding:12px 14px}.cc-rating-detail-head h4{font-size:14px;font-weight:700;margin:0}.cc-rating-detail-close{background:transparent;border:0;border-radius:8px;color:#666;cursor:pointer;font-size:24px;height:28px;line-height:1;width:28px}.cc-rating-detail-close:is(:hover,:focus),.cc-ratings-check-close:is(:hover,:focus){background:#f1f1f1;color:#222}.cc-rating-detail-body{overflow:auto;padding:8px 14px 12px}.cc-rating-detail-row{border-bottom:1px solid #f1f1f1;display:grid;gap:10px;grid-template-columns:180px 1fr;padding:8px 0}.cc-rating-detail-key{color:#666;font-size:12px;font-weight:600}.cc-rating-detail-value{color:#222;font-size:12px;white-space:pre-wrap;word-break:break-word}body.cc-menu-open .box-video,body.cc-menu-open .slick-list,body.cc-menu-open .slick-slider{pointer-events:none!important}.cc-sync-modal-overlay{background:rgba(0,0,0,.45);display:-webkit-box;display:-ms-flexbox;display:flex;inset:0;position:fixed;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;opacity:0;pointer-events:none;-webkit-transition:opacity .18s ease,visibility .18s ease;transition:opacity .18s ease,visibility .18s ease;visibility:hidden;z-index:10030}.cc-sync-modal-overlay.visible{opacity:1;pointer-events:auto;-webkit-transition:opacity .18s ease;transition:opacity .18s ease;visibility:visible}.cc-sync-modal{background:#fff;border-radius:10px;-webkit-box-shadow:0 10px 30px rgba(0,0,0,.22);box-shadow:0 10px 30px rgba(0,0,0,.22);max-width:calc(100vw - 30px);padding:14px;width:340px}.cc-sync-modal-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between;-webkit-box-align:center;-ms-flex-align:center;align-items:center;margin-bottom:8px}.cc-sync-modal-head h3{font-size:14px;margin:0}.cc-sync-close{background:transparent;border:0;color:#666;cursor:pointer;font-size:22px;line-height:1}.cc-sync-toggle-row{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;font-size:12px;gap:6px;margin-bottom:10px}.cc-sync-label{color:#333;display:block;font-size:12px;margin-bottom:4px}.cc-sync-input{border:1px solid #d9d9d9;border-radius:6px;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:12px;padding:7px 8px;width:100%}.cc-sync-actions{-webkit-box-pack:end;-ms-flex-pack:end;gap:8px;justify-content:flex-end;margin-top:12px}.cc-lc-modal-overlay,.cc-sync-actions{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-lc-modal-overlay{inset:0;position:fixed;z-index:10032;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:rgba(0,0,0,.42);justify-content:center;opacity:0;padding:14px;pointer-events:none;-webkit-transition:opacity .16s ease,visibility .16s ease;transition:opacity .16s ease,visibility .16s ease;visibility:hidden}.cc-lc-modal-overlay.is-open{opacity:1;pointer-events:auto;-webkit-transition:opacity .16s ease;transition:opacity .16s ease;visibility:visible}.cc-lc-modal{background:#fff;border-radius:10px;-webkit-box-shadow:0 18px 42px rgba(0,0,0,.28);box-shadow:0 18px 42px rgba(0,0,0,.28);display:grid;gap:8px;grid-template-rows:auto auto auto minmax(0,1fr) auto;height:min(80vh,700px);max-height:min(80vh,700px);padding:12px;width:min(720px,calc(100vw - 30px))}.cc-lc-modal-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between}.cc-lc-modal-head h3{font-size:14px;margin:0}.cc-lc-modal-close{background:transparent;border:0;color:#666;cursor:pointer;font-size:22px;line-height:1}.cc-lc-count,.cc-lc-usage{color:#666;font-size:11px}.cc-lc-toolbar{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:10px}.cc-lc-toolbar .cc-ratings-table-search{-webkit-box-flex:1;-ms-flex:1;flex:1;min-width:0}.cc-lc-key small{color:#757575;display:block;font-size:10px}.cc-lc-usage meter{vertical-align:middle;width:120px}.cc-lc-full,.cc-lc-size.is-largest{color:#aa2c16;font-weight:700}.cc-lc-modal-body{border:1px solid #ededed;border-radius:8px;min-height:0;overflow:auto}.cc-lc-table{border-collapse:collapse;table-layout:fixed;width:100%}.cc-lc-table td,.cc-lc-table th{border-bottom:1px solid #f1f1f1;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:11px;padding:7px 8px;vertical-align:middle}.cc-lc-table th{background:#fafafa;position:sticky;text-align:left;top:0}.cc-lc-table td.cc-lc-key,.cc-lc-table th:first-child{width:48%}.cc-lc-table th:nth-child(3){width:64px}.cc-lc-table th:last-child{width:98px}.cc-lc-size{white-space:nowrap}.cc-lc-key,.cc-lc-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-lc-value-content{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:8px;min-width:0}.cc-lc-value-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;-webkit-box-flex:1;-ms-flex:1;flex:1}.cc-lc-value-info{-webkit-box-flex:0;background:#fff;border:1px solid #cfcfcf;border-radius:6px;color:#8a8a8a;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-ms-flex:0 0 auto;flex:0 0 auto;height:22px;width:22px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;cursor:pointer;justify-content:center;line-height:1;padding:0;-webkit-transition:color .15s,background-color .15s,border-color .15s;transition:color .15s,background-color .15s,border-color .15s}.cc-lc-value-info:hover{background:#f3f3f3;border-color:#bcbcbc;color:#aa2c16}.cc-lc-group-row{background:-webkit-gradient(linear,left top,left bottom,from(#fcfcfc),to(#f3f3f3));background:linear-gradient(180deg,#fcfcfc,#f3f3f3);cursor:pointer;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.cc-lc-group-row td{background:transparent;border-bottom-color:#e8e8e8}.cc-lc-group-row:hover td{background:rgba(170,44,22,.05)}.cc-lc-group-key{border-left:3px solid #aa2c16;padding-left:6px!important}.cc-lc-group-toggle{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:transparent;border:0;color:#333;cursor:pointer;font:inherit;font-weight:700;gap:6px;margin:0;padding:0;pointer-events:none}.cc-lc-group-toggle:hover{color:#aa2c16}.cc-lc-group-chevron{color:#888;text-align:center;width:10px}.cc-lc-group-summary{color:#666;font-weight:600}.cc-lc-key-child{padding-left:26px!important}.cc-generic-detail-overlay{z-index:10033}.cc-detail-group{background:#fcfcfc;border:1px solid #ececec;border-radius:10px;margin-bottom:12px;overflow:hidden}.cc-detail-group:last-child{margin-bottom:0}.cc-detail-group-title{background:-webkit-gradient(linear,left top,left bottom,from(#fcfcfc),to(#f3f3f3));background:linear-gradient(180deg,#fcfcfc,#f3f3f3);border-left:3px solid #aa2c16;color:#333;font-size:12px;font-weight:700;letter-spacing:.03em;padding:10px 12px;text-transform:uppercase}.cc-detail-group-title span{color:#666;float:right;font-weight:400;letter-spacing:0;text-transform:none}.cc-detail-group-body{padding:0 12px}.cc-review-text{color:#222;font-size:13px;line-height:1.55;padding:10px 0 12px;word-wrap:anywhere}.cc-rt-review-card{background:-webkit-gradient(linear,left top,left bottom,from(#fff),to(#fff)) bottom /100% 24px no-repeat local,-webkit-gradient(linear,left bottom,left top,from(rgba(0,0,0,.18)),to(transparent)) bottom /100% 14px no-repeat scroll,#fff;background:linear-gradient(#fff,#fff) bottom /100% 24px no-repeat local,linear-gradient(0deg,rgba(0,0,0,.18),transparent) bottom /100% 14px no-repeat scroll,#fff;border:1px solid #ccc;border-radius:8px;-webkit-box-shadow:0 8px 28px rgba(0,0,0,.28);box-shadow:0 8px 28px rgba(0,0,0,.28);-webkit-box-sizing:border-box;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;padding:0 14px;position:fixed;width:min(440px,calc(100vw - 12px));z-index:4}.cc-rt-review-card.is-on-page{text-align:left;z-index:10029}.dark-mode .cc-rt-review-card.is-on-page{background:-webkit-gradient(linear,left top,left bottom,from(#24262c),to(#24262c)) bottom /100% 24px no-repeat local,-webkit-gradient(linear,left bottom,left top,from(rgba(0,0,0,.6)),to(transparent)) bottom /100% 14px no-repeat scroll,#24262c;background:linear-gradient(#24262c,#24262c) bottom /100% 24px no-repeat local,linear-gradient(0deg,rgba(0,0,0,.6),transparent) bottom /100% 14px no-repeat scroll,#24262c;border-color:#46484f;-webkit-box-shadow:0 8px 28px rgba(0,0,0,.6);box-shadow:0 8px 28px rgba(0,0,0,.6)}.dark-mode .is-on-page .cc-rt-review-head{background:#24262c;border-color:#46484f;color:#a0a0a0}.dark-mode .is-on-page .cc-rt-review-head strong{color:#fff}.dark-mode .is-on-page .cc-rt-review-head a:hover,.dark-mode .is-on-page .cc-rt-review-rating{color:#e64646}.dark-mode .is-on-page .cc-rt-review-rating.is-dark{color:#c4c4c4}.dark-mode .is-on-page .cc-rt-review-rating span{color:#5a5c63}.dark-mode .is-on-page .cc-review-text{color:#d0d0d0}.cc-rt-review-card[hidden]{display:none}.cc-rt-review-head{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;position:sticky;top:0;-webkit-box-pack:justify;-ms-flex-pack:justify;background:#fff;border-bottom:1px solid #ececec;color:#666;font-size:12px;gap:3px 10px;justify-content:space-between;padding:10px 0 8px}.cc-rt-review-head strong{color:#222;font-size:13px;margin-right:4px}.cc-rt-review-card .cc-rt-review-head a{color:inherit}.cc-rt-review-card .cc-rt-review-head a:hover{color:#b8321d}.cc-rt-review-card .cc-rt-review-head .cc-rt-review-edit{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;margin:-6px -8px -6px 0;padding:6px 8px;vertical-align:middle}article.my-review{scroll-margin-top:90px}.cc-rt-review-film{-webkit-box-flex:1;-ms-flex:1 1 120px;flex:1 1 120px}.cc-rt-review-rating{color:#b8321d;letter-spacing:1px;white-space:nowrap}.cc-rt-review-rating.is-dark{color:#000;letter-spacing:0}.cc-rt-review-rating span{color:#dcdcdc}.cc-detail-group-body .cc-rating-detail-row:last-child{border-bottom:0}.cc-lc-table-empty{color:#757575;padding:10px;text-align:center}.cc-lc-modal-actions{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:end;-ms-flex-pack:end;gap:6px;justify-content:flex-end}.cc-lc-modal-body::-webkit-scrollbar,.cc-ratings-table-wrap::-webkit-scrollbar,.cc-version-info-body::-webkit-scrollbar{height:8px;width:8px}.cc-lc-modal-body::-webkit-scrollbar-track,.cc-ratings-table-wrap::-webkit-scrollbar-track,.cc-version-info-body::-webkit-scrollbar-track{background:transparent}.cc-lc-modal-body::-webkit-scrollbar-thumb,.cc-ratings-table-wrap::-webkit-scrollbar-thumb,.cc-version-info-body::-webkit-scrollbar-thumb{background:#ccc;border-radius:10px}.cc-lc-modal-body::-webkit-scrollbar-thumb:hover,.cc-ratings-table-wrap::-webkit-scrollbar-thumb:hover,.cc-version-info-body::-webkit-scrollbar-thumb:hover{background:#a8a8a8}.cc-pill-input-container{background:#fff;border:1px solid #d4d4d4;border-radius:6px;-webkit-box-sizing:border-box;box-sizing:border-box;cursor:text;display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px;min-height:32px;padding:5px 6px;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-pill-input-container.is-disabled{background:#f5f5f5;cursor:not-allowed}.cc-pills{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px}.cc-pill{background:#aa2c16;border-radius:4px;color:#fff;font-size:12px;font-weight:600;line-height:1.2;padding:4px 8px}.cc-pill,.cc-pill-remove{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-pill-remove{cursor:pointer;font-size:16px;margin-left:6px;opacity:.7;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;line-height:1;-webkit-transform:translateY(-1px);transform:translateY(-1px)}.cc-pill-remove:hover{opacity:1}.cc-pill-input-container input{border:none!important;margin:0!important;outline:none!important;padding:0!important;-webkit-box-flex:1;background:transparent;color:#444;-ms-flex:1;flex:1;font-size:12px;min-width:80px}.cc-pill-input-container input:disabled{cursor:not-allowed}.cc-select-compact{-moz-appearance:none;appearance:none;-webkit-appearance:none;background-color:#fff;background-image:url('data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"%23777777\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg>');background-position:right 6px center;background-repeat:no-repeat;border:1px solid #d4d4d4;border-radius:5px;color:#444;cursor:pointer;font-family:inherit;font-size:11px;height:22px;outline:none;padding:0 20px 0 6px;-webkit-transition:border-color .15s ease,-webkit-box-shadow .15s ease;transition:border-color .15s ease,-webkit-box-shadow .15s ease;transition:border-color .15s ease,box-shadow .15s ease;transition:border-color .15s ease,box-shadow .15s ease,-webkit-box-shadow .15s ease}.cc-select-compact:focus,.cc-select-compact:hover{border-color:#bcbcbc}.cc-select-compact:focus{border-color:#aa2c16;-webkit-box-shadow:0 0 0 2px rgba(170,44,22,.15);box-shadow:0 0 0 2px rgba(170,44,22,.15)}.cc-setting-sub.is-disabled .cc-select-compact{background-color:#f5f5f5;cursor:not-allowed}.cc-requires-login{cursor:not-allowed!important;filter:url('data:image/svg+xml;charset=utf-8,<svg xmlns=\"http://www.w3.org/2000/svg\"><filter id=\"filter\"><feColorMatrix type=\"matrix\" color-interpolation-filters=\"sRGB\" values=\"0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0\" /></filter></svg>#filter');-webkit-filter:grayscale(100%);filter:grayscale(100%);opacity:.5}.cc-setting-group.cc-requires-login *,.cc-setting-row.cc-requires-login *{pointer-events:none}.cc-badge.cc-requires-login,.cc-button.cc-requires-login,.cc-sync-icon-btn.cc-requires-login{pointer-events:auto}.cc-badges-pill{border-radius:6px;-webkit-box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);margin-right:4px;overflow:hidden}.cc-badges-pill,.cc-badges-pill .cc-badge{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-badges-pill .cc-badge{border-radius:0;-webkit-box-sizing:border-box;box-sizing:border-box;font-size:11.2px;font-size:.7rem;height:auto;line-height:1.4;margin:0;padding:2px 6px}.cc-badges-pill .cc-badge-black{border-left:1px solid hsla(0,0%,100%,.25)}.cc-ml-auto{margin-left:auto}.cc-own-rating{margin-left:8px;vertical-align:middle;-webkit-box-align:center;-ms-flex-align:center;align-items:center;line-height:1}.cc-own-rating,.cc-review-icon{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex}.cc-review-icon{color:#555;cursor:pointer;margin-left:4px;-webkit-transform:translateY(0);transform:translateY(0)}.star-rating:has(>.cc-review-icon.is-beside){position:relative}.star-rating>.cc-review-icon.is-beside{left:100%;position:absolute;top:50%;-webkit-transform:translateY(calc(-50% - 1px));transform:translateY(calc(-50% - 1px))}.cc-review-icon path{fill:rgba(186,3,5,.16)}.cc-review-icon:hover{color:#ba0305}td.star-rating-only{white-space:nowrap}.cc-review-icon:first-child{margin-left:0}.dark-mode .cc-review-icon{color:#aaa}.dark-mode .cc-review-icon path{fill:rgba(230,70,70,.35)}.dark-mode .cc-review-icon:hover{color:#e64646}.video-slider .cc-review-icon{color:#ddd}.video-slider .cc-review-icon path{fill:rgba(186,3,5,.45)}@media (pointer:coarse){.cc-review-icon:after{bottom:-9px;content:\"\";left:-4px;position:absolute;right:-9px;top:-9px}.cc-own-rating-inline .cc-review-icon:after{bottom:-4px;top:-4px}}.cc-own-rating-inline{display:inline;white-space:nowrap}.cc-own-rating-inline>.cc-own-rating{margin-left:0}.cc-own-rating-foreign-profile,span.comment .cc-own-rating{background:rgba(0,0,0,.065) padding-box;border:1px solid transparent;border-radius:10px;-webkit-box-sizing:border-box;box-sizing:border-box;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;height:20px;margin-right:3px;overflow:hidden;padding:0 5px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;vertical-align:middle}.article-news-content.article-content-justify li .cc-own-rating,.article-news-content.article-content-justify li .cc-own-rating-foreign-profile,.article-news-content.article-content-justify p .cc-own-rating,.article-news-content.article-content-justify p .cc-own-rating-foreign-profile,.diary-post p .cc-own-rating,.diary-post p .cc-own-rating-foreign-profile,.favorite-users-ratings .article-content-reviewtext li .cc-own-rating,.favorite-users-ratings .article-content-reviewtext li .cc-own-rating-foreign-profile,.favorite-users-ratings .article-content-reviewtext p .cc-own-rating,.favorite-users-ratings .article-content-reviewtext p .cc-own-rating-foreign-profile,article.article-forum .article-content.article-content-icons li .cc-own-rating,article.article-forum .article-content.article-content-icons li .cc-own-rating-foreign-profile,article.article-forum .article-content.article-content-icons p .cc-own-rating,article.article-forum .article-content.article-content-icons p .cc-own-rating-foreign-profile,span.comment .cc-own-rating,span.comment .cc-own-rating-foreign-profile{margin-top:-3px}.dark-mode .cc-own-rating-foreign-profile,.dark-mode span.comment .cc-own-rating{background-color:hsla(0,0%,100%,.11)}div.plot-full .cc-own-rating,div.plot-preview .cc-own-rating{margin-top:-4px}.cc-own-rating-computed .stars:before{color:#d2d2d2}.cc-own-rating-computed-count{color:#7b7b7b;font-size:9px;line-height:1;margin-left:3px;top:-.4em;vertical-align:super}h3.film-title-inline .cc-own-rating{margin-top:-10px;-webkit-transform:translateY(-1px);transform:translateY(-1px)}.box-photo-film h3.film-title-inline .cc-own-rating{margin-top:-2px}.cc-my-rating-cell,.cc-my-rating-col{text-align:left;width:64px}.cc-my-rating-cell{white-space:nowrap}.cc-compare-ratings-table{width:calc(100% + 24px)}.article-header{padding-top:2px}.cc-gallery-size-host{position:relative}.cc-gallery-size-links{bottom:8px;display:none;position:absolute;right:8px;-webkit-box-orient:vertical;-webkit-box-direction:normal;-ms-flex-direction:column;flex-direction:column;-webkit-box-align:end;-ms-flex-align:end;align-items:flex-end;gap:4px;z-index:11}.cc-gallery-size-host:focus-within .cc-gallery-size-links,.cc-gallery-size-host:hover .cc-gallery-size-links,.cc-gallery-size-links.is-visible,.cc-gallery-size-links:hover{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-gallery-size-link{background-color:hsla(0,100%,98%,.82);border-radius:5px;color:#222;display:inline-block;font-size:11px;font-weight:700;line-height:1.2;min-width:48px;padding:2px 6px;text-align:center;text-decoration:none}.cc-gallery-size-link:hover{text-decoration:underline}.cc-link-icon{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;height:16px;justify-content:center;line-height:1;-webkit-transform:translateY(-1px);transform:translateY(-1px);vertical-align:middle;width:16px}.cc-link-icon-italic{-webkit-transform:translateY(-1.5px);transform:translateY(-1.5px)}.cc-link-icon-inline{display:inline;vertical-align:baseline}.cc-link-icon-inline-after,.cc-link-icon-inline-before{white-space:nowrap}.cc-link-icon-inline>a.cc-link-icon-target{white-space:normal}.cc-link-icon-before{margin-right:4px}.cc-link-icon-after{margin-left:4px;margin-right:0}.cc-link-icon svg{display:block;height:100%;width:100%}.cc-hover-preview{left:0;opacity:0;pointer-events:none;position:fixed;top:0;-webkit-transform:translateY(2px);transform:translateY(2px);-webkit-transition:opacity .12s ease,-webkit-transform .12s ease;transition:opacity .12s ease,-webkit-transform .12s ease;transition:opacity .12s ease,transform .12s ease;transition:opacity .12s ease,transform .12s ease,-webkit-transform .12s ease;z-index:10030}.cc-hover-preview.is-visible{opacity:1;pointer-events:auto;-webkit-transform:translateY(0);transform:translateY(0)}.cc-hover-preview-loading{height:16px;left:0;opacity:0;pointer-events:none;position:fixed;top:0;-webkit-transform:scale(.85);transform:scale(.85);-webkit-transition:opacity .12s ease,-webkit-transform .12s ease;transition:opacity .12s ease,-webkit-transform .12s ease;transition:opacity .12s ease,transform .12s ease;transition:opacity .12s ease,transform .12s ease,-webkit-transform .12s ease;width:16px;z-index:10040}.cc-hover-preview-loading.is-visible{opacity:1;-webkit-transform:scale(1);transform:scale(1)}.cc-hover-preview-loading-dot{-webkit-animation:cc-hover-preview-spin .7s linear infinite;animation:cc-hover-preview-spin .7s linear infinite;background:hsla(0,0%,100%,.82);border:2px solid rgba(186,3,5,.18);border-radius:50%;border-top-color:#ba0305;-webkit-box-sizing:border-box;box-sizing:border-box;display:block;height:100%;width:100%}@-webkit-keyframes cc-hover-preview-spin{0%{-webkit-transform:rotate(0deg);transform:rotate(0deg)}to{-webkit-transform:rotate(1turn);transform:rotate(1turn)}}@keyframes cc-hover-preview-spin{0%{-webkit-transform:rotate(0deg);transform:rotate(0deg)}to{-webkit-transform:rotate(1turn);transform:rotate(1turn)}}.cc-hover-preview.is-frozen .cc-hover-preview-card:not(:has(.cc-hover-preview-top))>.cc-hover-preview-title,.cc-hover-preview.is-frozen .cc-hover-preview-top{cursor:-webkit-grab;cursor:grab;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.cc-hover-preview-corner-btn{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:#fff;border:1px solid hsla(0,0%,50%,.45);border-radius:50%;-webkit-box-shadow:0 1px 4px rgba(0,0,0,.25);box-shadow:0 1px 4px rgba(0,0,0,.25);color:#555;cursor:pointer;font-size:14px;height:22px;justify-content:center;left:-8px;line-height:17px;padding:0;position:absolute;text-align:center;top:-8px;width:22px;z-index:2}.cc-hover-preview-corner-btn:focus{background:#fff;color:#555}.cc-hover-preview-corner-btn:hover{background:#ba0305;border-color:#ba0305;color:#fff}.cc-hover-preview-hint{background:rgba(40,40,40,.86);border-radius:6px;color:#fff;font-size:11px;line-height:1.35;margin-top:4px;max-width:230px;padding:3px 7px;width:-webkit-fit-content;width:-moz-fit-content;width:fit-content}.cc-hover-preview-hint kbd{border:1px solid hsla(0,0%,100%,.5);border-radius:3px;font-family:inherit;font-size:10px;padding:0 3px}.cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-card:not(:has(.cc-hover-preview-top))>.cc-hover-preview-title,.cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-top{cursor:-webkit-grabbing;cursor:grabbing}.cc-hover-preview-card{background:hsla(0,0%,98%,.98);border:1px solid hsla(0,0%,50%,.35);border-radius:10px;-webkit-box-shadow:0 8px 20px rgba(0,0,0,.2);box-shadow:0 8px 20px rgba(0,0,0,.2);overflow:hidden;position:relative;width:188px}.cc-hover-preview-card.is-film{width:230px}.cc-hover-preview-card.is-review{width:320px}.cc-hover-preview-card.is-review.is-expanded{max-width:min(640px,calc(100vw - 24px));width:640px}.cc-hover-preview-top{background:hsla(0,0%,98%,.98);border-bottom:1px solid rgba(0,0,0,.06);padding:6px 8px 4px}.cc-hover-preview-image{background-color:#fafafa;display:block;height:210px;-o-object-fit:contain;object-fit:contain;-o-object-position:center center;object-position:center center;width:100%}.cc-hover-preview-card.is-film .cc-hover-preview-image{border-radius:4px;height:286px;margin:6px auto 0;width:calc(100% - 12px)}.cc-hover-preview-card.is-user .cc-hover-preview-image{border-radius:6px;height:165px;margin:4px auto 0;-o-object-fit:cover;object-fit:cover;width:124px}.cc-hover-preview-image.empty-image{background-image:url(https://static.pmgstatic.com/assets/images/39d04896278fe3eb71998df70adadd40/empty-image.svg);background-position:50%;background-repeat:no-repeat;background-size:contain}.cc-hover-preview-card.is-film .cc-hover-preview-image.empty-image{background-color:#c4c4c4}.cc-hover-preview-title{color:#303030;display:-webkit-box;display:-ms-flexbox;display:flex;font-size:12px;font-weight:600;line-height:1.2;padding:8px 8px 9px;text-align:center;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;gap:4px;justify-content:center;white-space:normal}.cc-hover-preview-card.is-film .cc-hover-preview-title{padding-inline:28px;padding-top:12px;position:relative}.cc-hover-preview-title-flag{height:auto;width:14px;-webkit-box-flex:0;-ms-flex:0 0 auto;flex:0 0 auto}.cc-hover-preview-meta{background:hsla(0,0%,98%,.92);border-top:1px solid rgba(0,0,0,.06);padding:0 8px 9px}.cc-hover-preview-line{color:#434343;font-size:11px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:normal}.cc-hover-preview-line+.cc-hover-preview-line{margin-top:2px}.cc-hover-preview-line.is-primary{color:#2f2f2f;font-size:12px;font-weight:600;line-height:1.4}.cc-hover-preview-inline-note{color:#666;font-size:11px;font-weight:500}.cc-hover-preview-line.is-center{text-align:center}.cc-hover-preview-line.is-rating{color:#ba0305;font-size:16px;font-weight:700;text-align:center}.cc-hover-preview-line.is-user-points{font-size:15px}.cc-hover-preview-label-strong{color:#3c3c3c;font-weight:700}.cc-hover-preview-line.is-strong{color:#303030;font-size:11px;font-weight:600}.cc-hover-preview-line.is-muted{color:#5b5b5b}.cc-hover-preview-line.is-small{font-size:10px}.cc-hover-preview-links{-ms-flex-pack:distribute;border-top:1px solid rgba(0,0,0,.08);justify-content:space-around;margin-top:7px;padding-top:4px}.cc-hover-preview-links,.cc-hover-preview-links a{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-hover-preview-links a{-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-radius:6px;color:#777;gap:3px;padding:5px 8px}.cc-hover-preview-links span{color:#999;font-size:10px;line-height:16px}.cc-hover-preview-links a:hover span{color:inherit}.cc-hover-preview-links a:hover{background:rgba(0,0,0,.05);color:#ba0305}.cc-hover-preview-review-header{-webkit-box-pack:justify;-ms-flex-pack:justify;gap:10px;justify-content:space-between;min-height:20px}.cc-hover-preview-review-author-wrap,.cc-hover-preview-review-header{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center}.cc-hover-preview-review-author-wrap{gap:8px;min-width:0;-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto}.cc-hover-preview-review-author-wrap .cc-hover-preview-line{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-hover-preview-review-date{color:#666;font-size:11px;margin-left:auto;text-align:right}.cc-hover-preview-review-date,.cc-hover-preview-review-stars{white-space:nowrap;-webkit-box-flex:0;-ms-flex:0 0 auto;flex:0 0 auto}.cc-hover-preview-review-stars{font-size:14px;letter-spacing:.03em;line-height:1}.cc-hover-preview-review-stars .is-filled{color:#ba0305}.cc-hover-preview-review-stars .is-empty{color:#c6b5a3}.cc-hover-preview-review-stars.is-trash{color:#ba0305;font-size:12px;font-weight:700}.cc-hover-preview-review-body{color:#353535;font-size:12px;line-height:1.45;white-space:normal}.cc-hover-preview-review-body.is-compact{display:-webkit-box;-webkit-line-clamp:6;line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}.cc-hover-preview-review-body.is-compact a,.cc-hover-preview-review-body.is-compact b,.cc-hover-preview-review-body.is-compact em,.cc-hover-preview-review-body.is-compact i,.cc-hover-preview-review-body.is-compact strong{display:inline}.cc-hover-preview-review-body.is-full{max-height:min(52vh,620px);overflow:auto;padding-right:4px}.cc-hover-preview-review-body blockquote,.cc-hover-preview-review-body div,.cc-hover-preview-review-body ol,.cc-hover-preview-review-body p,.cc-hover-preview-review-body ul{margin:0}.cc-hover-preview-review-body blockquote+p,.cc-hover-preview-review-body div+div,.cc-hover-preview-review-body div+p,.cc-hover-preview-review-body ol+p,.cc-hover-preview-review-body p+blockquote,.cc-hover-preview-review-body p+div,.cc-hover-preview-review-body p+ol,.cc-hover-preview-review-body p+p,.cc-hover-preview-review-body p+ul,.cc-hover-preview-review-body ul+p{margin-top:8px}.cc-hover-preview-review-body blockquote{border-left:2px solid rgba(186,3,5,.24);color:#575757;padding-left:8px}.cc-hover-preview-label{color:#2f2f2f;font-weight:600}.cc-hover-preview-clamp-2{display:-webkit-inline-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;max-width:100%;overflow:hidden;vertical-align:top}.cc-hover-preview-link{color:#8f1f12;text-decoration:none}.cc-hover-preview-link:hover{text-decoration:underline}.cc-hover-preview-poster-nav{background:rgba(186,3,5,.92);border:none;border-radius:50%;color:#fff;cursor:pointer;display:none;font-size:0;height:24px;line-height:1;position:absolute;top:-16px;width:24px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center;padding:0}.cc-hover-preview-poster-nav i{font-size:12px;line-height:1}.cc-hover-preview.is-frozen .cc-hover-preview-poster-nav{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex}.cc-hover-preview-poster-nav.is-prev{left:8px}.cc-hover-preview-poster-nav.is-next{right:8px}.cc-hover-preview-poster-index{background:hsla(0,0%,98%,.96);border-radius:8px;color:#707070;display:none;font-size:10px;font-weight:500;left:50%;padding:0 4px;position:absolute;top:-10px;-webkit-transform:translateX(-50%);transform:translateX(-50%)}.cc-hover-preview.is-frozen .cc-hover-preview-poster-index{display:inline-block}.cc-hover-preview-divider.is-subtle{margin-bottom:6px;margin-top:6px;width:48%}.cc-hover-preview-secondary{z-index:10031}.cc-hover-preview-divider{background:rgba(0,0,0,.09);height:1px;margin:5px auto 4px;width:58%}.cc-hover-preview-stats{-webkit-box-pack:justify;-ms-flex-pack:justify;gap:10px;justify-content:space-between}.cc-hover-preview-stat,.cc-hover-preview-stats{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline}.cc-hover-preview-stat{gap:4px;min-width:0}.cc-hover-preview-stat.is-primary{color:#ba0305;font-weight:700}.cc-hover-preview-stat.is-secondary{color:#5b5b5b}.cc-hover-preview-stat.is-wide{margin:0 auto}.cc-hover-preview-stat-value{font-size:14px;font-weight:700;line-height:1}.cc-hover-preview-stat-label{font-size:11px;line-height:1.1;white-space:nowrap}.cc-hover-preview-line.is-photo{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline;color:#505050;font-weight:600;gap:6px;min-width:0}.cc-hover-preview-line.is-photo:before{content:\"🎬\";line-height:1;margin-right:2px}.cc-hover-preview-line.is-photo.is-copyright:before{content:\"©\";font-weight:700}.cc-hover-preview-photo-source{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-hover-preview-line.is-photo.is-movie{color:#ba0305}.cc-hover-preview-line.is-photo.is-movie .cc-hover-preview-photo-source{line-height:1;white-space:nowrap}.cc-hover-preview-line.is-photo.is-copyright{color:#4c4c4c}.cc-hover-preview-line.is-photo.is-copyright .cc-hover-preview-photo-source{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;text-overflow:clip;white-space:normal;-webkit-box-orient:vertical}nav.tab-nav.cc-show-all-tabs{padding-right:0!important}nav.tab-nav.cc-show-all-tabs .tab-nav-list{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between;-webkit-box-align:center;-ms-flex-align:center;align-items:center;list-style:none;margin:0;padding:0;width:100%}nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-nav-item{-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto;min-width:0;top:-4px}nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-nav-item.active{top:0}nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link{display:block;overflow:hidden;padding:0 5px;text-align:center;text-overflow:ellipsis;white-space:nowrap}.cc-hide-panel-btn,.cc-hide-video-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background-color:#ba0305;border:none;border-radius:4px;-webkit-box-sizing:border-box;box-sizing:border-box;color:#fff!important;cursor:pointer;font-size:10px;font-weight:700;justify-content:center;line-height:1;opacity:0;padding:3px 8px;text-transform:uppercase;-webkit-transition:opacity .2s ease,background-color .2s ease;transition:opacity .2s ease,background-color .2s ease}.cc-hide-panel-btn:hover,.cc-hide-video-btn:hover{background-color:#8b0204}.cc-hide-panel-btn:focus-visible,.cc-hide-video-btn:focus-visible{opacity:1;outline:2px solid #000;outline-offset:2px}@media (hover:none){.cc-hide-panel-btn,.cc-hide-video-btn{opacity:1}.cc-hide-panel-btn{margin-left:6px;padding:3px 5px}}.box-header:hover .cc-hide-panel-btn,.cc-home-banner:hover .cc-hide-video-btn,.cc-home-side:hover .cc-hide-panel-btn,.updated-box-banner-mobile:hover .cc-hide-panel-btn,.updated-box-banner:hover .cc-hide-panel-btn,.updated-box-header:hover .cc-hide-panel-btn,.updated-box-homepage-video:hover .cc-hide-video-btn{opacity:1}.cc-hide-panel-btn{margin-left:12px;-webkit-transform:translateY(-2px);transform:translateY(-2px);vertical-align:middle}.cc-hide-panel-btn.cc-home-edit-btn{margin-left:5px}.row-fixheight-first>.column-30 h2{white-space:nowrap}.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn{background-color:rgba(0,0,0,.3);margin-left:6px;padding:3px 5px}.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn.cc-home-edit-btn{margin-left:3px}.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn:hover{background-color:rgba(0,0,0,.55)}.cc-hide-video-btn.cc-home-edit-btn{left:120px}.cc-home-edit .cc-hide-panel-btn,.cc-home-edit .cc-hide-video-btn{display:none}.cc-hide-video-btn{-webkit-box-shadow:0 2px 8px rgba(0,0,0,.3);box-shadow:0 2px 8px rgba(0,0,0,.3);left:10px;position:absolute;top:10px;z-index:10000}.updated-box--homepage-csfd-cinema .updated-box-header p{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;overflow:visible!important;position:relative;z-index:10}.updated-box--homepage-csfd-cinema .cc-hide-panel-btn{-webkit-box-shadow:0 1px 4px rgba(0,0,0,.15);box-shadow:0 1px 4px rgba(0,0,0,.15);-webkit-transform:translateY(0);transform:translateY(0)}.cc-home-grid{display:grid;grid-auto-flow:row dense;grid-template-columns:repeat(10,minmax(0,1fr));margin-left:-8px;margin-right:-8px;position:relative}.cc-home-grid:after,.cc-home-grid:before,.cc-home-grid>.row:after,.cc-home-grid>.row:before{display:none}.cc-home-grid>.row,.cc-home-grid>.updated-box-group,.main-homepage.cc-home-grid>.row-fixheight-first>.column-30{display:contents}.cc-home-grid>*,.cc-home-grid>.row>*,.cc-home-grid>.updated-box-group>*{grid-column:1/-1;min-width:0}.main-homepage.cc-home-grid>.row>.column{float:none;margin-bottom:16px;width:auto}.main-homepage.cc-home-grid>.row>.column-half{grid-column:span 5}.main-homepage.cc-home-grid>.row:not(.row-fixheight-first)>.column>.updated-box:first-child{margin-bottom:0;min-height:100%}.main-homepage.cc-home-grid>.updated-box-group>.updated-box{border:1px solid hsla(0,0%,50%,.25);border-radius:8px;margin:0 8px 16px;overflow:hidden}.main-homepage.cc-home-grid .hp-image-box{margin-bottom:0}.main-homepage.cc-home-grid .cc-home-side{margin:0 8px 16px!important;min-width:0}.cc-home-edit .cc-home-unit{height:150px!important;min-height:0!important;overflow:hidden;position:relative}.cc-home-edit .cc-home-unit[data-cc-rows=\"2\"]{height:316px!important}.cc-home-edit .cc-home-unit .updated-box-header,.cc-home-ghost .updated-box-header{visibility:hidden}.cc-home-edit .cc-home-unnamed{display:none!important}.cc-home-edit{padding-bottom:130px}.cc-home-cover{border:1px solid #c4c4c4;border-radius:8px;bottom:0;-webkit-box-sizing:border-box;box-sizing:border-box;cursor:-webkit-grab;cursor:grab;left:8px;overflow:hidden;position:absolute;right:8px;top:0;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none;z-index:20}.cc-home-ghost>.cc-home-cover,.cc-home-side>.cc-home-cover,.updated-box-group>.cc-home-unit>.cc-home-cover{bottom:0;left:0;right:0;top:0}.cc-home-cover-header{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:#ebebeb;-webkit-box-sizing:border-box;box-sizing:border-box;color:#1a1a1a;font-size:15px;font-weight:600;gap:6px;height:44px;padding:0 6px}.cc-home-cover-header span{-webkit-box-flex:1;-ms-flex:1;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dark-mode .cc-home-cover{border-color:#555}.dark-mode .cc-home-cover-header{background:#2b2b2b;color:#e0e0e0}.cc-home-cover button{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-flex:0;-ms-flex:none;flex:none;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:none;border:0;border-radius:6px;color:#555;cursor:pointer;height:32px;justify-content:center;padding:0;width:32px}.dark-mode .cc-home-cover button{color:#bbb}.cc-home-cover button:focus,.cc-home-cover button:hover,.dark-mode .cc-home-cover button:focus,.dark-mode .cc-home-cover button:hover{background:none;color:#ba0305}.cc-home-cover button:focus-visible,.cc-home-edit-bar button:focus-visible,.cc-home-width:focus-visible{outline:2px solid #ba0305;outline-offset:1px}.cc-home-cover .cc-home-handle{cursor:-webkit-grab;cursor:grab;-ms-touch-action:none;touch-action:none}.cc-home-edit .cc-home-unit.is-slot>*{opacity:0!important}.cc-home-edit .cc-home-unit.is-slot{background:none;border-color:transparent}.cc-home-edit .cc-home-unit.is-slot:after{background:rgba(186,3,5,.07);border:2px dashed #ba0305;border-radius:8px;bottom:0;-webkit-box-sizing:border-box;box-sizing:border-box;content:\"\";display:block;left:8px;pointer-events:none;position:absolute;right:8px;top:0}.cc-home-edit .cc-home-side.is-slot:after,.cc-home-edit .updated-box-group>.cc-home-unit.is-slot:after{left:0;right:0}.cc-home-ghost{background:#f7f7f7;border-radius:8px;-webkit-box-shadow:0 10px 30px rgba(0,0,0,.35);box-shadow:0 10px 30px rgba(0,0,0,.35);left:0;opacity:.95;overflow:hidden;pointer-events:none;position:fixed;top:0;z-index:10060}.dark-mode .cc-home-ghost{background:#212121}.cc-home-ghost .cc-home-handle{color:#ba0305}.cc-home-width{display:-webkit-box;display:-ms-flexbox;display:flex;position:absolute;z-index:25;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:none;border:0;color:#555;cursor:ew-resize;justify-content:center;min-width:0;padding:0;-ms-touch-action:none;touch-action:none;-webkit-transform:translateX(-50%);transform:translateX(-50%);width:28px}.cc-home-width.is-wide{-webkit-transform:translateX(-100%);transform:translateX(-100%)}.cc-home-width:before{background:currentColor;bottom:0;content:\"\";left:50%;margin-left:-1px;opacity:.45;position:absolute;top:0;width:2px}.cc-home-width svg{position:relative;-webkit-box-flex:0;background:#fff;border:1px solid;border-radius:50%;-ms-flex:none;flex:none;height:28px;padding:4px;width:28px}.dark-mode .cc-home-width{color:#bbb}.dark-mode .cc-home-width svg{background:#2b2b2b}.cc-home-width:focus,.cc-home-width:hover,.dark-mode .cc-home-width:focus,.dark-mode .cc-home-width:hover{background:none;color:#ba0305}.cc-home-edit-bar{background:#333;border-radius:16px;bottom:16px;-webkit-box-shadow:0 4px 18px rgba(0,0,0,.35);box-shadow:0 4px 18px rgba(0,0,0,.35);-webkit-box-sizing:border-box;box-sizing:border-box;color:#fff;font-size:13px;left:50%;max-width:min(900px,calc(100vw - 16px));padding:9px 14px;position:fixed;-webkit-transform:translateX(-50%);transform:translateX(-50%);z-index:10005}.cc-home-edit-actions{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;gap:9px;justify-content:center}.cc-home-drawer{margin-bottom:10px}.cc-home-drawer.is-collapsed .cc-home-cards,.cc-home-drawer[hidden]{display:none}.cc-home-has-drawer .cc-home-edit-bar{border-radius:0;bottom:0;left:0;max-width:none;right:0;-webkit-transform:none;transform:none}.cc-home-has-drawer.cc-home-edit{padding-bottom:260px}.cc-home-drawer-header{-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;gap:16px;justify-content:space-between}.cc-home-cards,.cc-home-drawer-header{display:-webkit-box;display:-ms-flexbox;display:flex}.cc-home-cards{gap:12px;margin-top:8px;overflow-x:auto;padding-bottom:6px;scrollbar-color:#888 transparent;scrollbar-width:thin}.cc-home-card{position:relative;-webkit-box-flex:0;background:#f7f7f7;border-radius:8px;color:#1a1a1a;-ms-flex:none;flex:none;height:128px;overflow:hidden;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none;width:232px}.cc-home-card.is-draggable{cursor:-webkit-grab;cursor:grab}.cc-home-card.is-lifted{opacity:.35}.cc-home-card-header{display:-webkit-box;display:-ms-flexbox;display:flex;left:0;position:absolute;right:0;top:0;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:#ebebeb;-webkit-box-sizing:border-box;box-sizing:border-box;font-weight:600;height:36px;padding:0 4px 0 10px}.cc-home-card-header span{-webkit-box-flex:1;-ms-flex:1;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cc-home-banner{position:relative}.cc-home-zoom{background:#f7f7f7;border-radius:8px;-webkit-box-shadow:0 10px 40px rgba(0,0,0,.5);box-shadow:0 10px 40px rgba(0,0,0,.5);overflow:hidden;pointer-events:none;position:fixed;z-index:10060}.cc-home-zoom>*{-webkit-transform-origin:0 0;transform-origin:0 0}.dark-mode .cc-home-zoom{background:#212121}.cc-home-card-content{pointer-events:none;-webkit-transform-origin:0 0;transform-origin:0 0}.cc-home-card-content.is-empty{color:#777;font-size:12px;padding:50px 10px 0}.dark-mode .cc-home-card{background:#212121;color:#e0e0e0}.dark-mode .cc-home-card-header{background:#2b2b2b}.cc-home-edit-bar button{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-flex:0;-ms-flex:none;flex:none;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:none;border:1px solid hsla(0,0%,100%,.45);border-radius:14px;color:#fff;cursor:pointer;font-size:13px;font-weight:600;gap:6px;height:28px;line-height:26px;padding:0 12px;text-transform:none;white-space:nowrap}.cc-home-edit-bar button svg{height:16px;width:16px}.cc-home-edit-bar .cc-home-drawer-header button{border-color:transparent;padding:0 4px}.cc-home-drawer.is-collapsed [data-cc-home-collapse] svg{-webkit-transform:rotate(180deg);transform:rotate(180deg)}.cc-home-edit-bar button:focus,.cc-home-edit-bar button:hover{background:hsla(0,0%,100%,.14);border-color:#fff;color:#fff}.cc-home-edit-bar .cc-home-card button{width:30px;-webkit-box-pack:center;-ms-flex-pack:center;border:0;color:#ba0305;justify-content:center;padding:0}.cc-home-edit-bar .cc-home-card button svg{height:20px;width:20px}.cc-home-edit-bar .cc-home-card .cc-home-card-zoom{color:#666;cursor:-webkit-zoom-in;cursor:zoom-in}.dark-mode .cc-home-edit-bar .cc-home-card .cc-home-card-zoom{color:#bbb}.cc-home-edit-bar .cc-home-card .cc-home-card-zoom:hover{color:#ba0305}.cc-home-edit-bar button.is-primary{background:#ba0305;border-color:#ba0305}.cc-home-edit-bar button.is-primary:hover{background:#8b0204}.cc-home-edit-bar button:disabled{background:none;border-color:hsla(0,0%,100%,.45);cursor:default;opacity:.4}.cc-home-live{-webkit-clip-path:inset(50%);clip-path:inset(50%);height:1px;overflow:hidden;position:absolute;width:1px}@media screen and (max-width:750px){.main-homepage.cc-home-grid{margin-left:-4px;margin-right:-4px;padding-left:0;padding-right:0}.main-homepage.cc-home-grid>.row>.column-half{grid-column:1/-1}.main-homepage.cc-home-grid>.updated-box{margin-left:8px;margin-right:8px}.cc-home-edit .main-homepage{scroll-margin-top:90px}.cc-home-cover button{height:44px;width:44px}.cc-home-edit-hint{display:none}}body:not(.cc-panels-feature-enabled) .cc-hide-panel-btn,body:not(.cc-panels-feature-enabled) .cc-hide-video-btn{display:none!important}.discussion-list .td-title{width:90%!important}.discussion-list .td-info{text-align:right;white-space:nowrap;width:30%!important}.film-title-ellipsis .cc-own-rating,.film-title-ellipsis .cc-own-rating-foreign-profile{margin-top:0;-ms-flex-item-align:center;align-self:center}header.article-header>h3>span.cc-own-rating-foreign-profile{margin-left:15px;margin-top:-6px}.cc-compare-ratings-table:has(.cc-my-rating-cell :is(.cc-review-icon,.cc-own-rating-computed-count)) .cc-my-rating-cell.star-rating-only{width:88px}:is(.cc-compare-ratings-table,h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile{background:none;border:0;display:inline-block;height:auto;isolation:isolate;line-height:inherit;margin:0;overflow:visible;padding:0;position:relative;-webkit-transform:none;transform:none;vertical-align:baseline}h3.film-title-inline .film-title-info .cc-own-rating-foreign-profile{margin-left:7px}h3.film-title-inline .film-title-info>:has(+.cc-own-rating-foreign-profile){margin-right:7px}:is(.cc-compare-ratings-table,h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:has(>.cc-review-icon){padding-right:17px}:is(.cc-compare-ratings-table,h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile>.cc-review-icon{position:absolute;right:0;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%)}:is(.cc-compare-ratings-table,h3.film-title-inline .film-title-info) .cc-own-rating-computed-count{line-height:calc(var(--font-size-default)*1.5);margin:0;position:static;vertical-align:top}@media (max-width:480px){.cc-my-rating-cell .cc-own-rating-foreign-profile:has(>.cc-review-icon) .cc-own-rating-computed-count{display:none}}:is(.cc-compare-ratings-table,h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:not(.star-rating):after{content:\"\\200b\"}:is(.cc-compare-ratings-table,h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:before{background:rgba(0,0,0,.065);border-radius:9px;content:\"\";height:18px;inset:50% -7px auto;position:absolute;-webkit-transform:translateY(-50%);transform:translateY(-50%);z-index:-1}.dark-mode :is(.cc-compare-ratings-table,h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile{background:none}.dark-mode :is(.cc-compare-ratings-table,h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:before{background:hsla(0,0%,100%,.11)}.time-rating{display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;-webkit-box-align:center!important;-ms-flex-align:center!important;align-items:center!important;white-space:nowrap!important}.time-rating .cc-own-rating{line-height:1;margin-left:6px}.box-item:has(.time-rating .cc-own-rating),:not(.program)>.program-item:has(.cc-own-rating){display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;-webkit-box-align:start!important;-ms-flex-align:start!important;align-items:flex-start!important}.box-item:has(.time-rating .cc-own-rating) .time-rating,:not(.program)>.program-item:has(.cc-own-rating)>.time-rating{float:none!important;width:auto!important;-ms-flex-negative:0!important;flex-shrink:0!important;padding-right:12px!important}.box-item:has(.time-rating .cc-own-rating) .inner,:not(.program)>.program-item:has(.cc-own-rating)>.inner{margin-left:0!important;-webkit-box-flex:1!important;-ms-flex-positive:1!important;flex-grow:1!important;min-width:0!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav{padding-right:0!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list{display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;-ms-flex-wrap:nowrap!important;flex-wrap:nowrap!important;-webkit-box-pack:justify!important;-ms-flex-pack:justify!important;justify-content:space-between!important;overflow:hidden!important;width:100%!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list .tab-nav-item,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list .tab-nav-item,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-nav-item{display:block!important;opacity:1!important;visibility:visible!important;-webkit-box-flex:1!important;-ms-flex:1 1 auto!important;flex:1 1 auto!important;min-width:0!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list .tab-link,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list .tab-link,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-link{display:block!important;overflow:hidden!important;padding-left:4px!important;padding-right:4px!important;text-align:center!important;text-overflow:ellipsis!important;white-space:nowrap!important}@media (max-width:650px){body.cc-show-all-tabs-enabled .creator nav.tab-nav,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav{height:auto!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list{-ms-flex-wrap:wrap!important;flex-wrap:wrap!important;height:auto!important}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list .tab-nav-item,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list .tab-nav-item,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-nav-item{-webkit-box-flex:1!important;-ms-flex:1 0 auto!important;flex:1 0 auto!important}}body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-more,body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-more,body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-more{display:none!important}body.cc-revert-star-style section.others-rating .star-rating .stars{direction:rtl}body.cc-revert-star-style section.others-rating .star-rating .stars:before{direction:ltr}body.cc-revert-star-style section.others-rating .star-rating .stars.trash{direction:ltr;text-align:right}body.cc-revert-star-style section.others-rating .star-rating .stars:after{display:none!important}body.cc-revert-star-style section.others-rating .star-rating .stars.stars-half{direction:ltr;display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex}body.cc-revert-star-style section.others-rating .star-rating .stars .star-half{-webkit-box-ordinal-group:0;-ms-flex-order:-1;order:-1;-webkit-transform:scaleX(-1);transform:scaleX(-1)}.box-footer-post.cc-review-draft-footer{display:-webkit-box!important;display:-ms-flexbox!important;display:flex!important;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:10px}.cc-review-draft-status{color:#8a8a8a;font-size:12px;line-height:1.4;margin-left:auto;text-align:right;-webkit-transition:color .2s ease;transition:color .2s ease;white-space:nowrap}.cc-review-draft-status.is-saving{color:#c89b3c}.cc-review-draft-status.is-saved{color:#2e9e5b}.cc-review-draft-banner-row{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:8px 10px}.cc-review-draft-banner-row+.cc-review-draft-banner-row{margin-top:8px}.cc-review-draft-banner{background:#fcf7e8;border:1px solid #e3d4a8;border-left:3px solid #d8b54a;border-radius:8px;color:#4a4334;font-size:13px;margin:0 0 10px;padding:10px 12px}.cc-review-draft-banner.is-restored{background:#f0f9f2;border-color:#bfe0c6 #bfe0c6 #bfe0c6 #2e9e5b;color:#2c5d3c}.cc-review-draft-banner-icon{font-size:15px;line-height:1}.cc-review-draft-banner-text{-webkit-box-flex:1;-ms-flex:1 1 auto;flex:1 1 auto;min-width:160px}.cc-review-draft-banner-age{font-weight:600}.cc-review-draft-banner-actions{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px}.cc-review-draft-btn{background:#fff;border:1px solid #cdbf94;border-radius:6px;color:#4a4334;cursor:pointer;font-size:12px;line-height:1.3;padding:4px 10px;-webkit-transition:background .15s ease,border-color .15s ease,color .15s ease;transition:background .15s ease,border-color .15s ease,color .15s ease}.cc-review-draft-btn:focus,.cc-review-draft-btn:hover{background:#f3ead0;color:#4a4334}.cc-review-draft-btn-primary{background:#d8b54a;border-color:#c89b3c;color:#3a3320;font-weight:600}.cc-review-draft-btn-primary:focus,.cc-review-draft-btn-primary:hover{background:#c89b3c;color:#3a3320}.cc-review-draft-btn-ghost{background:transparent;border-color:transparent;color:#8a8a8a}.cc-review-draft-btn-ghost:focus,.cc-review-draft-btn-ghost:hover{background:rgba(0,0,0,.06);color:#6a6a6a}.cc-post-permalink{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;justify-content:center}body.cc-hide-film-action-collection #snippet--actionLinkCollection,body.cc-hide-film-action-fanclub #snippet--actionLinkFanclub,body.cc-hide-film-action-lists .action-panel-item:has(>a[href*=\"modal=filmList\"]),body.cc-hide-film-action-review .action-panel-item:has(>a[href*=\"#open-review-form\"]),body.cc-hide-film-action-watchlist .action-panel-item:has(>a[href*=\"modal=watchlist\"]){display:none!important}.cc-hide-reviewer-btn{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;background:none;border:0;color:#999;cursor:pointer;height:auto;line-height:1;margin-left:6px;opacity:0;padding:2px;vertical-align:middle}.article-header-review:hover .cc-hide-reviewer-btn,.cc-hide-reviewer-btn:focus-visible{opacity:1}.cc-hide-reviewer-btn:focus,.cc-hide-reviewer-btn:hover{background:none;color:#aa2c16}.cc-hide-reviewer-btn:focus-visible{outline:2px solid #aa2c16}@media (hover:none){.cc-hide-reviewer-btn{opacity:1;padding:6px}}.cc-mobile-rating-note{clear:both;color:#777;font-size:12px;padding:6px 8px;text-align:center}.cc-no-ad{min-height:0!important}.cc-no-ad>.cc-ad-column,.cc-profile-no-ad :is(.user-tab-rating>.row>.column-20,.last-ratings>.row>.column-300){display:none!important}.cc-no-ad>.column:not(.cc-ad-column),.cc-profile-no-ad :is(.user-tab-rating>.row>.column-80,.last-ratings>.row>.column-minus-300){float:none!important;margin-right:0!important;max-width:none!important;padding-right:6px!important;width:100%!important}tr.cc-md-hidden{display:none}tr.cc-md-hidden-preview{opacity:.5}.cc-md-btn,.cc-md-toggle{background:none;border:0;color:#999;cursor:pointer;font:inherit;padding:0 4px}.cc-md-btn{margin-left:6px;opacity:0}.cc-md-btn:focus-visible,tr.cc-md-hidden-preview .cc-md-btn,tr:focus-within .cc-md-btn,tr:hover .cc-md-btn{opacity:1}@media (hover:none){.cc-md-btn{opacity:1}}.cc-md-toggle:focus-visible{outline:2px solid #aa2c16}.cc-md-btn:focus,.cc-md-toggle:focus{background:none;color:#999}.cc-md-btn:hover,.cc-md-toggle:hover{background:none;color:#aa2c16}.cc-md-toggle{font-size:11px;font-weight:400;margin-left:8px}body.cc-creator-one-line .updated-box-table td.name{max-width:0;width:100%}body.cc-creator-one-line .updated-box-table td.rating,body.cc-creator-one-line .updated-box-table td.year{white-space:nowrap}body.cc-creator-one-line .updated-box-table td.name .film-title-inline{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:baseline;-ms-flex-align:baseline;align-items:baseline;min-width:0;white-space:nowrap}body.cc-creator-one-line .updated-box-table td.name .film-title-inline>*{-webkit-box-flex:0;-ms-flex:none;flex:none}body.cc-creator-one-line .updated-box-table td.name .film-title-inline>a.film-title-name{-webkit-box-flex:0;-ms-flex:0 1 auto;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.cc-version-info-modal:has(.cc-activity-log){height:min(86vh,920px)}.cc-activity-log-actions{background:#fff;border-bottom:1px solid #eee;display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;margin-top:-18px;padding-bottom:10px;padding-top:18px;position:sticky;top:-18px;z-index:1;-webkit-box-align:center;-ms-flex-align:center;align-items:center;gap:8px;margin-bottom:8px}.cc-activity-log-note{color:#777;font-size:11px;margin-left:auto}.cc-activity-log-list{font-family:ui-monospace,Consolas,monospace;font-size:12px;list-style:none;margin:0;padding:0}.cc-activity-log-row{border-bottom:1px solid #eee;display:grid;gap:8px;grid-template-columns:-webkit-max-content 56px 64px 1fr;grid-template-columns:max-content 56px 64px 1fr;padding:3px 0}.cc-activity-log-row.is-error .cc-activity-log-level,.cc-activity-log-row.is-error .cc-activity-log-msg{color:#aa2c16}.cc-activity-log-row.is-warn .cc-activity-log-level{color:#b36b00}.cc-activity-log-area,.cc-activity-log-level,.cc-activity-log-time{color:#777}.cc-activity-log-msg{min-width:0;word-wrap:anywhere}.cc-activity-log-empty{color:#777}.cc-activity-log-filter{background:#fff;border:1px solid #ccc;border-radius:4px;font-size:12px;padding:3px 6px}.cc-activity-log-hint{color:#777;font-size:11px;margin:0 0 8px}.cc-activity-log-row.is-debug .cc-activity-log-msg{color:#777}@media (max-width:520px){.cc-activity-log-row{grid-template-columns:auto auto 1fr}.cc-activity-log-msg,.cc-activity-log-time{grid-column:1/-1}}article.article-forum:target{-webkit-animation:cc-post-target-flash 2.4s ease-out 1;animation:cc-post-target-flash 2.4s ease-out 1;background:rgba(186,0,5,.07);-webkit-box-shadow:inset 4px 0 0 #ba0005;box-shadow:inset 4px 0 0 #ba0005;-webkit-box-shadow:inset 4px 0 0 #aa2c16;box-shadow:inset 4px 0 0 #aa2c16}@-webkit-keyframes cc-post-target-flash{0%{background:rgba(186,0,5,.28)}to{background:rgba(186,0,5,.07)}}@keyframes cc-post-target-flash{0%{background:rgba(186,0,5,.28)}to{background:rgba(186,0,5,.07)}}@media (prefers-reduced-motion:reduce){article.article-forum:target{-webkit-animation:none;animation:none}}.cc-ratings-check-alert{display:-webkit-inline-box;display:-ms-inline-flexbox;display:inline-flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:center;-ms-flex-pack:center;background:#aa2c16;border-radius:50%;-webkit-box-shadow:0 0 0 2px #fff;box-shadow:0 0 0 2px #fff;color:#fff;font-size:11px;font-weight:800;height:16px;justify-content:center;line-height:1;margin-left:6px;width:16px}.cc-ratings-check-btn .cc-ratings-check-alert{margin-left:0}.cc-ratings-check-alert[hidden]{display:none}.cc-sync-modal-overlay.cc-ratings-check-overlay{z-index:10050}.cc-sync-modal.cc-ratings-check-modal{display:-webkit-box;display:-ms-flexbox;display:flex;max-height:90vh;max-width:95vw;width:760px;-webkit-box-orient:vertical;-webkit-box-direction:normal;border-radius:12px;-ms-flex-direction:column;flex-direction:column;padding:18px}.cc-ratings-check-head{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between;-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-bottom:1px solid #eee;margin-bottom:12px;padding-bottom:12px}.cc-ratings-check-head h3{color:#aa2c16;font-size:16px;margin:0}.cc-ratings-check-close{background:transparent;border:0;color:#666;cursor:pointer;font-size:24px;line-height:1}.cc-ratings-check-body{color:#333;font-size:13px;min-height:0;overflow-y:auto}.cc-ratings-check-stats{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px;margin-bottom:10px}.cc-ratings-check-stats span{background:#f5f5f5;border-radius:6px;font-size:12px;padding:4px 8px}.cc-ratings-check-note,.cc-ratings-check-status{line-height:1.5;margin:0 0 10px}.cc-ratings-check-status{font-weight:600}.cc-ratings-check-note{background:#fff8f6;border-left:3px solid #aa2c16;border-radius:4px;padding:6px 10px}.cc-ratings-check-note.is-error{color:#aa2c16}.cc-ratings-check-table-wrap{border:1px solid #e0e0e0;border-radius:8px;max-height:50vh;overflow:auto}.cc-ratings-check-table{border-collapse:collapse;text-align:left;width:100%}.cc-ratings-check-table th{background:#f5f5f5;color:#555;font-size:11px;font-weight:700;padding:8px 10px;position:sticky;text-transform:uppercase;top:0}.cc-ratings-check-table td{border-top:1px solid #f0f0f0;font-size:12px;padding:8px 10px;vertical-align:top}.cc-ratings-check-name{font-weight:600;min-width:110px;word-wrap:break-word}.cc-ratings-check-stars{color:#aa2c16;letter-spacing:1px;white-space:nowrap}.cc-ratings-check-muted{color:#888;font-size:11px;font-weight:400}.cc-ratings-check-actions{display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:8px;margin-top:14px}.cc-ratings-check-actions .cc-button{-webkit-box-flex:1;-ms-flex:1;flex:1}.cc-ratings-check-actions .cc-button[hidden]{display:none}@media (max-width:960px){.cc-ratings-table-modal .cc-ratings-scope-toggle button{padding:4px 9px}.cc-ratings-table-modal .cc-ratings-table td,.cc-ratings-table-modal .cc-ratings-table th{padding-inline:10px}.cc-ratings-table-modal .cc-ratings-table :is(th,td):first-child{padding-left:18px}}@media (max-width:840px){.cc-ratings-table-overlay{padding:8px}.cc-ratings-table-modal .cc-ratings-table-head{-ms-flex-wrap:wrap;flex-wrap:wrap;padding:8px 12px;position:relative}.cc-ratings-table-modal .cc-ratings-table-head h3{-webkit-box-flex:1;-ms-flex:1 0 calc(100% - 44px);flex:1 0 calc(100% - 44px);line-height:32px}.cc-ratings-table-modal .cc-ratings-table-close{position:absolute;right:12px;top:8px}.cc-ratings-table-modal .cc-ratings-scope-toggle{-webkit-box-ordinal-group:2;-ms-flex-order:1;order:1;-ms-flex-preferred-size:100%;flex-basis:100%}.cc-ratings-table-modal .cc-ratings-scope-toggle button{-webkit-box-flex:1;-ms-flex:auto;flex:auto;padding:6px 4px}.cc-ratings-table-modal .cc-rt-toolbar{-ms-flex-wrap:wrap;flex-wrap:wrap;padding:10px 12px 8px}.cc-ratings-table-modal .cc-rt-search{-ms-flex-preferred-size:100%;flex-basis:100%}.cc-ratings-table-modal .cc-rt-drop{position:static}.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop{-webkit-box-flex:1;-ms-flex:1 1 calc(50% - 4px);flex:1 1 calc(50% - 4px);min-width:0}.cc-ratings-table-modal .cc-rt-drop .cc-rt-menu{left:12px;right:12px;width:auto!important}.cc-ratings-table-modal .cc-rt-status{-ms-flex-wrap:wrap;flex-wrap:wrap;gap:6px 14px;padding:0 12px 8px}.cc-ratings-table-modal .cc-rt-chips:empty{display:none}.cc-ratings-table-modal .cc-rt-chips{-webkit-box-ordinal-group:2;-ms-flex-order:1;order:1;-ms-flex-preferred-size:100%;flex-basis:100%}.cc-ratings-table-modal .cc-rt-summary{min-width:172px}.cc-ratings-table-modal .cc-rt-histogram{-webkit-box-flex:1;-ms-flex:1;flex:1;-webkit-box-pack:end;-ms-flex-pack:end;justify-content:flex-end}.cc-ratings-table-modal .cc-rt-histogram button{-webkit-box-flex:0;-ms-flex:0 1 24px;flex:0 1 24px}.cc-ratings-table-modal .cc-ratings-table :is(th,td):first-child{padding-left:12px}.cc-ratings-table-modal .cc-ratings-table td,.cc-ratings-table-modal .cc-ratings-table th{padding:6px 8px}}@media (max-width:730px){.cc-ratings-table-modal .cc-ratings-table{display:block;min-width:0}.cc-ratings-table-modal .cc-ratings-table thead{display:block;position:sticky;top:0;z-index:1}.cc-ratings-table-modal .cc-ratings-table tbody{display:block}.cc-ratings-table-modal .cc-ratings-table thead tr{background:#f7f7f7;display:-webkit-box;display:-ms-flexbox;display:flex}.cc-ratings-table-modal .cc-ratings-table th{display:-webkit-box;display:-ms-flexbox;display:flex;height:auto;min-height:31px;padding:0 12px 0 0;position:static;width:auto}.cc-ratings-table-modal .cc-ratings-table th:first-child{-webkit-box-flex:1;-ms-flex:1;flex:1;padding-left:12px}.cc-ratings-table-modal .cc-ratings-table tbody tr{display:grid;grid-template-columns:1fr 78px;-webkit-box-align:center;-ms-flex-align:center;align-items:center;border-bottom:1px solid #efefef;padding:6px 12px}.cc-ratings-table-modal .cc-ratings-table td{border:0;line-height:18px;padding:0}.cc-ratings-table-modal .cc-ratings-table td:first-child{grid-row:span 2;padding:0 12px 0 0}.cc-ratings-table-modal .cc-ratings-table :is(th,td):is(:nth-child(2),:nth-child(3)){display:none}.cc-ratings-table-modal .cc-ratings-table-date{color:#595959;font-size:12px}}@media (max-width:520px){.cc-ratings-table-modal .cc-ratings-scope-toggle button{font-size:12px;padding:6px 3px}.cc-rating-detail-row{grid-template-columns:110px 1fr}.cc-lc-table th:nth-child(2),.cc-lc-value{display:none}.cc-lc-table th:first-child{width:auto}.cc-lc-table td.cc-lc-key{white-space:normal;word-wrap:anywhere}}@media (min-width:560px) and (max-width:840px) and (max-height:480px){.cc-ratings-table-modal .cc-ratings-table-head{-ms-flex-wrap:nowrap;flex-wrap:nowrap}.cc-ratings-table-modal .cc-ratings-table-head h3{display:none}.cc-ratings-table-modal .cc-ratings-table-close{position:static}.cc-ratings-table-modal .cc-ratings-scope-toggle{-webkit-box-ordinal-group:1;-ms-flex-order:0;order:0;-ms-flex-preferred-size:auto;flex-basis:auto;margin:0 auto 0 0}.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop{-ms-flex-preferred-size:0;flex-basis:0}}@media (min-width:841px) and (max-width:960px){.cc-ratings-table-modal .cc-rt-toolbar{-ms-flex-wrap:wrap;flex-wrap:wrap}.cc-ratings-table-modal .cc-rt-search{-ms-flex-preferred-size:100%;flex-basis:100%}.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop{-webkit-box-flex:1;-ms-flex-positive:1;flex-grow:1}.cc-ratings-table-modal .cc-rt-drop[data-drop=types] .cc-rt-menu{left:0;right:auto}}@media (max-width:760px){.cc-ratings-table-modal .cc-ratings-table-review-btn+.cc-ratings-table-details-btn{display:none}}@media (min-width:700px) and (max-width:840px){.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop{-ms-flex-preferred-size:0;flex-basis:0}.cc-ratings-table-modal .cc-rt-toolbar>.cc-rt-drop[data-drop=ratings]{-webkit-box-flex:1.3;-ms-flex-positive:1.3;flex-grow:1.3}}@media (max-width:960px) and (max-height:620px){.cc-ratings-table-modal .cc-rt-histogram{display:none}.cc-ratings-table-modal .cc-rt-status{min-height:28px}}@media (max-width:520px),(max-width:960px) and (max-height:480px){.cc-ratings-table-modal .cc-rt-chips{-ms-flex-wrap:nowrap;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.cc-ratings-table-modal .cc-rt-chips>*{-webkit-box-flex:0;-ms-flex:none;flex:none}.cc-ratings-table-modal .cc-rt-clear{-webkit-box-ordinal-group:0;-ms-flex-order:-1;order:-1}}@media (max-width:350px){.cc-ratings-table-modal .cc-ratings-scope-toggle{gap:0}.cc-ratings-table-modal .cc-ratings-scope-toggle button{padding-inline:1px}.cc-ratings-table-modal .cc-rt-range{-ms-flex-wrap:wrap;flex-wrap:wrap}.cc-ratings-table-modal .cc-rt-range>:not(span:not([class])){-ms-flex-preferred-size:100%;flex-basis:100%}}@media (pointer:coarse){.cc-ratings-table-modal .cc-ratings-table-details-btn,.cc-ratings-table-modal .cc-ratings-table-link-icon,.cc-ratings-table-modal .cc-ratings-table-review-btn{height:28px;width:28px}.cc-ratings-table-modal .cc-ratings-table th button,.cc-ratings-table-modal .cc-rt-chip,.cc-ratings-table-modal .cc-rt-clear{min-height:32px}.cc-ratings-table-modal .cc-rt-menu label,.cc-ratings-table-modal .cc-rt-quick button{min-height:36px}.cc-ratings-table-modal .cc-rt-range input,.cc-ratings-table-modal .cc-rt-search-input{font-size:16px}}";
+          const ccStyle = document.createElement('style');
+          ccStyle.textContent = css_248z;
+          (document.head || document.documentElement).appendChild(ccStyle);
+
+  var htmlContent = "<svg style=\"display: none;\" xmlns=\"http://www.w3.org/2000/svg\">\r\n    <symbol id=\"cc-icon-info\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <circle cx=\"12\" cy=\"12\" r=\"10\"></circle>\r\n        <line x1=\"12\" y1=\"16\" x2=\"12\" y2=\"12\"></line>\r\n        <line x1=\"12\" y1=\"8\" x2=\"12.01\" y2=\"8\"></line>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-image\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" ry=\"2\"></rect>\r\n        <circle cx=\"8.5\" cy=\"8.5\" r=\"1.5\"></circle>\r\n        <polyline points=\"21 15 16 10 5 21\"></polyline>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-menu-logo\" viewBox=\"0 0 24 24\" fill=\"none\">\r\n        <text x=\"12\" y=\"12\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"currentColor\" font-size=\"11\"\r\n            font-weight=\"800\" letter-spacing=\"0.2\">CC</text>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-download\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"></path>\r\n        <polyline points=\"7 10 12 15 17 10\"></polyline>\r\n        <line x1=\"12\" y1=\"15\" x2=\"12\" y2=\"3\"></line>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-star\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <polygon\r\n            points=\"12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2\">\r\n        </polygon>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-cloud\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\"></path>\r\n    </symbol>\r\n    <symbol id=\"cc-icon-chevron\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"\r\n        stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n        <polyline points=\"6 9 12 15 18 9\"></polyline>\r\n    </symbol>\r\n</svg>\r\n\r\n<a href=\"javascript:void(0)\" rel=\"dropdownContent\" class=\"user-link csfd-compare-menu initialized\">\r\n    <svg class=\"cc-menu-icon\" width=\"24\" height=\"24\">\r\n        <use href=\"#cc-icon-menu-logo\"></use>\r\n    </svg>\r\n    <span class=\"cc-menu-update-pill\" id=\"cc-menu-update-pill\" aria-hidden=\"true\">1</span>\r\n</a>\r\n\r\n<div id=\"dropdown-compare-menu\" class=\"dropdown-content cc-settings\">\r\n    <div class=\"cc-settings-shell\">\r\n        <div class=\"cc-settings-shell-head\">\r\n            <div class=\"dropdown-content-head\">\r\n                <div class=\"left-head\">\r\n                    <h2>CSFD-Compare</h2>\r\n                    <div class=\"cc-version-row\">\r\n                        <a class=\"cc-version-link\" id=\"cc-version-value\"\r\n                            href=\"https://greasyfork.org/cs/scripts/425054-%C4%8Dsfd-compare\" target=\"_blank\"\r\n                            rel=\"noopener noreferrer\">v0.11.0</a>\r\n                        <a class=\"cc-version-status\" id=\"cc-version-status\"\r\n                            href=\"https://greasyfork.org/cs/scripts/425054-%C4%8Dsfd-compare\" target=\"_blank\"\r\n                            rel=\"noopener noreferrer\" tabindex=\"-1\" aria-hidden=\"true\"></a>\r\n                    </div>\r\n                </div>\r\n                <div class=\"right-head cc-ml-auto cc-head-right\">\r\n                    <div class=\"cc-head-tools\">\r\n                        <div class=\"cc-badges-pill\" title=\"Tvá uložená hodnocení\">\r\n                            <span id=\"cc-badge-red\" class=\"cc-badge cc-badge-red\"\r\n                                title=\"Uloženo / Celkem: Počet přímo načtených hodnocení\">0 / 0</span>\r\n                            <span id=\"cc-badge-black\" class=\"cc-badge cc-badge-black\"\r\n                                title=\"Spočtená hodnocení: Počet hodnocení automaticky dopočítaných pro seriály\">0</span>\r\n                        </div>\r\n\r\n                        <button type=\"button\" class=\"cc-sync-icon-btn\" id=\"cc-sync-cloud-btn\"\r\n                            title=\"Synchronizace s cloudem\">\r\n                            <svg width=\"14\" height=\"14\">\r\n                                <use href=\"#cc-icon-cloud\"></use>\r\n                            </svg>\r\n                        </button>\r\n\r\n                        <button type=\"button\" class=\"cc-sync-icon-btn cc-version-info-btn\" id=\"cc-version-info-btn\"\r\n                            title=\"Informace o verzi\">\r\n                            <svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\"\r\n                                stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n                                <circle cx=\"12\" cy=\"12\" r=\"10\"></circle>\r\n                                <line x1=\"12\" y1=\"16\" x2=\"12\" y2=\"12\"></line>\r\n                                <line x1=\"12\" y1=\"8\" x2=\"12.01\" y2=\"8\"></line>\r\n                            </svg>\r\n                        </button>\r\n\r\n                        <button type=\"button\" class=\"cc-sync-icon-btn cc-settings-pin-close\"\r\n                            id=\"cc-settings-pinned-close-btn\" title=\"Zavřít připnuté menu\"\r\n                            aria-label=\"Zavřít připnuté menu\">\r\n                            <svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\"\r\n                                stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n                                <line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"></line>\r\n                                <line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"></line>\r\n                            </svg>\r\n                        </button>\r\n                    </div>\r\n                </div>\r\n            </div>\r\n\r\n            <div class=\"cc-settings-section\">\r\n                <div class=\"cc-settings-section-content\">\r\n                    <h3 class=\"cc-section-title cc-load-title\" id=\"cc-load-title\">Načíst z ČSFD</h3>\r\n                    <div class=\"cc-settings-actions\" role=\"group\" aria-labelledby=\"cc-load-title\">\r\n                        <button id=\"cc-load-ratings-btn\" class=\"cc-button cc-button-red cc-grow cc-button-iconed\"\r\n                            title=\"Načte vaše hodnocení. Shift+klik: načte znovu všechna.\">\r\n                            <span class=\"cc-button-icon\" aria-hidden=\"true\"><svg width=\"14\" height=\"14\">\r\n                                    <use href=\"#cc-icon-download\"></use>\r\n                                </svg></span>\r\n                            <span>Hodnocení</span>\r\n                        </button>\r\n                        <button id=\"cc-load-computed-btn\" class=\"cc-button cc-button-black cc-button-iconed\"\r\n                            title=\"Doplní spočtená hodnocení seriálů a sérií.\">\r\n                            <span class=\"cc-button-icon\" aria-hidden=\"true\"><svg width=\"14\" height=\"14\">\r\n                                    <use href=\"#cc-icon-star\"></use>\r\n                                </svg></span>\r\n                            <span>Spočtené</span>\r\n                        </button>\r\n                        <button id=\"cc-load-reviews-btn\" class=\"cc-button cc-button-outline cc-button-iconed\"\r\n                            title=\"Uloží vaše recenze. Shift+klik: načte znovu všechny.\">\r\n                            <span class=\"cc-button-icon\" aria-hidden=\"true\"><svg width=\"14\" height=\"14\"\r\n                                    viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\"\r\n                                    stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n                                    <path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z\"></path>\r\n                                </svg></span>\r\n                            <span>Recenze</span>\r\n                        </button>\r\n                        <button id=\"cc-open-ratings-table-btn\"\r\n                            class=\"cc-button cc-button-outline cc-button-iconed cc-span-all\"\r\n                            title=\"Hledání, filtry a export hodnocení i recenzí.\">\r\n                            <span class=\"cc-button-icon\" aria-hidden=\"true\"><svg width=\"14\" height=\"14\"\r\n                                    viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\"\r\n                                    stroke-linecap=\"round\" stroke-linejoin=\"round\">\r\n                                    <line x1=\"8\" y1=\"6\" x2=\"21\" y2=\"6\"></line>\r\n                                    <line x1=\"8\" y1=\"12\" x2=\"21\" y2=\"12\"></line>\r\n                                    <line x1=\"8\" y1=\"18\" x2=\"21\" y2=\"18\"></line>\r\n                                    <line x1=\"3\" y1=\"6\" x2=\"3.01\" y2=\"6\"></line>\r\n                                    <line x1=\"3\" y1=\"12\" x2=\"3.01\" y2=\"12\"></line>\r\n                                    <line x1=\"3\" y1=\"18\" x2=\"3.01\" y2=\"18\"></line>\r\n                                </svg></span>\r\n                            <span>Tabulka všech hodnocení</span>\r\n                            <span class=\"cc-ratings-check-alert\" hidden\r\n                                title=\"Poslední kontrola hodnocení našla rozdíl. Detail v tabulce pod tlačítkem Kontrola.\">!</span>\r\n                        </button>\r\n                    </div>\r\n                </div>\r\n            </div>\r\n        </div>\r\n\r\n        <div class=\"cc-settings-shell-body\">\r\n            <div class=\"cc-settings-scroll-region\">\r\n                <div class=\"cc-settings-section\" hidden>\r\n                    <div class=\"cc-settings-section-content\">\r\n                        <div id=\"cc-ratings-progress\" class=\"cc-ratings-progress\" hidden>\r\n                            <div class=\"cc-ratings-progress-head\">\r\n                                <span id=\"cc-ratings-progress-label\">Připravuji načítání…</span>\r\n                                <span id=\"cc-ratings-progress-count\">0 / 0</span>\r\n                            </div>\r\n                            <div class=\"cc-ratings-progress-track\">\r\n                                <div id=\"cc-ratings-progress-bar\" class=\"cc-ratings-progress-bar\" style=\"width: 0%\">\r\n                                </div>\r\n                            </div>\r\n                            <div class=\"cc-ratings-progress-actions\">\r\n                                <button id=\"cc-cancel-ratings-loader-btn\" class=\"cc-ratings-cancel-link\" hidden>Zrušit\r\n                                    načítání</button>\r\n                            </div>\r\n                        </div>\r\n                    </div>\r\n                </div>\r\n\r\n                <div class=\"cc-settings-section\">\r\n                    <div class=\"cc-settings-section-content\" style=\"padding-top: 8px;\"\r\n                        id=\"cc-dynamic-settings-container\">\r\n                    </div>\r\n                </div>\r\n            </div>\r\n        </div>\r\n\r\n        <div class=\"cc-settings-shell-foot\">\r\n            <div class=\"cc-settings-section\">\r\n                <div class=\"cc-settings-section-content\">\r\n                    <h3 class=\"cc-section-title\" style=\"margin-top: 0;\">Další akce</h3>\r\n                    <div class=\"cc-maint-actions cc-dev-only\">\r\n                        <button type=\"button\" class=\"cc-button cc-button-red cc-button-small\"\r\n                            id=\"cc-maint-clear-lc-btn\" title=\"Otevře okno pro manuální smazání dat z LocalStorage.\">\r\n                            LC\r\n                        </button>\r\n                        <button type=\"button\" class=\"cc-button cc-button-red cc-button-small\"\r\n                            id=\"cc-maint-clear-db-btn\"\r\n                            title=\"Smaže lokální CC hodnocení (IndexedDB). CSFD.cz hodnocení zůstanou nedotčena.\">\r\n                            Smazat hodnocení\r\n                        </button>\r\n                        <button type=\"button\" class=\"cc-button cc-button-red cc-button-small\"\r\n                            id=\"cc-maint-clear-reviews-btn\"\r\n                            title=\"Smaže uložené recenze (IndexedDB). Recenze na ČSFD zůstanou nedotčeny.\">\r\n                            Smazat recenze\r\n                        </button>\r\n                    </div>\r\n                    <div class=\"cc-maint-actions\" style=\"width: 100%;\">\r\n                        <button type=\"button\" class=\"cc-button cc-button-black cc-button-small\" id=\"cc-maint-reset-btn\"\r\n                            title=\"Vrátí veškeré přepínače a nastavení tohoto doplňku (včetně skrytých uživatelů) do původního, výchozího stavu.\">\r\n                            Reset\r\n                        </button>\r\n                        <button type=\"button\" class=\"cc-button cc-button-black cc-button-small\" id=\"cc-maint-log-btn\" aria-label=\"Log aktivity\"\r\n                            title=\"Zobrazí, co skript naposledy udělal (načítání hodnocení, synchronizace, chyby). Data zůstávají jen v tomto prohlížeči.\">\r\n                            Log\r\n                        </button>\r\n                        <div style=\"flex-grow: 1;\"></div>\r\n\r\n                        <button type=\"button\" class=\"cc-button cc-button-black cc-button-small\" id=\"cc-maint-dev-btn\"\r\n                            title=\"Zapne/vypne vývojářský režim (skryje nebo zobrazí testovací prvky).\">DEV:\r\n                            OFF</button>\r\n                    </div>\r\n                </div>\r\n            </div>\r\n        </div>\r\n    </div>\r\n\r\n</div>";
 
   /*
    * "Načíst z ČSFD → Recenze": backs up the user's own reviews from their ČSFD profile to IndexedDB. Goes from
@@ -7266,7 +8134,7 @@
   }
 
   const BUILD_CHANGELOG_BASE_URL = "https://raw.githubusercontent.com/SonGokussj4/greasyfork-scripts/refs/heads/dev/";
-  const BUILD_CHANGELOG_MARKDOWN = "# Changelog\r\n\r\n## 0.11.0 - unreleased\r\n\r\n### Added\r\n\r\n- Nová tabulka hodnocení: filtry, hledání i podle českého názvu, graf a export do CSV.\r\n- Záloha vlastních recenzí (Načíst z ČSFD → Recenze). Je v tabulce hodnocení i v CSV, a to i po smazání recenze z ČSFD.\r\n- Recenze vybraných lidí skryje ikona oka přímo u recenze (po zapnutí „Skrýt recenze lidí“).\r\n- Náhled filmu má odkazy do galerie, videí, zajímavostí (i s počty) a diskuze, u seriálu i počet sérií a epizod.\r\n- Na mobilu je u filmu vidět průměr oblíbených a datum vlastního hodnocení.\r\n\r\n### Changed\r\n\r\n- Na hlavní stránce lze panely přesouvat, skrýt horní banner a zvolit šířku trailerů (tlačítko ⠿ u panelu nebo tužka v menu). Skryté panely po sobě nenechávají mezery a při načítání neprobliknou.\r\n- Náhled stojí vedle odkazu a lze do něj přejet myší, kliknout na herce nebo označit text. Při pouhém přejetí přes odkaz se neotevře. V Aktivitě oblíbených ukazuje film místo recenze.\r\n- Náhled připne špendlík v rohu, Ctrl nebo podržení myši na odkazu. Připnuté náhledy zavře jen křížek nebo Esc.\r\n- Poslední hodnocení na profilu mají celou šířku, pokud je reklama vedle prázdná.\r\n\r\n### Fixed\r\n\r\n- Uložený koncept recenze se nepřepíše novým textem, zůstává do obnovení nebo zahození.\r\n- Ve skrývání recenzí lze zadat i jméno s mezerou.\r\n- Hvězdičky na hlavní stránce jsou v rovině s názvem filmu a RESET se projeví hned.\r\n- Drobné opravy menu, mobilního zobrazení, diskuzí a slovenské galerie.\r\n\r\n## 0.10.9\r\n\r\n### Added\r\n\r\n- Správa LocalStorage (režim DEV → LC) je přehlednější: skupiny, české názvy, hledání a velikosti položek.\r\n\r\n### Changed\r\n\r\n- Skript je skoro o polovinu menší.\r\n\r\n### Fixed\r\n\r\n- Plné úložiště prohlížeče už nerozbije menu, počty hodnocení ani synchronizaci. Skript si místo uvolní sám.\r\n- Tabulka hodnocení je použitelná i na mobilu a okna lze zavřít klávesou Escape.\r\n\r\n## 0.10.8\r\n\r\n### Fixed\r\n\r\n- V podrobném vyhledávání se vlastní hodnocení už nezobrazuje dvakrát (u názvu i ve sloupci \"Mé hodn.\").\r\n\r\n## 0.10.7\r\n\r\n### Added\r\n\r\n- Pod filmem lze skrýt vybrané záložky (Filmy a seriály → Skrýt záložky u filmu), aby se ostatní vešly bez \"další\".\r\n\r\n### Fixed\r\n\r\n- Půlhvězdičky se zobrazují i ukládají správně (epizody, Aktivita oblíbených, % u filmů pod 10 hodnocení). První \"Načíst hodnocení\" jednou projde všechny stránky.\r\n- Šipky pro listování filmovou sérií už nemizí.\r\n\r\n## 0.10.6\r\n\r\n### Added\r\n\r\n- Podrobnější log (tlačítko LOG v menu): ukáže, co se na stránce dělo a kde nastala chyba. Lze filtrovat a bez obav vložit do diskuze.\r\n\r\n### Changed\r\n\r\n- Okno logu při filtrování neposkakuje a z patičky menu zmizel přepínač \"stick\".\r\n\r\n## 0.10.5\r\n\r\n### Fixed\r\n\r\n- \"Vrátit styl hvězd v hodnocení\" správně zobrazuje nové půlhvězdičky.\r\n\r\n## 0.10.4\r\n\r\n### Fixed\r\n\r\n- Filmy, které mají na ČSFD adresu bez názvu (např. `/film/410649/`, typicky některé hudební videoklipy), se konečně načítají: hodnocení se uloží po ohodnocení na stránce filmu, při \"Načíst hodnocení\" i v Kontrole (dřív to byl \"nečitelný řádek\" a v počtu pořád chybělo jedno hodnocení). Fungují u nich i hvězdičky u odkazů a náhledy po najetí myší. Kdo má v počtu o jedno hodnocení méně, ať jednou spustí \"Načíst hodnocení\" se Shift+klik.\r\n- Načítání hodnocení a Kontrola najdou seznam hodnocení i tehdy, když odkaz na profil v hlavičce nekončí `/prehled/` (csfd.cz i csfd.sk).\r\n\r\n### Added\r\n\r\n- Log aktivit zapisuje uložení a smazání hodnocení na stránce filmu a varování, když se z adresy filmu nepodaří přečíst jeho ID.\r\n\r\n## 0.10.3\r\n\r\n### Added\r\n\r\n- Tabulka všech hodnocení má nové tlačítko \"Kontrola\". Projde celý váš seznam hodnocení na ČSFD a porovná ho s uloženými hodnoceními: co chybí, co má jiné hodnocení nebo datum, co bylo na ČSFD smazané, řádky, které skript neumí přečíst, a kolik hodnocení ČSFD počítá, ale v seznamu neukazuje. U každého rozdílu poradí, co s ním.\r\n  Kontrola běží na pozadí, okno můžete zavřít. Report zůstane uložený, dokud ho nesmažete, tlačítko \"Opravit\" rozdíly zapíše. Když poslední kontrola něco našla, svítí u \"Kontrola\" i u \"Tabulka všech hodnocení\" červený vykřičník.\r\n\r\n### Fixed\r\n\r\n- \"Načíst hodnocení\" už neprochází pokaždé všechny stránky, když ČSFD v počtu hodnocení uvádí o pár víc, než jich ve vašem seznamu ukazuje (např. 31 015 uvedeno, 31 014 v seznamu). Načítání skončí na první stránce bez novinek.\r\n\r\n## 0.10.2\r\n\r\n### Added\r\n\r\n- Nápověda (ikona \"i\") v CC menu má teď ukázkový obrázek u nastavení: Odkaz na příspěvek v diskuzi, Skrývání vybraných \"Moje diskuze\", Skrýt tlačítka u filmu (před/po), Filmografie: jeden film na řádek, Automaticky ukládat rozepsané recenze a Vrátit styl hvězd v hodnocení.\r\n\r\n### Development\r\n\r\n- Stahování testovacích stránek podporuje csfd.sk (`make login SITE=sk`, `make download-pages SITE=sk`), Python nástroje běží přes `uv` na Windows, Linuxu i WSL.\r\n- `make drift-check` stáhne čerstvé stránky CZ i SK a ověří, že selektory, na které se skript spoléhá, stále fungují (`tests/selectorContract.test.cjs`).\r\n- Stahování stránek už nepřepisuje `tests/pages`, přihlášení na ČSFD správně odešle přihlašovací formulář.\r\n\r\n## 0.10.1\r\n\r\n### Added\r\n\r\n- Diskuze: u každého příspěvku nová ikona s odkazem přímo na daný příspěvek (nastavení: \"Odkaz na příspěvek v diskuzi\")\r\n  Příspěvek otevřený přes takový odkaz je zvýrazněný (červený proužek vlevo a krátké probliknutí), aby bylo jasné, který to je.\r\n  ![Odkaz na příspěvek](images/changelog/0.10.0-odkaz-na-prispevek.png)\r\n- Filmy: nové nastavení \"Skrýt tlačítka u filmu\" - skryje vybraná tlačítka pod názvem filmu (Recenze, Chci vidět, Oblíbené, Seznamy, Filmotéka)\r\n  ![Skrytá tlačítka u filmu](images/changelog/0.10.0-skryt-tlacitka-u-filmu.png)\r\n- Diskuze - Moje a sledované: u \"Moje diskuze\" lze skrýt vybrané diskuze (×) a kdykoli je obnovit přes \"Skryté (N)\" (nastavení: \"Skrývání vybraných Moje diskuze\")\r\n  ![Moje diskuze](images/changelog/0.10.0-moje-diskuze.png)\r\n- Profil tvůrce: nové nastavení \"Filmografie: jeden film na řádek\" - dlouhé názvy se zkrátí, celý název je v tooltipu\r\n  ![Filmografie na jeden řádek](images/changelog/0.10.0-filmografie-jeden-radek.png)\r\n- Náhled uživatele (najetí myší na jméno uživatele): nový řádek \"Poslední recenze\" s datem poslední napsané recenze\r\n  ![Poslední recenze](images/changelog/0.10.0-posledni-recenze.png)\r\n- CC menu - Další akce: nové tlačítko \"Log\" s posledními záznamy o činnosti skriptu (načítání a dopočet hodnocení, synchronizace, změny nastavení, selhání náhledů, chyby), s kopírováním a smazáním; data zůstávají jen v prohlížeči\r\n  ![Log aktivity](images/changelog/0.10.0-log-aktivity.png)\r\n\r\n### Fixed\r\n\r\n- Aktivita oblíbených: hodnocení vedle názvu filmu je zarovnané na střed textu\r\n- Vrátit styl hvězd v hodnocení: \"odpad!\" se zobrazuje správně (vykřičník na konci) a je zarovnaný s hvězdami\r\n\r\n## 0.10.0\r\n\r\n### Added\r\n\r\n- Okno s novinkami po aktualizaci označí červenou tečkou řádky changelogu, které přibyly od posledního zobrazení.\r\n- Notifikace o nové verzi skriptu nad CC menu\r\n- Do náhledové karty filmu přidáno - **Režie:**\r\n- Nové nastavení: vrácení stylu hvězdiček pro hodnocení u filmu (žádné šedé, zarovnání doprava)\r\n- Nový náhled: Odkaz na přímou recenzi na CSFD, včetně hodnocení, data a odkazu na recenzi\r\n  ![Recenze](images/changelog/0.9.1-nahledy-recenze.png)\r\n- Nové nastavení: Automatické ukládání rozepsaných recenzí. Text recenze (včetně tučného, kurzívy a odkazů) se průběžně ukládá do prohlížeče, takže přežije zavření stránky, obnovení, výpadek i chybu při odeslání. Po opětovném otevření formuláře lze koncept jedním kliknutím obnovit nebo zkopírovat do schránky. Koncept se sám smaže, jakmile se recenze úspěšně objeví v seznamu recenzí.\r\n\r\n### Changed\r\n\r\n- Načítání hodnocení je jedno projití od nejnovějších: jakmile počet sedí s ČSFD, samo skončí (typicky po 1. stránce), tlačítkem jde kdykoli zastavit a načtené zůstane uložené. Když máte uloženo víc hodnocení než ČSFD, projde vše až do konce a smazaná označí. Shift+klik projde všechny stránky. Pozastavení a pokračování načítání bylo zrušeno.\r\n- Rychlejší načítání stránek: celkový počet hodnocení pro odznak v CC menu se už nestahuje při každém zobrazení stránky, ale drží se 30 minut (a obnoví se hned při změně hodnocení).\r\n- Připínání náhledů: stačí krátce ťuknout na `Ctrl` (Ctrl+C, Ctrl+klik a jiné zkratky už náhled omylem nepřipnou), nebo bez klávesnice podržet tlačítko myši na odkazu. Připnutý náhled má křížek pro zavření, `Esc` zavře všechny. Při připnutých náhledech fungují náhledy dalších odkazů na stránce, takže jde porovnávat víc karet. Nový náhled ukazuje nápovědu, dokud poprvé nic nepřipnete.\r\n- Tabulka hodnocení se otevírá novým tlačítkem \"Tabulka všech hodnocení\" v CC menu (odstraněna ikona v liště a klikání na počítadla)\r\n  ![Tabulka hodnocení](images/changelog/0.10.0-tabulka-hodnoceni.png)\r\n- AniDB: Cloudflare blokuje načtení náhledu, místo prázdného náhledu se zobrazí krátká informace\r\n- Lepší notifikace o nové verzi skriptu v CC menu  \r\n  ![Notifikace](images/changelog/0.9.1-notifikace.png)\r\n\r\n### Fixed\r\n\r\n- Opraveno zobrazení Hrajů v náhledu filmu pro SK verzi\r\n- Opraveno schovávání panelu TV tipy dne - <den>\r\n- Už se nezobrazuje náhled svého profilu po přejetí myši přes profil v menu\r\n- New UI fix: Filmové postranní sekce (Oblíbené, Související) už zobrazují hvězdičky hodnocení\r\n- New UI fix: Odstraněno zobrazení hvězd hodnocení v panelu akcí filmu/seriálu vedle \"Recenze\"\r\n- New UI fix: Znovu zobrazení hodnocení filmu/seriálu z průměru oblíbených uživatelů\r\n- New UI fix: Odstraněno zobrazení hvězd hodnocení u série nad seznamem episod\r\n- Počet načtených hodnocení už nepřesahuje celkový počet na ČSFD (např. `2449 / 2448`). Načtení hodnocení teď označí jako smazaná ta, která už na ČSFD nejsou (smazaná na jiném zařízení), a odznak při přebytku ukáže varování.\r\n- Načítání hodnocení špatně četlo celkový počet hodnocení z ČSFD (bralo první nadpis stránky), takže se smazaná hodnocení nesrovnala a plné načtení (Shift+klik) nikdy neskončilo dřív.\r\n- Changelog v „Informace o verzi“ a v oznámení o aktualizaci teď u nevydaných změn ukazuje aktuální verzi skriptu.\r\n- Náhledy se zobrazí i při zaplněném úložišti prohlížeče (nejstarší uložené náhledy se uvolní).\r\n- Náhled recenze s hodnocením „odpad!“ teď hodnocení ukazuje (dřív se nezobrazilo žádné).\r\n- Když se z ČSFD nepodaří přečíst celkový počet hodnocení, načítání na to upozorní místo tichého pokračování.\r\n\r\n### Development\r\n\r\n- Rychlejší sledování změn stránky (jeden průchod místo tří) a odstraněno zbytečné opakování načítání hvězdiček\r\n- Makefile: bootstrap, install, build, dev, test, clean, doctor\r\n- Úprava logiky pro zobrazení changelogu po aktualizaci skriptu v dev prostředí\r\n- Zobrazení fotek z images/changelog v dev módu, přes github v release verzi\r\n- Optimalizace kódu, zbavení se duplikátů, atd...\r\n- CHANGELOG.md - předány sekce z minulých releasů\r\n- CHANGELOG.md - opraveny odkazy na github issues (#X)\r\n- Vylepšení README.md pro vývoj, přidány instrukce pro nastavení @require pro Chrome/Opera i Firefox\r\n- Vylepšení rozeznání SK vs CZ verze pro mechaniky skriptu\r\n  Nový skript pro stažení testovacích stránek z obou verzí pro vývoj a testování: `scripts/download-test-pages.js`\r\n\r\n## 0.9.0 - 2026-03-09\r\n\r\n### Added\r\n\r\n- Nova samostatna volba `Nahledy externich odkazu` pro zapinani externich hover preview provideru jako AniDB a MyAnimeList.\r\n- Doplneny nove ulozene stranky pro aktualni CSFD strukturu tvurcu a serialu pro presnejsi vyvoj a testovani.\r\n\r\n### Changed\r\n\r\n- Prejmenovany polozky hover preview v menu na jasnejsi varianty pro `csfd` tvurce, uzivatele a filmy / serialy / epizody.\r\n- Tooltipy informacnich ikon v CC-menu se vykresluji mimo scrollovatelne telo menu, takze zustavaji citelne i u hlavicky a paticky.\r\n- Changelog z GitHubu se po zmene verze nebo po kratke dobe nacita znovu, aby se nove release poznamky propsaly rychleji.\r\n\r\n### Fixedd\r\n\r\n- Opraveno klikani na info ikony se screenshoty v pripnutem CC-menu otevrenem pres `Ctrl+Alt+C`.\r\n- Opraveno skryvani tooltipu informacnich ikon za pevnou hlavickou a patickou CC-menu.\r\n- Zpresneno rozpoznani inline hodnoceni u vice CSFD kontextu, hlavne u serialovych a odvozenych stranek.\r\n\r\n## 0.8.24 - 2026-03-08\r\n\r\n### Added\r\n\r\n- Hover preview karty pro odkazy na CSFD filmy, tvurce a uzivatele i pro Steam, Wikipedii, AniDB a MyAnimeList.\r\n- Moznost pripnout hover preview klavesou Ctrl, presouvat pripnutou kartu a klikat na odkazy primo v ni.\r\n- Klavesovou zkratku Ctrl+Alt+C pro otevreni menu a novou sekci nastaveni pro hover preview.\r\n- Novy modal po aktualizaci skriptu s prehledem zmen pro novou verzi a plny changelog v informacnim modalu.\r\n\r\n### Changed\r\n\r\n- Prepracovano menu nastaveni do scrollovatelneho rozlozeni a sjednocena logika hover preview provideru.\r\n- Rozsireny a zkonfigurovany ikony odkazu pro CSFD, YouTube, Steam, Wikipedii, AniDB a MyAnimeList.\r\n- Changelog se nacita z GitHub repozitare a renderuje markdown vcetne obrazku a odkazu.\r\n- Logika zobrazeni novinek si pamatuje posledni potvrzenou verzi a umi zobrazit zmeny znovu i rucne z informacniho okna.\r\n\r\n### Fixed\r\n\r\n- Opraven konflikt pri ukladani hodnoceni pro ruzne uzivatele stejneho filmu pouzitim klice MovieID-UserSlug.\r\n- Stabilizovano nacitani a zobrazeni hodnoceni, ikon odkazu a hover preview po velkem refaktoru a rozsireni provideru.\r\n\r\n## 0.8.23 - 2026-03-07\r\n\r\n### Added\r\n\r\n- Detailni nahled hodnot v modalnim okne Sprava LocalStorage, vcetne rozbaleni strukturovanych dat.\r\n- Seskupeni cache polozek v LocalStorage a moznost hromadne smazat celou skupinu `cc_creator` cache.\r\n\r\n### Changed\r\n\r\n- Prepracovan modal Sprava LocalStorage pro lepsi citelnost, vetsi pracovni plochu a prehlednejsi tabulku hodnot.\r\n- Sjednocena znovupouzitelna detailni modal logika pro zobrazovani vnorenych dat v nastaveni.\r\n\r\n### Fixed\r\n\r\n- Po mazani jednotlivych nebo vsech LocalStorage polozek se znovu synchronizuji prepinace a navazany stav nastaveni.\r\n- Opraveno propisovani navazanych UI aktualizaci po zmenach v LocalStorage, napr. u galerie obrazkovych odkazu a dalsich prvku nastaveni.\r\n\r\n## 0.8.22 - 2026-03-05\r\n\r\n### Changed\r\n\r\n- Prvni vetsi refaktor hover preview provideru a logiky menu.\r\n\r\n### Added\r\n\r\n- Pridana nova testovaci pokryti pro inline hodnoceni, ikonky odkazu a hover preview controller.\r\n\r\n## v0.6.0.3 - 2025-03-29\r\n\r\n### Fixed\r\n\r\n- Upraven design tlačítek, rozšířen panel\r\n\r\n## v0.6.0.2 - 2022-12-28\r\n\r\n### Fixed\r\n\r\n- Opraveno ukládání správného uživatelského jména do LocalStorage, i když má mezery. Doteď se ukládalo bez mezer.\r\n\r\n## v0.6.0.1 - 2022-12-28\r\n\r\n### Fixed\r\n\r\n- Neukazovalo se tlačítko pro načtení hodnocení\r\n\r\n## v0.6.0 - 2022-12-28\r\n\r\nMenší vánoční update :-)\r\n\r\n### Added\r\n\r\n-- Přidána ikona pro IMDb link (tlačítko) u filmů/seriálů ([#18](https://github.com/SonGokussj4/greasyfork-scripts/issues/18))\r\n-- Přidána tlačítka pro `reset nastavení` a `reset přidaných filmů` ([#16](https://github.com/SonGokussj4/greasyfork-scripts/issues/16))\r\n-- V CC menu jsou nyní obrázkové nápovědy v sekci `Film/Seriál`, `Uživatelé` a `Herci` ([#4](https://github.com/SonGokussj4/greasyfork-scripts/issues/4))\r\n-- V diskuzích je nyní možné reagovat na sebe, nejen na ostatní uživatele ([#2](https://github.com/SonGokussj4/greasyfork-scripts/issues/2))\r\n    - OMEZENÍ:\r\n    1) nelze pak reagovat na první příspěvek\r\n    2) nelze reagovat na více \"svých\" příspěvků najednou\r\n- CC menu je trochu přepracováno, aby šetřilo místo:\r\n  - Snížen padding, je to více na sobě\r\n  - Tlačítko \"Načíst hodnocení\" bylo zbaveno počtu načtených filmů\r\n  - Počet načtených filmů je nyní zobrazeno v titulku\r\n- Pokud je načteno více filmů, než je shlédnutých, objeví se nabídka, zda přenačíst vše\r\n- Přidáno nové načítání filmů, je to \"experimentální\", dělá to víc stránek naráz\r\n  - To se pojí s novou databázovou strukturou v LocalStorage, **je třeba přenačíst vše znovu**\r\n- Při ohodnocení nebo odstranění hodnocení se nyní CC menu aktualizuje okamžitě, netřeba refreshovat stránku\r\n- Dočasná vánoční výzdoba\r\n\r\n### Fixed\r\n\r\n- Ukládání filmů by mělo být stabilnější\r\n- Opraveno pár okrajových případů, kdy script celý spadl\r\n- Opraveno zobrazování nabídky odkazů na obrázky v několika případech\r\n- Csfd opět někde změnilo styl a v případě, kdy byly skryty sekce hlavní stránky bylo CC menu zbytečně široké\r\n- Zobrazení \"vypočtených\" hodnocení - zobrazí se jako černé hvězdičky - by mělo být stabilnější\r\n- Zobrazování prvků v CC menu pro nepřihlášené uživatele\r\n-- Opraven update dopočítaných hodnocení ([#3](https://github.com/SonGokussj4/greasyfork-scripts/issues/3))\r\n\r\n## v0.5.12 - 2022-10-xx\r\n\r\n### Added\r\n\r\n- Pokud je seriál ohodnocen vypočtením průměrů episod, zobrazí se jako černé hvězdičky\r\n- Přidána kapota nových informací do individuálně uložených dat v Local Storage\r\n\r\n### Fixed\r\n\r\n- Srovnání hodnocených/uložených hodnocení nyní správně respektuje nová \"vypočtené\" hodnocení\r\n- Opraveno zobrazování srovnání hodnocení u jiného uživatele\r\n\r\n## v0.5.12 - 2022-10-01\r\n\r\n### Fixed\r\n\r\n-- Domácí stránka: tlačítko \"Skrýt\" už nepřeskakuje u boxu videa + přídáno u \"Partnerem čsfd...\" ([#12](https://github.com/SonGokussj4/greasyfork-scripts/issues/12)) ([#1](https://github.com/SonGokussj4/greasyfork-scripts/issues/1))\r\n-- Galerie tvůrců: zobrazení linků na různé velikosti fotky po přejetí myší, tak jak u galerii filmů ([#10](https://github.com/SonGokussj4/greasyfork-scripts/issues/10))\r\n- Hodnocení: znovu ukazuje % hodnocení i když hodnotilo méně jak 10 lidí\r\n- Hodnocení: znovu ukazuje dodatečné hodnocení jako průměr od oblíbených uživatelů\r\n\r\n## v0.5.11.1 - 2021-11-24\r\n\r\n### Fixed\r\n\r\n- 1-řádkový seznam filmů se nyní zobrazuje stabilněji (jde vidět hodnocení, skoro ve všech případech)\r\n\r\n## v0.5.11 - 2021-11-24\r\n\r\n### Added\r\n\r\n- Boxy na domácí stránce se nyní skrývají tlačítkem \"Skrýt\" u titulku, zpět zobrazují přes nastavení v CC\r\n- U herců jsou seznamy filmů na 1 řádek. Pokud by film přeskočil na řádek druhý, jsou zobrazeny \"...\" (experimentální)\r\n\r\n## v0.5.10 - 2021-11-10\r\n\r\n### Fixed\r\n\r\n- Pokud máte zaplé rozšíření csfd-movie-preview, nyní se již nebude zobrazovat náhled cachovaného filmu nad CC\r\n- Opraveno zobrazení ovládacího panelu po přejetí myší, pokud je okno prohlížeče menší jak 635px\r\n\r\n## v0.5.9 - 2021-07-20\r\n\r\n### Added\r\n\r\n- Přidáno zobrazování průměru hodnocení oblíbených uživatelů, pokud nějací hodnotili\r\n\r\n### Fixed\r\n\r\n- \"Datum hodnocení\" změněno defaultně jako vypnuté, protože jej zohledňuje CSFD-Extended\r\n\r\n## v0.5.8 - 2021-07-20\r\n\r\n### Added\r\n\r\n- Přidáno zobrazování \"Datum hodnocení\", protože to čsfd po 2 dnech odebrala\r\n\r\n### Fixed\r\n\r\n- Opravena funkce 'Zobrazit spočteno ze sérií', už se opět ukazuje pod 'Moje hodnocení'\r\n\r\n## v0.5.7 - 2021-07-16\r\n\r\n### Added\r\n\r\n- Přidáno nastavení pro zobrazování vypočtených % hodnocení, pokud to nehodnotilo ještě 10 uživatelů\r\n\r\n## v0.5.6 - 2021-07-14\r\n\r\n### Added\r\n\r\n- Přidáno nastavení pro zobrazování odkazů na jednotlivé velikosti obrázků v galerii\r\n\r\n### Removed\r\n\r\n- Odebrána klikatelnost obrázků/plakátů v plné kvalitě, nahrazeno zobrazením odkazů na velikosti\r\n- Odebráno zobrazování \"Datum hodnocení\", protože to čsfd konečně přidala\r\n\r\n## v0.5.5 - 2021-07-13\r\n\r\n### Added\r\n\r\n- Navrácení klikatelných obrázků/plakátů (v plné kvalitě) v galerii filmů či tvůrce\r\n\r\n## v0.5.4 - 2021-07-12\r\n\r\n### Added\r\n\r\n- Možnost přenačíst všechna hodnocení i po kliknutí na varovnou ikonu v nastavení\r\n\r\n### Fixed\r\n\r\n- Pokud má uživatel uloženo více hodnocení než existuje, tlačítko obnovení resetuje a obnoví vše\r\n- Duplikace uživatelského hodnocení na stránkách uživatele\r\n- Po najetí kurzorem na verzi už nyní zobrazuje správně changelog\r\n- Pár úprav, které by měly řešit načítání viděných filmů\r\n\r\n## v0.5.3 - 2021-07-01\r\n\r\n### Added\r\n\r\n- Rychlejší obnovení DB, pokud už je částečně načtena\r\n- Tlačítko pro obnovení přesunuto nahoru, zelenou fajfku teď zobrazuje i StarNames\r\n\r\n## v0.5.2 - 2021-06-30\r\n\r\n### Added\r\n\r\n- Přidáno zobrazování hodnocení (hvězd) u viděných filmů/sérií (StarNames obdoba)\r\n\r\n## v0.5.0 - 2021-06-27\r\n\r\n### Added\r\n\r\n- Zcela přepracovaná logika načítání a porovnávání hodnocení (rychlejší)\r\n- U porovnávání hodnocení přejetím myší nad mým hodnocením se zobrazí datum\r\n- Tlačítko pro obnovení hodnocení přesunuto do csfd-compare settings panelu (původně v uživ.)\r\n- Přidáno tlačítko do nastavení: \"Přenačíst hodnocení\" - zelená fajfka\r\n- Přidáno nastavení: Skrýt panel - Vítej na ČSFD\r\n- Vylepšené zjišťování updatů, nyní jednou za 5 minut, ale info si drží v mezipaměti\r\n\r\n### Fixed\r\n\r\n- Oprava detekce logovaného uživatele u Greasemonkey\r\n- Oprava skrytí registračního panelu v SK verzi\r\n\r\n## v0.4.5 - 2021-06-23\r\n\r\n### Added\r\n\r\n- Panel nastavení: Přidána sekce \"Domácí stránka\"\r\n- Přidáno nastavení: Zobrazit datum ohodnocení\r\n- Přidáno nastavení: Zobrazit spočteno ze sérií\r\n\r\n### Fixed\r\n\r\n- Chyby u načítání hodnocení sérií pro \"compare\" z vypočtených hodnocení\r\n\r\n### Quality\r\n\r\n- Nesrovnalost mezi uloženým/reálným počtem hodnocení pro \"compare\" nyní ukazuje stále\r\n\r\n## v0.4.4 - 2021-06-22\r\n\r\n### Added\r\n\r\n- Zobrazení data ohodnocení filmu/seriálu\r\n\r\n### Quality\r\n\r\n- Lepší načítání informací o nové verzi. Jen jednou za session\r\n\r\n## v0.4.3 - 2021-06-21\r\n\r\n### Fixed\r\n\r\n- Odebráno nastavení: Skrýt registrační box (čsfd to teď dělá defaultně)\r\n\r\n### Added\r\n\r\n- Přidáno nastavení: Skrýt panel - Soutěž\r\n- Přidáno nastavení: Skrýt panel - ČSFD sál\r\n- Přidáno nastavení: Skrýt panel - Nové trailery a rozhovory\r\n- Přidáno nastavení: Skrýt panel - Sledujte online / Žhavé DVD tipy\r\n- Upozornění na aktualizaci nyní ukazuje poslední changelog\r\n\r\n## v0.4.2 - 2021-06-15\r\n\r\n### Added\r\n\r\n- Kompatibilita s csfd.sk\r\n\r\n## v0.4.1 - 2021-06-14\r\n\r\n### Added\r\n\r\n- Nově funguje i pro nepřihlášené uživatele (omezeně)\r\n- Nastavení: zobrazit porovnání hodnocení MOJE x UŽIVATEL (v tabulce hodnocení)\r\n- Panel nastavení: přidána verze skriptu\r\n\r\n### Fixed\r\n\r\n- Zbavení se nepotřebného kódu\r\n\r\n## v0.4.0 - 2021-06-14\r\n\r\n### Added\r\n\r\n- U profilů uživatelů přidáno tlačítko pro zaslání zprávy (místo klikání v ovládacím panelu)\r\n- První nástřel \"nastavení\", kde si uživatel vybere, co zapne/vypne\r\n- Klikatelné boxy místo tlačítka \"VÍCE\"\r\n- Tlačítko pro přidání/odebrání z oblíbených na profilu uživatele\r\n- Možnost filtrovat uživatele, jejichž recenze nebudou zobrazeny\r\n- Klikatelný box se zprávou od uživatele místo tlačítka \"... více\"\r\n\r\n## v0.3.5 - 2021-06-08\r\n\r\n### Added\r\n\r\n- Už žádné vyskakovací okno když nejsou načteny filmy. Nyní jen vykřičník u uživatelského profilu\r\n- Tlačítko pro obnovení hodnocení se objeví jen pokud nesouhlasí počet uložených záznamů v prohlížeči (LocalStorage) vs počet v profilu uživatele\r\n\r\n### Fixed\r\n\r\n- Zjištění názvu série (předtím fungovalo jen pro filmy, ne jednotlivé série seriálu)\r\n- Při nenačteném hodnocení a navštívení profilu filmu/série, skript zkolaboval\r\n";
+  const BUILD_CHANGELOG_MARKDOWN = "# Changelog\r\n\r\n## 0.11.0 - unreleased\r\n\r\n### Added\r\n\r\n- Nová tabulka hodnocení: filtry (i na nehodnocené filmy s recenzí), hledání i podle českého názvu, graf a export do CSV.\r\n- Záloha vlastních recenzí (Načíst z ČSFD → Recenze). Je v tabulce hodnocení i v CSV, a to i po smazání recenze z ČSFD.\r\n- Recenze vybraných lidí skryje ikona oka přímo u recenze (po zapnutí „Skrýt recenze lidí“).\r\n- Náhled filmu má odkazy do galerie, videí, zajímavostí (i s počty) a diskuze, u seriálu i počet sérií a epizod.\r\n- Ikona vedle vlastního hodnocení ukáže, že k filmu existuje i vlastní recenze. Po najetí myší ji zobrazí celou (i s odkazem na úpravu), kliknutí ji otevře na ČSFD. Lze vypnout v menu.\r\n- Na mobilu je u filmu vidět průměr oblíbených a datum vlastního hodnocení.\r\n\r\n### Changed\r\n\r\n- Na hlavní stránce lze panely přesouvat, skrýt horní banner a zvolit šířku trailerů (tlačítko ⠿ u panelu nebo tužka v menu). Skryté panely po sobě nenechávají mezery a při načítání neprobliknou.\r\n- Náhled stojí vedle odkazu a lze do něj přejet myší, kliknout na herce nebo označit text. Při pouhém přejetí přes odkaz se neotevře. V Aktivitě oblíbených ukazuje film místo recenze.\r\n- Náhled připne špendlík v rohu, Ctrl nebo podržení myši na odkazu. Připnuté náhledy zavře jen křížek nebo Esc.\r\n- Vlastní hodnocení v cizích textech, na cizích profilech a v cizím hodnocení má jednotný jemný podklad.\r\n- Hodnocení na profilu a jeho přehledu mají celou šířku, pokud je reklama vedle prázdná nebo blokovaná.\r\n\r\n### Fixed\r\n\r\n- Uložený koncept recenze se nepřepíše novým textem, zůstává do obnovení nebo zahození.\r\n- Ve skrývání recenzí lze zadat i jméno s mezerou.\r\n- Hvězdičky na hlavní stránce jsou v rovině s názvem filmu a RESET se projeví hned.\r\n- Okna skriptu jsou čitelná i v tmavém režimu ČSFD.\r\n- Drobné opravy menu, mobilního zobrazení, diskuzí a slovenské galerie.\r\n\r\n## 0.10.9\r\n\r\n### Added\r\n\r\n- Správa LocalStorage (režim DEV → LC) je přehlednější: skupiny, české názvy, hledání a velikosti položek.\r\n\r\n### Changed\r\n\r\n- Skript je skoro o polovinu menší.\r\n\r\n### Fixed\r\n\r\n- Plné úložiště prohlížeče už nerozbije menu, počty hodnocení ani synchronizaci. Skript si místo uvolní sám.\r\n- Tabulka hodnocení je použitelná i na mobilu a okna lze zavřít klávesou Escape.\r\n\r\n## 0.10.8\r\n\r\n### Fixed\r\n\r\n- V podrobném vyhledávání se vlastní hodnocení už nezobrazuje dvakrát (u názvu i ve sloupci \"Mé hodn.\").\r\n\r\n## 0.10.7\r\n\r\n### Added\r\n\r\n- Pod filmem lze skrýt vybrané záložky (Filmy a seriály → Skrýt záložky u filmu), aby se ostatní vešly bez \"další\".\r\n\r\n### Fixed\r\n\r\n- Půlhvězdičky se zobrazují i ukládají správně (epizody, Aktivita oblíbených, % u filmů pod 10 hodnocení). První \"Načíst hodnocení\" jednou projde všechny stránky.\r\n- Šipky pro listování filmovou sérií už nemizí.\r\n\r\n## 0.10.6\r\n\r\n### Added\r\n\r\n- Podrobnější log (tlačítko LOG v menu): ukáže, co se na stránce dělo a kde nastala chyba. Lze filtrovat a bez obav vložit do diskuze.\r\n\r\n### Changed\r\n\r\n- Okno logu při filtrování neposkakuje a z patičky menu zmizel přepínač \"stick\".\r\n\r\n## 0.10.5\r\n\r\n### Fixed\r\n\r\n- \"Vrátit styl hvězd v hodnocení\" správně zobrazuje nové půlhvězdičky.\r\n\r\n## 0.10.4\r\n\r\n### Fixed\r\n\r\n- Filmy, které mají na ČSFD adresu bez názvu (např. `/film/410649/`, typicky některé hudební videoklipy), se konečně načítají: hodnocení se uloží po ohodnocení na stránce filmu, při \"Načíst hodnocení\" i v Kontrole (dřív to byl \"nečitelný řádek\" a v počtu pořád chybělo jedno hodnocení). Fungují u nich i hvězdičky u odkazů a náhledy po najetí myší. Kdo má v počtu o jedno hodnocení méně, ať jednou spustí \"Načíst hodnocení\" se Shift+klik.\r\n- Načítání hodnocení a Kontrola najdou seznam hodnocení i tehdy, když odkaz na profil v hlavičce nekončí `/prehled/` (csfd.cz i csfd.sk).\r\n\r\n### Added\r\n\r\n- Log aktivit zapisuje uložení a smazání hodnocení na stránce filmu a varování, když se z adresy filmu nepodaří přečíst jeho ID.\r\n\r\n## 0.10.3\r\n\r\n### Added\r\n\r\n- Tabulka všech hodnocení má nové tlačítko \"Kontrola\". Projde celý váš seznam hodnocení na ČSFD a porovná ho s uloženými hodnoceními: co chybí, co má jiné hodnocení nebo datum, co bylo na ČSFD smazané, řádky, které skript neumí přečíst, a kolik hodnocení ČSFD počítá, ale v seznamu neukazuje. U každého rozdílu poradí, co s ním.\r\n  Kontrola běží na pozadí, okno můžete zavřít. Report zůstane uložený, dokud ho nesmažete, tlačítko \"Opravit\" rozdíly zapíše. Když poslední kontrola něco našla, svítí u \"Kontrola\" i u \"Tabulka všech hodnocení\" červený vykřičník.\r\n\r\n### Fixed\r\n\r\n- \"Načíst hodnocení\" už neprochází pokaždé všechny stránky, když ČSFD v počtu hodnocení uvádí o pár víc, než jich ve vašem seznamu ukazuje (např. 31 015 uvedeno, 31 014 v seznamu). Načítání skončí na první stránce bez novinek.\r\n\r\n## 0.10.2\r\n\r\n### Added\r\n\r\n- Nápověda (ikona \"i\") v CC menu má teď ukázkový obrázek u nastavení: Odkaz na příspěvek v diskuzi, Skrývání vybraných \"Moje diskuze\", Skrýt tlačítka u filmu (před/po), Filmografie: jeden film na řádek, Automaticky ukládat rozepsané recenze a Vrátit styl hvězd v hodnocení.\r\n\r\n### Development\r\n\r\n- Stahování testovacích stránek podporuje csfd.sk (`make login SITE=sk`, `make download-pages SITE=sk`), Python nástroje běží přes `uv` na Windows, Linuxu i WSL.\r\n- `make drift-check` stáhne čerstvé stránky CZ i SK a ověří, že selektory, na které se skript spoléhá, stále fungují (`tests/selectorContract.test.cjs`).\r\n- Stahování stránek už nepřepisuje `tests/pages`, přihlášení na ČSFD správně odešle přihlašovací formulář.\r\n\r\n## 0.10.1\r\n\r\n### Added\r\n\r\n- Diskuze: u každého příspěvku nová ikona s odkazem přímo na daný příspěvek (nastavení: \"Odkaz na příspěvek v diskuzi\")\r\n  Příspěvek otevřený přes takový odkaz je zvýrazněný (červený proužek vlevo a krátké probliknutí), aby bylo jasné, který to je.\r\n  ![Odkaz na příspěvek](images/changelog/0.10.0-odkaz-na-prispevek.png)\r\n- Filmy: nové nastavení \"Skrýt tlačítka u filmu\" - skryje vybraná tlačítka pod názvem filmu (Recenze, Chci vidět, Oblíbené, Seznamy, Filmotéka)\r\n  ![Skrytá tlačítka u filmu](images/changelog/0.10.0-skryt-tlacitka-u-filmu.png)\r\n- Diskuze - Moje a sledované: u \"Moje diskuze\" lze skrýt vybrané diskuze (×) a kdykoli je obnovit přes \"Skryté (N)\" (nastavení: \"Skrývání vybraných Moje diskuze\")\r\n  ![Moje diskuze](images/changelog/0.10.0-moje-diskuze.png)\r\n- Profil tvůrce: nové nastavení \"Filmografie: jeden film na řádek\" - dlouhé názvy se zkrátí, celý název je v tooltipu\r\n  ![Filmografie na jeden řádek](images/changelog/0.10.0-filmografie-jeden-radek.png)\r\n- Náhled uživatele (najetí myší na jméno uživatele): nový řádek \"Poslední recenze\" s datem poslední napsané recenze\r\n  ![Poslední recenze](images/changelog/0.10.0-posledni-recenze.png)\r\n- CC menu - Další akce: nové tlačítko \"Log\" s posledními záznamy o činnosti skriptu (načítání a dopočet hodnocení, synchronizace, změny nastavení, selhání náhledů, chyby), s kopírováním a smazáním; data zůstávají jen v prohlížeči\r\n  ![Log aktivity](images/changelog/0.10.0-log-aktivity.png)\r\n\r\n### Fixed\r\n\r\n- Aktivita oblíbených: hodnocení vedle názvu filmu je zarovnané na střed textu\r\n- Vrátit styl hvězd v hodnocení: \"odpad!\" se zobrazuje správně (vykřičník na konci) a je zarovnaný s hvězdami\r\n\r\n## 0.10.0\r\n\r\n### Added\r\n\r\n- Okno s novinkami po aktualizaci označí červenou tečkou řádky changelogu, které přibyly od posledního zobrazení.\r\n- Notifikace o nové verzi skriptu nad CC menu\r\n- Do náhledové karty filmu přidáno - **Režie:**\r\n- Nové nastavení: vrácení stylu hvězdiček pro hodnocení u filmu (žádné šedé, zarovnání doprava)\r\n- Nový náhled: Odkaz na přímou recenzi na CSFD, včetně hodnocení, data a odkazu na recenzi\r\n  ![Recenze](images/changelog/0.9.1-nahledy-recenze.png)\r\n- Nové nastavení: Automatické ukládání rozepsaných recenzí. Text recenze (včetně tučného, kurzívy a odkazů) se průběžně ukládá do prohlížeče, takže přežije zavření stránky, obnovení, výpadek i chybu při odeslání. Po opětovném otevření formuláře lze koncept jedním kliknutím obnovit nebo zkopírovat do schránky. Koncept se sám smaže, jakmile se recenze úspěšně objeví v seznamu recenzí.\r\n\r\n### Changed\r\n\r\n- Načítání hodnocení je jedno projití od nejnovějších: jakmile počet sedí s ČSFD, samo skončí (typicky po 1. stránce), tlačítkem jde kdykoli zastavit a načtené zůstane uložené. Když máte uloženo víc hodnocení než ČSFD, projde vše až do konce a smazaná označí. Shift+klik projde všechny stránky. Pozastavení a pokračování načítání bylo zrušeno.\r\n- Rychlejší načítání stránek: celkový počet hodnocení pro odznak v CC menu se už nestahuje při každém zobrazení stránky, ale drží se 30 minut (a obnoví se hned při změně hodnocení).\r\n- Připínání náhledů: stačí krátce ťuknout na `Ctrl` (Ctrl+C, Ctrl+klik a jiné zkratky už náhled omylem nepřipnou), nebo bez klávesnice podržet tlačítko myši na odkazu. Připnutý náhled má křížek pro zavření, `Esc` zavře všechny. Při připnutých náhledech fungují náhledy dalších odkazů na stránce, takže jde porovnávat víc karet. Nový náhled ukazuje nápovědu, dokud poprvé nic nepřipnete.\r\n- Tabulka hodnocení se otevírá novým tlačítkem \"Tabulka všech hodnocení\" v CC menu (odstraněna ikona v liště a klikání na počítadla)\r\n  ![Tabulka hodnocení](images/changelog/0.10.0-tabulka-hodnoceni.png)\r\n- AniDB: Cloudflare blokuje načtení náhledu, místo prázdného náhledu se zobrazí krátká informace\r\n- Lepší notifikace o nové verzi skriptu v CC menu  \r\n  ![Notifikace](images/changelog/0.9.1-notifikace.png)\r\n\r\n### Fixed\r\n\r\n- Opraveno zobrazení Hrajů v náhledu filmu pro SK verzi\r\n- Opraveno schovávání panelu TV tipy dne - <den>\r\n- Už se nezobrazuje náhled svého profilu po přejetí myši přes profil v menu\r\n- New UI fix: Filmové postranní sekce (Oblíbené, Související) už zobrazují hvězdičky hodnocení\r\n- New UI fix: Odstraněno zobrazení hvězd hodnocení v panelu akcí filmu/seriálu vedle \"Recenze\"\r\n- New UI fix: Znovu zobrazení hodnocení filmu/seriálu z průměru oblíbených uživatelů\r\n- New UI fix: Odstraněno zobrazení hvězd hodnocení u série nad seznamem episod\r\n- Počet načtených hodnocení už nepřesahuje celkový počet na ČSFD (např. `2449 / 2448`). Načtení hodnocení teď označí jako smazaná ta, která už na ČSFD nejsou (smazaná na jiném zařízení), a odznak při přebytku ukáže varování.\r\n- Načítání hodnocení špatně četlo celkový počet hodnocení z ČSFD (bralo první nadpis stránky), takže se smazaná hodnocení nesrovnala a plné načtení (Shift+klik) nikdy neskončilo dřív.\r\n- Changelog v „Informace o verzi“ a v oznámení o aktualizaci teď u nevydaných změn ukazuje aktuální verzi skriptu.\r\n- Náhledy se zobrazí i při zaplněném úložišti prohlížeče (nejstarší uložené náhledy se uvolní).\r\n- Náhled recenze s hodnocením „odpad!“ teď hodnocení ukazuje (dřív se nezobrazilo žádné).\r\n- Když se z ČSFD nepodaří přečíst celkový počet hodnocení, načítání na to upozorní místo tichého pokračování.\r\n\r\n### Development\r\n\r\n- Rychlejší sledování změn stránky (jeden průchod místo tří) a odstraněno zbytečné opakování načítání hvězdiček\r\n- Makefile: bootstrap, install, build, dev, test, clean, doctor\r\n- Úprava logiky pro zobrazení changelogu po aktualizaci skriptu v dev prostředí\r\n- Zobrazení fotek z images/changelog v dev módu, přes github v release verzi\r\n- Optimalizace kódu, zbavení se duplikátů, atd...\r\n- CHANGELOG.md - předány sekce z minulých releasů\r\n- CHANGELOG.md - opraveny odkazy na github issues (#X)\r\n- Vylepšení README.md pro vývoj, přidány instrukce pro nastavení @require pro Chrome/Opera i Firefox\r\n- Vylepšení rozeznání SK vs CZ verze pro mechaniky skriptu\r\n  Nový skript pro stažení testovacích stránek z obou verzí pro vývoj a testování: `scripts/download-test-pages.js`\r\n\r\n## 0.9.0 - 2026-03-09\r\n\r\n### Added\r\n\r\n- Nova samostatna volba `Nahledy externich odkazu` pro zapinani externich hover preview provideru jako AniDB a MyAnimeList.\r\n- Doplneny nove ulozene stranky pro aktualni CSFD strukturu tvurcu a serialu pro presnejsi vyvoj a testovani.\r\n\r\n### Changed\r\n\r\n- Prejmenovany polozky hover preview v menu na jasnejsi varianty pro `csfd` tvurce, uzivatele a filmy / serialy / epizody.\r\n- Tooltipy informacnich ikon v CC-menu se vykresluji mimo scrollovatelne telo menu, takze zustavaji citelne i u hlavicky a paticky.\r\n- Changelog z GitHubu se po zmene verze nebo po kratke dobe nacita znovu, aby se nove release poznamky propsaly rychleji.\r\n\r\n### Fixedd\r\n\r\n- Opraveno klikani na info ikony se screenshoty v pripnutem CC-menu otevrenem pres `Ctrl+Alt+C`.\r\n- Opraveno skryvani tooltipu informacnich ikon za pevnou hlavickou a patickou CC-menu.\r\n- Zpresneno rozpoznani inline hodnoceni u vice CSFD kontextu, hlavne u serialovych a odvozenych stranek.\r\n\r\n## 0.8.24 - 2026-03-08\r\n\r\n### Added\r\n\r\n- Hover preview karty pro odkazy na CSFD filmy, tvurce a uzivatele i pro Steam, Wikipedii, AniDB a MyAnimeList.\r\n- Moznost pripnout hover preview klavesou Ctrl, presouvat pripnutou kartu a klikat na odkazy primo v ni.\r\n- Klavesovou zkratku Ctrl+Alt+C pro otevreni menu a novou sekci nastaveni pro hover preview.\r\n- Novy modal po aktualizaci skriptu s prehledem zmen pro novou verzi a plny changelog v informacnim modalu.\r\n\r\n### Changed\r\n\r\n- Prepracovano menu nastaveni do scrollovatelneho rozlozeni a sjednocena logika hover preview provideru.\r\n- Rozsireny a zkonfigurovany ikony odkazu pro CSFD, YouTube, Steam, Wikipedii, AniDB a MyAnimeList.\r\n- Changelog se nacita z GitHub repozitare a renderuje markdown vcetne obrazku a odkazu.\r\n- Logika zobrazeni novinek si pamatuje posledni potvrzenou verzi a umi zobrazit zmeny znovu i rucne z informacniho okna.\r\n\r\n### Fixed\r\n\r\n- Opraven konflikt pri ukladani hodnoceni pro ruzne uzivatele stejneho filmu pouzitim klice MovieID-UserSlug.\r\n- Stabilizovano nacitani a zobrazeni hodnoceni, ikon odkazu a hover preview po velkem refaktoru a rozsireni provideru.\r\n\r\n## 0.8.23 - 2026-03-07\r\n\r\n### Added\r\n\r\n- Detailni nahled hodnot v modalnim okne Sprava LocalStorage, vcetne rozbaleni strukturovanych dat.\r\n- Seskupeni cache polozek v LocalStorage a moznost hromadne smazat celou skupinu `cc_creator` cache.\r\n\r\n### Changed\r\n\r\n- Prepracovan modal Sprava LocalStorage pro lepsi citelnost, vetsi pracovni plochu a prehlednejsi tabulku hodnot.\r\n- Sjednocena znovupouzitelna detailni modal logika pro zobrazovani vnorenych dat v nastaveni.\r\n\r\n### Fixed\r\n\r\n- Po mazani jednotlivych nebo vsech LocalStorage polozek se znovu synchronizuji prepinace a navazany stav nastaveni.\r\n- Opraveno propisovani navazanych UI aktualizaci po zmenach v LocalStorage, napr. u galerie obrazkovych odkazu a dalsich prvku nastaveni.\r\n\r\n## 0.8.22 - 2026-03-05\r\n\r\n### Changed\r\n\r\n- Prvni vetsi refaktor hover preview provideru a logiky menu.\r\n\r\n### Added\r\n\r\n- Pridana nova testovaci pokryti pro inline hodnoceni, ikonky odkazu a hover preview controller.\r\n\r\n## v0.6.0.3 - 2025-03-29\r\n\r\n### Fixed\r\n\r\n- Upraven design tlačítek, rozšířen panel\r\n\r\n## v0.6.0.2 - 2022-12-28\r\n\r\n### Fixed\r\n\r\n- Opraveno ukládání správného uživatelského jména do LocalStorage, i když má mezery. Doteď se ukládalo bez mezer.\r\n\r\n## v0.6.0.1 - 2022-12-28\r\n\r\n### Fixed\r\n\r\n- Neukazovalo se tlačítko pro načtení hodnocení\r\n\r\n## v0.6.0 - 2022-12-28\r\n\r\nMenší vánoční update :-)\r\n\r\n### Added\r\n\r\n-- Přidána ikona pro IMDb link (tlačítko) u filmů/seriálů ([#18](https://github.com/SonGokussj4/greasyfork-scripts/issues/18))\r\n-- Přidána tlačítka pro `reset nastavení` a `reset přidaných filmů` ([#16](https://github.com/SonGokussj4/greasyfork-scripts/issues/16))\r\n-- V CC menu jsou nyní obrázkové nápovědy v sekci `Film/Seriál`, `Uživatelé` a `Herci` ([#4](https://github.com/SonGokussj4/greasyfork-scripts/issues/4))\r\n-- V diskuzích je nyní možné reagovat na sebe, nejen na ostatní uživatele ([#2](https://github.com/SonGokussj4/greasyfork-scripts/issues/2))\r\n    - OMEZENÍ:\r\n    1) nelze pak reagovat na první příspěvek\r\n    2) nelze reagovat na více \"svých\" příspěvků najednou\r\n- CC menu je trochu přepracováno, aby šetřilo místo:\r\n  - Snížen padding, je to více na sobě\r\n  - Tlačítko \"Načíst hodnocení\" bylo zbaveno počtu načtených filmů\r\n  - Počet načtených filmů je nyní zobrazeno v titulku\r\n- Pokud je načteno více filmů, než je shlédnutých, objeví se nabídka, zda přenačíst vše\r\n- Přidáno nové načítání filmů, je to \"experimentální\", dělá to víc stránek naráz\r\n  - To se pojí s novou databázovou strukturou v LocalStorage, **je třeba přenačíst vše znovu**\r\n- Při ohodnocení nebo odstranění hodnocení se nyní CC menu aktualizuje okamžitě, netřeba refreshovat stránku\r\n- Dočasná vánoční výzdoba\r\n\r\n### Fixed\r\n\r\n- Ukládání filmů by mělo být stabilnější\r\n- Opraveno pár okrajových případů, kdy script celý spadl\r\n- Opraveno zobrazování nabídky odkazů na obrázky v několika případech\r\n- Csfd opět někde změnilo styl a v případě, kdy byly skryty sekce hlavní stránky bylo CC menu zbytečně široké\r\n- Zobrazení \"vypočtených\" hodnocení - zobrazí se jako černé hvězdičky - by mělo být stabilnější\r\n- Zobrazování prvků v CC menu pro nepřihlášené uživatele\r\n-- Opraven update dopočítaných hodnocení ([#3](https://github.com/SonGokussj4/greasyfork-scripts/issues/3))\r\n\r\n## v0.5.12 - 2022-10-xx\r\n\r\n### Added\r\n\r\n- Pokud je seriál ohodnocen vypočtením průměrů episod, zobrazí se jako černé hvězdičky\r\n- Přidána kapota nových informací do individuálně uložených dat v Local Storage\r\n\r\n### Fixed\r\n\r\n- Srovnání hodnocených/uložených hodnocení nyní správně respektuje nová \"vypočtené\" hodnocení\r\n- Opraveno zobrazování srovnání hodnocení u jiného uživatele\r\n\r\n## v0.5.12 - 2022-10-01\r\n\r\n### Fixed\r\n\r\n-- Domácí stránka: tlačítko \"Skrýt\" už nepřeskakuje u boxu videa + přídáno u \"Partnerem čsfd...\" ([#12](https://github.com/SonGokussj4/greasyfork-scripts/issues/12)) ([#1](https://github.com/SonGokussj4/greasyfork-scripts/issues/1))\r\n-- Galerie tvůrců: zobrazení linků na různé velikosti fotky po přejetí myší, tak jak u galerii filmů ([#10](https://github.com/SonGokussj4/greasyfork-scripts/issues/10))\r\n- Hodnocení: znovu ukazuje % hodnocení i když hodnotilo méně jak 10 lidí\r\n- Hodnocení: znovu ukazuje dodatečné hodnocení jako průměr od oblíbených uživatelů\r\n\r\n## v0.5.11.1 - 2021-11-24\r\n\r\n### Fixed\r\n\r\n- 1-řádkový seznam filmů se nyní zobrazuje stabilněji (jde vidět hodnocení, skoro ve všech případech)\r\n\r\n## v0.5.11 - 2021-11-24\r\n\r\n### Added\r\n\r\n- Boxy na domácí stránce se nyní skrývají tlačítkem \"Skrýt\" u titulku, zpět zobrazují přes nastavení v CC\r\n- U herců jsou seznamy filmů na 1 řádek. Pokud by film přeskočil na řádek druhý, jsou zobrazeny \"...\" (experimentální)\r\n\r\n## v0.5.10 - 2021-11-10\r\n\r\n### Fixed\r\n\r\n- Pokud máte zaplé rozšíření csfd-movie-preview, nyní se již nebude zobrazovat náhled cachovaného filmu nad CC\r\n- Opraveno zobrazení ovládacího panelu po přejetí myší, pokud je okno prohlížeče menší jak 635px\r\n\r\n## v0.5.9 - 2021-07-20\r\n\r\n### Added\r\n\r\n- Přidáno zobrazování průměru hodnocení oblíbených uživatelů, pokud nějací hodnotili\r\n\r\n### Fixed\r\n\r\n- \"Datum hodnocení\" změněno defaultně jako vypnuté, protože jej zohledňuje CSFD-Extended\r\n\r\n## v0.5.8 - 2021-07-20\r\n\r\n### Added\r\n\r\n- Přidáno zobrazování \"Datum hodnocení\", protože to čsfd po 2 dnech odebrala\r\n\r\n### Fixed\r\n\r\n- Opravena funkce 'Zobrazit spočteno ze sérií', už se opět ukazuje pod 'Moje hodnocení'\r\n\r\n## v0.5.7 - 2021-07-16\r\n\r\n### Added\r\n\r\n- Přidáno nastavení pro zobrazování vypočtených % hodnocení, pokud to nehodnotilo ještě 10 uživatelů\r\n\r\n## v0.5.6 - 2021-07-14\r\n\r\n### Added\r\n\r\n- Přidáno nastavení pro zobrazování odkazů na jednotlivé velikosti obrázků v galerii\r\n\r\n### Removed\r\n\r\n- Odebrána klikatelnost obrázků/plakátů v plné kvalitě, nahrazeno zobrazením odkazů na velikosti\r\n- Odebráno zobrazování \"Datum hodnocení\", protože to čsfd konečně přidala\r\n\r\n## v0.5.5 - 2021-07-13\r\n\r\n### Added\r\n\r\n- Navrácení klikatelných obrázků/plakátů (v plné kvalitě) v galerii filmů či tvůrce\r\n\r\n## v0.5.4 - 2021-07-12\r\n\r\n### Added\r\n\r\n- Možnost přenačíst všechna hodnocení i po kliknutí na varovnou ikonu v nastavení\r\n\r\n### Fixed\r\n\r\n- Pokud má uživatel uloženo více hodnocení než existuje, tlačítko obnovení resetuje a obnoví vše\r\n- Duplikace uživatelského hodnocení na stránkách uživatele\r\n- Po najetí kurzorem na verzi už nyní zobrazuje správně changelog\r\n- Pár úprav, které by měly řešit načítání viděných filmů\r\n\r\n## v0.5.3 - 2021-07-01\r\n\r\n### Added\r\n\r\n- Rychlejší obnovení DB, pokud už je částečně načtena\r\n- Tlačítko pro obnovení přesunuto nahoru, zelenou fajfku teď zobrazuje i StarNames\r\n\r\n## v0.5.2 - 2021-06-30\r\n\r\n### Added\r\n\r\n- Přidáno zobrazování hodnocení (hvězd) u viděných filmů/sérií (StarNames obdoba)\r\n\r\n## v0.5.0 - 2021-06-27\r\n\r\n### Added\r\n\r\n- Zcela přepracovaná logika načítání a porovnávání hodnocení (rychlejší)\r\n- U porovnávání hodnocení přejetím myší nad mým hodnocením se zobrazí datum\r\n- Tlačítko pro obnovení hodnocení přesunuto do csfd-compare settings panelu (původně v uživ.)\r\n- Přidáno tlačítko do nastavení: \"Přenačíst hodnocení\" - zelená fajfka\r\n- Přidáno nastavení: Skrýt panel - Vítej na ČSFD\r\n- Vylepšené zjišťování updatů, nyní jednou za 5 minut, ale info si drží v mezipaměti\r\n\r\n### Fixed\r\n\r\n- Oprava detekce logovaného uživatele u Greasemonkey\r\n- Oprava skrytí registračního panelu v SK verzi\r\n\r\n## v0.4.5 - 2021-06-23\r\n\r\n### Added\r\n\r\n- Panel nastavení: Přidána sekce \"Domácí stránka\"\r\n- Přidáno nastavení: Zobrazit datum ohodnocení\r\n- Přidáno nastavení: Zobrazit spočteno ze sérií\r\n\r\n### Fixed\r\n\r\n- Chyby u načítání hodnocení sérií pro \"compare\" z vypočtených hodnocení\r\n\r\n### Quality\r\n\r\n- Nesrovnalost mezi uloženým/reálným počtem hodnocení pro \"compare\" nyní ukazuje stále\r\n\r\n## v0.4.4 - 2021-06-22\r\n\r\n### Added\r\n\r\n- Zobrazení data ohodnocení filmu/seriálu\r\n\r\n### Quality\r\n\r\n- Lepší načítání informací o nové verzi. Jen jednou za session\r\n\r\n## v0.4.3 - 2021-06-21\r\n\r\n### Fixed\r\n\r\n- Odebráno nastavení: Skrýt registrační box (čsfd to teď dělá defaultně)\r\n\r\n### Added\r\n\r\n- Přidáno nastavení: Skrýt panel - Soutěž\r\n- Přidáno nastavení: Skrýt panel - ČSFD sál\r\n- Přidáno nastavení: Skrýt panel - Nové trailery a rozhovory\r\n- Přidáno nastavení: Skrýt panel - Sledujte online / Žhavé DVD tipy\r\n- Upozornění na aktualizaci nyní ukazuje poslední changelog\r\n\r\n## v0.4.2 - 2021-06-15\r\n\r\n### Added\r\n\r\n- Kompatibilita s csfd.sk\r\n\r\n## v0.4.1 - 2021-06-14\r\n\r\n### Added\r\n\r\n- Nově funguje i pro nepřihlášené uživatele (omezeně)\r\n- Nastavení: zobrazit porovnání hodnocení MOJE x UŽIVATEL (v tabulce hodnocení)\r\n- Panel nastavení: přidána verze skriptu\r\n\r\n### Fixed\r\n\r\n- Zbavení se nepotřebného kódu\r\n\r\n## v0.4.0 - 2021-06-14\r\n\r\n### Added\r\n\r\n- U profilů uživatelů přidáno tlačítko pro zaslání zprávy (místo klikání v ovládacím panelu)\r\n- První nástřel \"nastavení\", kde si uživatel vybere, co zapne/vypne\r\n- Klikatelné boxy místo tlačítka \"VÍCE\"\r\n- Tlačítko pro přidání/odebrání z oblíbených na profilu uživatele\r\n- Možnost filtrovat uživatele, jejichž recenze nebudou zobrazeny\r\n- Klikatelný box se zprávou od uživatele místo tlačítka \"... více\"\r\n\r\n## v0.3.5 - 2021-06-08\r\n\r\n### Added\r\n\r\n- Už žádné vyskakovací okno když nejsou načteny filmy. Nyní jen vykřičník u uživatelského profilu\r\n- Tlačítko pro obnovení hodnocení se objeví jen pokud nesouhlasí počet uložených záznamů v prohlížeči (LocalStorage) vs počet v profilu uživatele\r\n\r\n### Fixed\r\n\r\n- Zjištění názvu série (předtím fungovalo jen pro filmy, ne jednotlivé série seriálu)\r\n- Při nenačteném hodnocení a navštívení profilu filmu/série, skript zkolaboval\r\n";
   const BUILD_CHANGELOG_ASSET_MAP = {};
 
   /*
@@ -10558,6 +11426,34 @@
           childrenItems: [
             {
               type: 'toggle',
+              id: 'cc-show-review-icons',
+              storageKey: SHOW_REVIEW_ICONS_KEY,
+              defaultValue: true,
+              label: 'Ikona u filmů s vlastní recenzí',
+              tooltip: '',
+              infoIcon: {
+                url: `${HELP_IMAGE_BASE}help/ikona-recenze.png`,
+                text: 'Ukáže ikonu u filmů s vlastní recenzí. Nejdřív je nutné recenze načíst (Načíst z ČSFD → Recenze).\n\n👉 Klikni pro ukázku',
+              },
+              eventName: 'cc-ratings-updated',
+              callback: 'updateShowRatingsUI',
+            },
+            {
+              type: 'toggle',
+              id: 'cc-show-review-icons-in-texts',
+              storageKey: SHOW_REVIEW_ICONS_IN_TEXTS_KEY,
+              defaultValue: true,
+              label: 'Ikona recenze i uvnitř textů',
+              tooltip: '',
+              infoIcon: {
+                url: `${HELP_IMAGE_BASE}help/ikona-recenze-v-textech.png`,
+                text: 'Ukáže ikonu vlastní recenze i u odkazů uvnitř textů recenzí, deníčků, diskuzí a novinek.\n\n👉 Klikni pro ukázku',
+              },
+              eventName: 'cc-ratings-updated',
+              callback: null,
+            },
+            {
+              type: 'toggle',
               id: 'cc-show-ratings-in-reviews',
               storageKey: SHOW_RATINGS_IN_REVIEWS_KEY,
               defaultValue: true,
@@ -10794,6 +11690,7 @@
       cc_hidden_panels_list: [GLOBAL, 'Seznam skrytých panelů'],
       cc_home_panels_order: [GLOBAL, 'Pořadí panelů na hlavní stránce'],
       cc_home_trailers_wide: [GLOBAL, 'Šířka trailerů'],
+      cc_profile_no_ad: [GLOBAL, 'Profil bez reklamy'],
       cc_hidden_my_discussions: [GLOBAL, 'Seznam skrytých diskuzí'],
       cc_link_icons_position: [GLOBAL, 'Ikony u odkazů: pozice'],
       cc_hide_selected_user_reviews_list: [FILMS, 'Seznam skrytých autorů recenzí'],
@@ -11096,438 +11993,6 @@
     blackBadge.textContent = `${computedCount}`;
   }
 
-  const TYPE_LABELS = Object.freeze({
-    episode: 'Epizoda',
-    series: 'Seriál',
-    season: 'Série',
-    movie: 'Film',
-  });
-
-  const csCollator = new Intl.Collator('cs', { sensitivity: 'base' });
-
-  function resolveRecordUrl(record, baseOrigin = globalThis.location?.origin || '') {
-    if (record?.fullUrl) return record.fullUrl;
-    if (!record?.url) return '';
-
-    try {
-      const value = String(record.url);
-      if (/^https?:\/\//i.test(value)) return value;
-      if (value.startsWith('/')) return new URL(value, baseOrigin).toString();
-      return new URL(`/film/${value.replace(/^\/+|\/+$/g, '')}/`, baseOrigin).toString();
-    } catch {
-      return '';
-    }
-  }
-
-  function normalizeModalType(rawType) {
-    const normalized = normalizeCsfdShowType(rawType, 'movie');
-    if (normalized === 'episode') return { key: 'episode', label: TYPE_LABELS.episode };
-    if (normalized === 'serial') return { key: 'series', label: TYPE_LABELS.series };
-    if (normalized === 'season') return { key: 'season', label: TYPE_LABELS.season };
-    return { key: 'movie', label: TYPE_LABELS.movie };
-  }
-
-  function formatRatingForModal(ratingValue, isDeleted, isUnrated) {
-    if (isUnrated) return { text: '—', bucket: 'none', isOdpad: false };
-    if (isDeleted) return { text: 'SMAZÁNO', bucket: 'unknown', isOdpad: false };
-    if (!Number.isFinite(ratingValue)) return { text: 'Odpad!', bucket: '0', isOdpad: true };
-    if (ratingValue === 0) return { text: 'Odpad!', bucket: '0', isOdpad: true };
-
-    // Filter buckets are ČSFD's half-star steps: "3.5".
-    const bucket = String(Math.min(5, Math.max(0.5, Math.round(ratingValue * 2) / 2)));
-    return { text: formatRatingStarsText(ratingValue), bucket, isOdpad: false };
-  }
-
-  function getRatingSquareClass(ratingValue, isDeleted) {
-    if (isDeleted || !Number.isFinite(ratingValue)) return 'is-unknown';
-    if (ratingValue === 0) return 'is-0';
-    return `is-${Math.min(5, Math.max(1, Math.round(ratingValue)))}`;
-  }
-
-  function parseCzechDateToSortableValue(dateStr) {
-    if (!dateStr) return 0;
-    const match = String(dateStr).match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-    if (!match) return 0;
-    const day = Number.parseInt(match[1], 10);
-    const month = Number.parseInt(match[2], 10);
-    const year = Number.parseInt(match[3], 10);
-    return year * 10000 + month * 100 + day;
-  }
-
-  function stripDiacritics(text) {
-    return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  }
-
-  function normalizeRatingsSearchText(text) {
-    return stripDiacritics(String(text || '').toLowerCase());
-  }
-
-  /** "2982-dvanact-opic" → "dvanact opic": ČSFD builds the slug from the local (Czech or Slovak) title. */
-  function slugToSearchText(slug) {
-    return normalizeRatingsSearchText(slug).replace(/^\d+-?/, '').replaceAll('-', ' ');
-  }
-
-  function buildTypeDisplay(record, { key, label }) {
-    const isPartOfSeries = key === 'season' || key === 'episode';
-    return isPartOfSeries && record.seriesToken ? `${label} · ${record.seriesToken}` : label;
-  }
-
-  /**
-   * Rows for the table: every rating with the user's review of the same title, then the reviewed
-   * titles without a rating.
-   */
-  function toModalRows(records, baseOrigin = globalThis.location?.origin || '', reviews = []) {
-    if (!Array.isArray(records)) return [];
-
-    const reviewsByMovieId = new Map(reviews.map((review) => [review.movieId, review]));
-    const ratedIds = new Set(records.filter((record) => record.deleted !== true).map((record) => record.movieId));
-    const unratedReviews = reviews.filter((review) => !ratedIds.has(review.movieId));
-
-    return [...records, ...unratedReviews.map((review) => ({ ...review, date: '', deleted: false }))].map((record, index) => {
-      const isUnrated = index >= records.length;
-      // A deleted rating leaves the review to its own row, which is not hidden with the deleted ones.
-      const review = record.deleted === true ? undefined : reviewsByMovieId.get(record.movieId);
-      const normalizedType = normalizeModalType(record.type);
-      const typeDisplay = buildTypeDisplay(record, normalizedType);
-      const parsedYear = Number.parseInt(record.year, 10);
-      const ratingValue = Number.isFinite(record.rating) ? record.rating : NaN;
-      const formattedRating = formatRatingForModal(ratingValue, record.deleted === true, isUnrated);
-
-      return {
-        name: (record.name || '').trim(),
-        url: resolveRecordUrl(record, baseOrigin),
-        typeKey: normalizedType.key,
-        typeDisplay,
-        yearValue: parsedYear,
-        ratingText: formattedRating.text,
-        ratingBucket: formattedRating.bucket,
-        ratingIsOdpad: formattedRating.isOdpad,
-        ratingValue,
-        ratingSquareClass: getRatingSquareClass(ratingValue, record.deleted === true),
-        date: (record.date || '').trim(),
-        dateSortValue: parseCzechDateToSortableValue(record.date),
-        isComputed: record.computed === true,
-        isDeleted: record.deleted === true,
-        isUnrated,
-        review: review && { html: getReviewHtml(review), date: review.date, isDeleted: review.deleted === true },
-        searchText: {
-          name: normalizeRatingsSearchText(record.name),
-          local: slugToSearchText(record.url),
-          parent: slugToSearchText(record.parentName),
-          review: normalizeRatingsSearchText(review?.text),
-        },
-        rawRecord: record,
-      };
-    });
-  }
-
-  function isInScope(row, scope) {
-    if (scope === 'deleted') return row.isDeleted;
-    if (row.isDeleted) return false;
-    if (scope === 'direct') return !row.isComputed && !row.isUnrated;
-    if (scope === 'computed') return row.isComputed;
-    return true;
-  }
-
-  /**
-   * Turns the typed text into a row test. Words are matched without diacritics and all of them must
-   * be found, each in any of the chosen fields. Text written as /pattern/ is a regular expression.
-   * @returns {{ test: (row) => boolean, isInvalid: boolean }}
-   */
-  function compileSearch(search, fields) {
-    const text = String(search || '').trim();
-    const pattern = text.match(/^\/(.+)\/i?$/)?.[1];
-    if (pattern) {
-      try {
-        const regex = new RegExp(pattern, 'i');
-        const plainRegex = new RegExp(stripDiacritics(pattern), 'i');
-        return {
-          test: (row) =>
-            fields.some((field) => plainRegex.test(row.searchText[field])) ||
-            (fields.includes('name') && regex.test(row.name)),
-          isInvalid: false,
-        };
-      } catch {
-        return { test: () => true, isInvalid: true };
-      }
-    }
-
-    // Slugs have no punctuation, so "duna:" also has to match "duna" and "spider-man" "spider man".
-    const words = normalizeRatingsSearchText(text)
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((word) => ({ word, plain: word.replace(/[^\p{L}\p{N}]+/gu, ' ').trim() }));
-    // A lone dash between words says nothing.
-    const required = words.some(({ plain }) => plain) ? words.filter(({ plain }) => plain) : words;
-    return {
-      test: (row) =>
-        required.every(({ word, plain }) =>
-          fields.some((field) => {
-            const value = row.searchText[field];
-            // Only from the start of a word: "E.T." must not match "the thing".
-            return value.includes(word) || (plain !== '' && ` ${value}`.includes(` ${plain}`));
-          }),
-        ),
-      isInvalid: false,
-    };
-  }
-
-  /** Test for a from-to range; either end may be missing and a swapped range still works. */
-  function compileRange(from, to, getValue) {
-    if (!from && !to) return () => true;
-    const [min, max] = from && to && from > to ? [to, from] : [from || -Infinity, to || Infinity];
-    return (row) => {
-      const value = getValue(row);
-      return Number.isFinite(value) && value > 0 && value >= min && value <= max;
-    };
-  }
-
-  /** "5/3/2024", "05.03.2024", "05032024" or "2024-03-05" (calendar) → 20240305; anything else → 0. */
-  function parseDate(text) {
-    const iso = text.replace(/^\s*(\d{1,2})(\D+|(?=\d{6}\s*$))(\d{1,2})\D*(\d{4})\s*$/, '$4-$3-$1');
-    const [year, month, day] = iso.split('-').map(Number);
-    const date = new Date(year, month - 1, day);
-    const isReal = year >= 1900 && year <= 9999 && date.getMonth() === month - 1 && date.getDate() === day;
-    return isReal ? year * 10000 + month * 100 + day : 0;
-  }
-
-  const getReviewKey = (row) => (row.review ? 'with' : 'without');
-
-  /**
-   * Filters the rows in one pass (their order is kept) and counts what the filter menus offer. The
-   * count next to an option says how many rows it would show with all the other filters applied.
-   */
-  function filterRatingsRows(
-    rows,
-    { scope = 'all', search = '', fields = ['name', 'local', 'parent'], types, ratings, reviews, yearFrom, yearTo, dateFrom, dateTo },
-  ) {
-    const { test: matchesSearch, isInvalid: isSearchInvalid } = compileSearch(search, fields);
-    const facets = [
-      { counts: {}, getKey: (row) => row.typeKey, test: (row) => !types?.size || types.has(row.typeKey) },
-      { counts: {}, getKey: (row) => row.ratingBucket, test: (row) => !ratings?.size || ratings.has(row.ratingBucket) },
-      { counts: {}, getKey: getReviewKey, test: (row) => !reviews?.size || reviews.has(getReviewKey(row)) },
-      {
-        counts: {},
-        getKey: (row) => Math.floor(row.yearValue / 10) * 10,
-        test: compileRange(yearFrom, yearTo, (row) => row.yearValue),
-      },
-      {
-        counts: {},
-        getKey: (row) => Math.floor(row.dateSortValue / 10000),
-        test: compileRange(dateFrom, dateTo, (row) => row.dateSortValue),
-      },
-    ];
-    const visible = [];
-    let scopeCount = 0;
-    let ratingSum = 0;
-    let ratedCount = 0;
-
-    for (const row of rows) {
-      if (!isInScope(row, scope)) continue;
-      scopeCount += 1;
-      if (!matchesSearch(row)) continue;
-
-      const failed = facets.filter((facet) => !facet.test(row));
-      if (failed.length > 1) continue;
-      for (const facet of failed.length ? failed : facets) {
-        const key = facet.getKey(row);
-        if (key || key === '0') facet.counts[key] = (facet.counts[key] || 0) + 1;
-      }
-      if (failed.length) continue;
-      visible.push(row);
-      ratingSum += row.ratingValue || 0;
-      if (!row.isUnrated) ratedCount += 1;
-    }
-
-    const [typeCounts, ratingCounts, reviewCounts, decadeCounts, ratedYearCounts] = facets.map((facet) => facet.counts);
-    return {
-      rows: visible,
-      scopeCount,
-      average: ratedCount && scope !== 'deleted' ? ratingSum / ratedCount : NaN,
-      isSearchInvalid,
-      typeCounts,
-      ratingCounts,
-      reviewCounts,
-      decadeCounts,
-      ratedYearCounts,
-    };
-  }
-
-  function compareNullableNumbers(left, right, direction) {
-    const leftFinite = Number.isFinite(left);
-    const rightFinite = Number.isFinite(right);
-    if (leftFinite && rightFinite) return (left - right) * direction;
-    if (leftFinite) return -1;
-    if (rightFinite) return 1;
-    return 0;
-  }
-
-  function sortRows(rows, sortKey, sortDir) {
-    const direction = sortDir === 'desc' ? -1 : 1;
-    const sorted = [...rows].sort((a, b) => {
-      let result;
-      if (sortKey === 'type') result = csCollator.compare(a.typeDisplay, b.typeDisplay) * direction;
-      else if (sortKey === 'year') result = compareNullableNumbers(a.yearValue, b.yearValue, direction);
-      else if (sortKey === 'rating') result = compareNullableNumbers(a.ratingValue, b.ratingValue, direction);
-      else if (sortKey === 'date') result = compareNullableNumbers(a.dateSortValue || NaN, b.dateSortValue || NaN, direction);
-      else result = csCollator.compare(a.name, b.name) * direction;
-
-      if (result === 0 && sortKey !== 'name') return csCollator.compare(a.name, b.name);
-      return result;
-    });
-
-    return sorted;
-  }
-
-  function csvEscape(value) {
-    return `"${(value != null ? String(value) : '').replace(/"/g, '""')}"`;
-  }
-
-  function getCsvStatus(row) {
-    if (row.isUnrated) return 'unrated';
-    if (row.isDeleted) return 'deleted';
-    return row.isComputed ? 'computed' : 'direct';
-  }
-
-  function createRatingsCsv(rows) {
-    // The review is by far the longest value: it stays the last column, whatever else is added.
-    const header = [
-      'Název',
-      'Typ',
-      'Rok',
-      'Hodnocení',
-      'Datum hodnocení',
-      'URL',
-      'movieID',
-      'Stav',
-      'Datum recenze',
-      'Recenze',
-    ];
-    const lines = [header.map(csvEscape).join(',')];
-
-    for (const row of rows) {
-      let ratingNum = '';
-      if (Number.isFinite(row.ratingValue)) ratingNum = row.ratingValue;
-      else if (row.ratingBucket === '0') ratingNum = 0;
-
-      lines.push(
-        [
-          row.name,
-          row.typeDisplay,
-          Number.isFinite(row.yearValue) ? row.yearValue : '',
-          ratingNum,
-          row.date,
-          row.rawRecord?.fullUrl || row.url || '',
-          row.rawRecord?.movieId || '',
-          getCsvStatus(row),
-          row.review?.date,
-          row.review?.html,
-        ]
-          .map(csvEscape)
-          .join(','),
-      );
-    }
-
-    return `\uFEFF${lines.join('\r\n')}`;
-  }
-
-  /*
-   * The card with the whole review shown when the mouse points at the review icon in the ratings table.
-   * The mouse may move onto the card to scroll it or to use its links. Touch opens the detail instead.
-   */
-
-  const SHOW_DELAY_MS$1 = 150;
-  const HIDE_DELAY_MS$1 = 200;
-  const GAP_PX = 6;
-  const MAX_HEIGHT_PX = 460;
-
-  /** The rating as stars, the missing ones grey. */
-  function buildStarsHtml(row) {
-    const missing = row.ratingValue > 0 ? '★'.repeat(5 - Math.ceil(row.ratingValue)) : '';
-    return escapeHtml(row.ratingText) + (missing && `<span aria-hidden="true">${missing}</span>`);
-  }
-
-  function buildCardHtml(row) {
-    const rating = row.isUnrated ? 'Bez hodnocení' : buildStarsHtml(row);
-    const date = row.review.isDeleted ? `${row.review.date} · na ČSFD už není` : row.review.date;
-    return `
-    <div class="cc-rt-review-head">
-      <strong>${escapeHtml(row.name)}</strong>
-      <span class="${row.isComputed || !(row.ratingValue > 0) ? 'is-dark' : ''}">${rating}</span>
-      <span>${escapeHtml(date)}</span>
-    </div>
-    <div class="cc-review-text">${openLinksInNewTab(row.review.html)}</div>`;
-  }
-
-  function attachReviewCard({ overlay, tbody, getRow }) {
-    const card = document.createElement('div');
-    card.className = 'cc-rt-review-card';
-    card.hidden = true;
-    overlay.append(card);
-
-    let timer = null;
-    let pointedButton = null;
-
-    /** @returns {boolean} whether a card was open */
-    const hide = () => {
-      clearTimeout(timer);
-      const wasOpen = !card.hidden;
-      card.hidden = true;
-      pointedButton = null;
-      return wasOpen;
-    };
-
-    const show = (button) => {
-      const row = getRow(button.dataset.rowIndex);
-      if (!button.isConnected || !row?.review) return;
-      card.innerHTML = buildCardHtml(row);
-      card.hidden = false;
-
-      // Below the icon, or above it when there is more room.
-      const icon = button.getBoundingClientRect();
-      const spaceBelow = innerHeight - icon.bottom - 2 * GAP_PX;
-      const spaceAbove = icon.top - 2 * GAP_PX;
-      card.style.maxHeight = `${MAX_HEIGHT_PX}px`;
-      const isBelow = card.offsetHeight <= spaceBelow || spaceBelow >= spaceAbove;
-      card.style.maxHeight = `${Math.min(MAX_HEIGHT_PX, isBelow ? spaceBelow : spaceAbove)}px`;
-      card.style.top = `${isBelow ? icon.bottom + GAP_PX : icon.top - GAP_PX - card.offsetHeight}px`;
-      card.style.left = `${Math.max(GAP_PX, Math.min(icon.left, innerWidth - card.offsetWidth - GAP_PX))}px`;
-      card.scrollTop = 0;
-    };
-
-    // Not "pointerover": that also comes to a resting mouse when the detail closes or the rows scroll under it.
-    tbody.addEventListener('pointermove', (event) => {
-      const button = event.target.closest('.cc-ratings-table-review-btn');
-      if (!button || event.pointerType !== 'mouse') return;
-      if (button === pointedButton && !card.hidden) clearTimeout(timer);
-      if (button === pointedButton) return;
-      clearTimeout(timer);
-      pointedButton = button;
-      timer = setTimeout(() => show(button), SHOW_DELAY_MS$1);
-    });
-    const hideSoon = () => {
-      clearTimeout(timer);
-      // Nothing to wait for before the card opens; coming back starts over.
-      if (card.hidden) hide();
-      else timer = setTimeout(hide, HIDE_DELAY_MS$1);
-    };
-    tbody.addEventListener('pointerout', (event) => {
-      const button = event.target.closest('.cc-ratings-table-review-btn');
-      // Also fires between the button and the picture inside it, which is not leaving.
-      if (button && !button.contains(event.relatedTarget)) hideSoon();
-    });
-    card.addEventListener('pointerenter', () => clearTimeout(timer));
-    card.addEventListener('pointerleave', hideSoon);
-
-    return {
-      hide,
-      /** For scrolling: a card that is just about to open under a resting mouse still opens. */
-      hideShown: () => {
-        if (!card.hidden) hide();
-      },
-    };
-  }
-
   const DETAIL_FIELD_ORDER = Object.freeze([
     'id',
     'userSlug',
@@ -11696,6 +12161,8 @@
     ...[5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map((rating) => [String(rating), formatRatingStarsText(rating)]),
     ['0', 'Odpad!'],
   ];
+  // Reviewed titles without a rating; they have no bar in the graph.
+  const RATING_FILTER_OPTIONS = [...RATING_OPTIONS, ['none', 'Nehodnoceno']];
 
   const REVIEW_OPTIONS = [
     ['with', 'S recenzí'],
@@ -11715,12 +12182,6 @@
   const LINK_ICON = `
   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
     <path d="M9 8H6.5C5.1 8 4 9.1 4 10.5V17.5C4 18.9 5.1 20 6.5 20H13.5C14.9 20 16 18.9 16 17.5V15M10 14L20 4M14 4H20V10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
-`;
-
-  const REVIEW_ICON = `
-  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
-    <path d="M20 15.5A1.5 1.5 0 0 1 18.5 17H8L4 21V5.5A1.5 1.5 0 0 1 5.5 4H18.5A1.5 1.5 0 0 1 20 5.5ZM8 8.5H16M8 12.5H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 `;
 
@@ -11860,7 +12321,7 @@
           ${buildDropdownHtml('fields', 'Kde hledat', buildCheckboxesHtml(SEARCH_FIELDS))}
         </div>
         ${buildDropdownHtml('types', 'Typ', buildCheckboxesHtml(TYPE_OPTIONS))}
-        ${buildDropdownHtml('ratings', 'Hodnocení', buildCheckboxesHtml(RATING_OPTIONS))}
+        ${buildDropdownHtml('ratings', 'Hodnocení', buildCheckboxesHtml(RATING_FILTER_OPTIONS))}
         ${buildDropdownHtml('reviews', 'Recenze', buildCheckboxesHtml(REVIEW_OPTIONS))}
         ${buildDropdownHtml('year', 'Rok filmu', buildRangeHtml(YEAR_INPUT, 'Jen „od“ = novější, jen „do“ = starší.', 'Celé desetiletí jedním klikem, víc dvěma (od a do)'))}
         ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml(DATE_INPUT, 'Stačí vyplnit jen jednu stranu, třeba 24/12/2025.', 'Celý rok jedním klikem, víc let dvěma (od a do)'))}
@@ -11931,7 +12392,7 @@
 
     const getActiveFilters = () => [
       ...TYPE_OPTIONS.filter(([value]) => state.types.has(value)).map(([value, label]) => ['types', value, label]),
-      ...RATING_OPTIONS.filter(([value]) => state.ratings.has(value)).map(([value, label]) => ['ratings', value, label]),
+      ...RATING_FILTER_OPTIONS.filter(([value]) => state.ratings.has(value)).map(([value, label]) => ['ratings', value, label]),
       ...REVIEW_OPTIONS.filter(([value]) => state.reviews.has(value)).map(([value, label]) => ['reviews', value, label]),
       ...(state.yearFrom || state.yearTo
         ? [['year', '', `Rok filmu ${formatRange(state.yearFrom, state.yearTo)}`]]
@@ -12220,7 +12681,13 @@
       });
     });
 
-    const reviewCard = attachReviewCard({ overlay, tbody, getRow: (index) => state.visibleRows[index] });
+    const reviewCard = attachReviewCard({
+      container: overlay,
+      area: tbody,
+      iconSelector: '.cc-ratings-table-review-btn',
+      getBesideElement: (button) => button.parentElement.lastElementChild, // the other small buttons stay free too
+      getRow: (button) => state.visibleRows[button.dataset.rowIndex],
+    });
     tableWrap.addEventListener('scroll', reviewCard.hideShown);
 
     tbody.addEventListener('click', (event) => {
@@ -12936,14 +13403,15 @@
 
     const updateShowRatingsUI = () => {
       const enabled = getBoolSetting(SHOW_RATINGS_KEY, true);
-      const childToggle = queryMenu('#cc-show-ratings-in-reviews');
-      const foreignChildToggle = queryMenu('#cc-show-ratings-in-foreign-reviews');
-      const diariesChildToggle = queryMenu('#cc-show-ratings-in-diaries');
+      const groupConfig = findMenuConfigItem('cc-show-ratings');
       const body = queryMenu('#cc-show-ratings-group-body');
+      const areReviewIconsOn = getBoolSetting(SHOW_REVIEW_ICONS_KEY, true);
 
-      if (childToggle) childToggle.disabled = !enabled;
-      if (foreignChildToggle) foreignChildToggle.disabled = !enabled;
-      if (diariesChildToggle) diariesChildToggle.disabled = !enabled;
+      for (const child of groupConfig?.childrenItems || []) {
+        const childToggle = queryMenu(`#${child.id}`);
+        const isIdle = child.storageKey === SHOW_REVIEW_ICONS_IN_TEXTS_KEY && !areReviewIconsOn;
+        if (childToggle) childToggle.disabled = !enabled || isIdle;
+      }
       if (body) body.classList.toggle('is-disabled', !enabled);
     };
 
@@ -13476,6 +13944,7 @@
       localStorage.removeItem(HIDDEN_PANELS_LIST_KEY);
       localStorage.removeItem(HOME_PANELS_ORDER_KEY);
       localStorage.removeItem(HOME_TRAILERS_WIDE_KEY);
+      localStorage.removeItem(PROFILE_NO_AD_KEY);
       localStorage.removeItem(MY_DISCUSSIONS_HIDDEN_LIST_KEY);
       localStorage.removeItem('cc_dev_mode');
       localStorage.removeItem('cc_creator_preview_cache_hours');
@@ -14288,13 +14757,7 @@
   function applyPreviewLinkIcons(root) {
     if (!root) return;
 
-    applyConfiguredLinkIcons(root, {
-      iconsEnabled: getFeatureState(LINK_ICONS_ENABLED_KEY, true),
-      position: localStorage.getItem(LINK_ICONS_POSITION_KEY) === 'after' ? 'after' : 'before',
-      isProviderEnabled: (provider) => getFeatureState(provider.storageKey, true),
-      selectors: '.cc-hover-preview-review-body a[href]',
-      blockedClosestSelectors: '.cc-hover-preview-review-no-block',
-    });
+    applyReviewTextLinkIcons(root, '.cc-hover-preview-review-body a[href]');
   }
 
   async function loadProviderData(provider, url) {
@@ -15071,77 +15534,6 @@
         link.removeAttribute(TITLE_MARKER);
       });
     }
-  }
-
-  /*
-   * Keeps the review backup up to date from the film's review page: the user's own review is added,
-   * updated, or marked as deleted there, without any request of our own.
-   */
-
-  // Only the plain review page: "/recenze/k-serialu/" and the like list reviews of other titles too.
-  const FILM_REVIEWS_PATH_REGEX = new RegExp(
-    String.raw`^/film/\d[^/]*/(?:\d[^/]*/)?(?:${getCsfdPathSegmentPattern('reviews')})/?$`,
-    'i',
-  );
-  const RECHECK_DELAY_MS = 400;
-
-  /** @returns {Promise<'added' | 'updated' | 'deleted' | 'unchanged'>} */
-  async function syncReviewFromPage() {
-    const userSlug = extractUserSlug(getCurrentProfilePath());
-    if (!userSlug || !FILM_REVIEWS_PATH_REGEX.test(location.pathname)) return 'unchanged';
-    const own = readOwnReview(document);
-    // Only the first page, without a filter, is sure to show the user's review.
-    if (own.status === 'unknown' || (own.status === 'none' && location.search)) return 'unchanged';
-    const base = createReviewRecord(location.pathname, userSlug);
-    if (!base) return 'unchanged';
-
-    const existing = await getItemFromIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, base.id);
-    const lastUpdate = new Date().toISOString();
-    let result;
-    let record;
-    if (own.status === 'none') {
-      if (!existing || existing.deleted === true) return 'unchanged';
-      result = 'deleted';
-      record = { ...existing, deleted: true, lastUpdate };
-    } else {
-      const { text, html, date } = own;
-      if (!hasReviewChanged(existing, { html, date })) return 'unchanged';
-      result = existing ? 'updated' : 'added';
-      record = {
-        ...base,
-        name: existing?.name || parsePageName(document),
-        year: existing?.year || parsePageYear(document),
-        type: existing?.type || parsePageType(document),
-        date,
-        text,
-        html,
-        lastUpdate,
-      };
-    }
-
-    await saveToIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, record);
-    logActivity('reviews', `Review ${result} from film page: ${record.name} (${record.movieId})`);
-    window.dispatchEvent(new CustomEvent(REVIEWS_UPDATED_EVENT));
-    return result;
-  }
-
-  async function initializeReviewBackup() {
-    if (!FILM_REVIEWS_PATH_REGEX.test(location.pathname)) return;
-
-    let queue = syncReviewFromPage();
-    await queue;
-
-    // A sent, edited or deleted review replaces a part of the page.
-    let timer = null;
-    const observer = new MutationObserver(() => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        queue = queue
-          .then(syncReviewFromPage)
-          .catch((error) => logActivity('reviews', `Review backup failed: ${error?.message || error}`, 'error'));
-      }, RECHECK_DELAY_MS);
-    });
-    observer.observe(document.querySelector('div.page-content') || document.body, { childList: true, subtree: true });
   }
 
   /*
@@ -15984,6 +16376,7 @@
     installErrorCapture();
 
     runLogged('startup', 'homepage panels before paint', () => startHomeLayoutEarly());
+    runLogged('startup', 'profile layout before paint', () => startProfileLayoutEarly());
 
     await delay(20);
 
@@ -16056,6 +16449,7 @@
 
     console.debug('🟣 Adding stars (first pass)');
     await runLogged('feature', 'stars', () => csfd.addStars(), countStars);
+    await runLogged('feature', 'review card', () => initializeReviewIconCard((movieId) => csfd.stars[movieId]));
     await runLogged('feature', 'gallery image links', () => csfd.addGalleryImageFormatLinks());
     await runLogged('feature', 'link icons', () => csfd.addConfiguredLinkIcons());
     await runLogged('feature', 'hover previews', () => initializeHoverPreviews());

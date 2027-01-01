@@ -5,6 +5,7 @@ import {
   RATINGS_TABLE_SEARCH_FIELDS_KEY,
 } from './config.js';
 import { openRatingsCheckModal, syncRatingsCheckAlerts } from './ratings-check.js';
+import { REVIEW_ICON } from './review-icons.js';
 import { attachReviewCard, buildStarsHtml } from './settings-ratings-modal-review.js';
 import { createRatingDetailsController } from './settings-ratings-modal-detail.js';
 import { createRatingsCsv, filterRatingsRows, parseDate, sortRows } from './settings-ratings-modal-data.js';
@@ -44,6 +45,8 @@ const RATING_OPTIONS = [
   ...[5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map((rating) => [String(rating), formatRatingStarsText(rating)]),
   ['0', 'Odpad!'],
 ];
+// Reviewed titles without a rating; they have no bar in the graph.
+const RATING_FILTER_OPTIONS = [...RATING_OPTIONS, ['none', 'Nehodnoceno']];
 
 const REVIEW_OPTIONS = [
   ['with', 'S recenzí'],
@@ -63,12 +66,6 @@ const DETAILS_ICON = `
 const LINK_ICON = `
   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
     <path d="M9 8H6.5C5.1 8 4 9.1 4 10.5V17.5C4 18.9 5.1 20 6.5 20H13.5C14.9 20 16 18.9 16 17.5V15M10 14L20 4M14 4H20V10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
-`;
-
-const REVIEW_ICON = `
-  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
-    <path d="M20 15.5A1.5 1.5 0 0 1 18.5 17H8L4 21V5.5A1.5 1.5 0 0 1 5.5 4H18.5A1.5 1.5 0 0 1 20 5.5ZM8 8.5H16M8 12.5H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 `;
 
@@ -208,7 +205,7 @@ function createRatingsTableModal() {
           ${buildDropdownHtml('fields', 'Kde hledat', buildCheckboxesHtml(SEARCH_FIELDS))}
         </div>
         ${buildDropdownHtml('types', 'Typ', buildCheckboxesHtml(TYPE_OPTIONS))}
-        ${buildDropdownHtml('ratings', 'Hodnocení', buildCheckboxesHtml(RATING_OPTIONS))}
+        ${buildDropdownHtml('ratings', 'Hodnocení', buildCheckboxesHtml(RATING_FILTER_OPTIONS))}
         ${buildDropdownHtml('reviews', 'Recenze', buildCheckboxesHtml(REVIEW_OPTIONS))}
         ${buildDropdownHtml('year', 'Rok filmu', buildRangeHtml(YEAR_INPUT, 'Jen „od“ = novější, jen „do“ = starší.', 'Celé desetiletí jedním klikem, víc dvěma (od a do)'))}
         ${buildDropdownHtml('date', 'Ohodnoceno', buildRangeHtml(DATE_INPUT, 'Stačí vyplnit jen jednu stranu, třeba 24/12/2025.', 'Celý rok jedním klikem, víc let dvěma (od a do)'))}
@@ -279,7 +276,7 @@ function getRatingsTableModal() {
 
   const getActiveFilters = () => [
     ...TYPE_OPTIONS.filter(([value]) => state.types.has(value)).map(([value, label]) => ['types', value, label]),
-    ...RATING_OPTIONS.filter(([value]) => state.ratings.has(value)).map(([value, label]) => ['ratings', value, label]),
+    ...RATING_FILTER_OPTIONS.filter(([value]) => state.ratings.has(value)).map(([value, label]) => ['ratings', value, label]),
     ...REVIEW_OPTIONS.filter(([value]) => state.reviews.has(value)).map(([value, label]) => ['reviews', value, label]),
     ...(state.yearFrom || state.yearTo
       ? [['year', '', `Rok filmu ${formatRange(state.yearFrom, state.yearTo)}`]]
@@ -568,7 +565,13 @@ function getRatingsTableModal() {
     });
   });
 
-  const reviewCard = attachReviewCard({ overlay, tbody, getRow: (index) => state.visibleRows[index] });
+  const reviewCard = attachReviewCard({
+    container: overlay,
+    area: tbody,
+    iconSelector: '.cc-ratings-table-review-btn',
+    getBesideElement: (button) => button.parentElement.lastElementChild, // the other small buttons stay free too
+    getRow: (button) => state.visibleRows[button.dataset.rowIndex],
+  });
   tableWrap.addEventListener('scroll', reviewCard.hideShown);
 
   tbody.addEventListener('click', (event) => {

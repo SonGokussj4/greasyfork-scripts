@@ -16,6 +16,75 @@
     --cc-focus-ring-light: rgba(170, 44, 22, 0.15);
 }
 
+/* Our windows are white on the dark page too. ČSFD changes its variables and the colours of bare elements there,
+   so both get their light values back. */
+.dark-mode :is(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card:not(.is-on-page)) {
+    --color-white: #fff;
+    --color-near-white-lighter: #fafafa;
+    --color-near-white: #f7f7f7;
+    --color-grey-lighter3: #eee;
+    --color-grey-lighter: #ececec;
+    --color-grey-light: #e2e2e2;
+    --color-grey-lighter2: #e3e3e3;
+    --color-grey-light3: #c9c9c9;
+    --color-border: #e3e3e3;
+    --color-grey-dark: #d2d2d2;
+    --color-gray-stars: #c4c4c4;
+    --color-grey-light2: #7b7b7b;
+    --color-grey-dark6: #777;
+    --color-grey-dark2: #393939;
+    --color-black: #000;
+    --color-red: #ba0305;
+    --color-red-dark: #9c0608;
+    --color-red-darker: #8c0406;
+    --color-red-text: #ba0305;
+    --color-red-dark-text: #8c0406;
+    --color-blue: #22549c;
+}
+
+.dark-mode :is(.cc-settings, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal) {
+    color: #000;
+}
+
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card:not(.is-on-page)) :is(h2, h3, h4, p, ul, ol, table) {
+    color: inherit;
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-sync-modal, .cc-lc-modal) input:not([type="checkbox"]):focus {
+    border-color: var(--color-red);
+}
+
+.dark-mode.dark-mode .cc-section-title {
+    color: #444;
+}
+
+.dark-mode.dark-mode .cc-category-title {
+    color: var(--cc-color-blue);
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input:not([type="checkbox"]) {
+    background-color: #fff;
+    color: #222;
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input::placeholder {
+    color: #777;
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input:not([type="checkbox"], :focus),
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) select:not(:focus) {
+    border-color: #d3d3d3;
+}
+
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) select {
+    background-color: #fff;
+    background-image: none;
+}
+
+.dark-mode.dark-mode .cc-settings .cc-select-compact {
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="%23777777" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>');
+}
+
 /* =========================================================
    1. MAIN MENU CONTAINER (With Lag & Z-Index Fixes)
    ========================================================= */
@@ -2712,11 +2781,6 @@ body.cc-menu-open .box-video {
     overflow-wrap: anywhere;
 }
 
-.cc-review-text a {
-    color: var(--cc-color-blue);
-    text-decoration: underline;
-}
-
 .cc-rt-review-card {
     position: fixed;
     z-index: 4; /* over the toolbar */
@@ -2724,10 +2788,56 @@ body.cc-menu-open .box-video {
     width: min(440px, calc(100vw - 12px));
     padding: 0 14px;
     overflow-y: auto;
+    overscroll-behavior: contain; /* the page must not scroll at the end of the review, it closes the card */
     border: 1px solid #ccc;
     border-radius: 8px;
-    background: #fff;
+    /* The shadow at the bottom is covered once the end of the text is reached */
+    background:
+        linear-gradient(#fff, #fff) bottom / 100% 24px no-repeat local,
+        linear-gradient(to top, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0)) bottom / 100% 14px no-repeat scroll,
+        #fff;
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+}
+
+.cc-rt-review-card.is-on-page {
+    z-index: 10029; /* under our windows */
+    text-align: left;
+}
+
+.dark-mode .cc-rt-review-card.is-on-page {
+    border-color: #46484f;
+    background:
+        linear-gradient(#24262c, #24262c) bottom / 100% 24px no-repeat local,
+        linear-gradient(to top, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0)) bottom / 100% 14px no-repeat scroll,
+        #24262c;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+}
+
+.dark-mode .is-on-page .cc-rt-review-head {
+    border-color: #46484f;
+    background: #24262c;
+    color: #a0a0a0;
+}
+
+.dark-mode .is-on-page .cc-rt-review-head strong {
+    color: #fff;
+}
+
+.dark-mode .is-on-page .cc-rt-review-rating,
+.dark-mode .is-on-page .cc-rt-review-head a:hover {
+    color: #e64646;
+}
+
+.dark-mode .is-on-page .cc-rt-review-rating.is-dark {
+    color: #c4c4c4;
+}
+
+.dark-mode .is-on-page .cc-rt-review-rating span {
+    color: #5a5c63;
+}
+
+.dark-mode .is-on-page .cc-review-text {
+    color: #d0d0d0;
 }
 
 .cc-rt-review-card[hidden] {
@@ -2749,22 +2859,49 @@ body.cc-menu-open .box-video {
 }
 
 .cc-rt-review-head strong {
-    flex: 0 0 100%;
+    margin-right: 4px;
     color: #222;
     font-size: 13px;
 }
 
-.cc-rt-review-head strong + span {
+/* .cc-rt-review-card makes it stronger than the links of ČSFD */
+.cc-rt-review-card .cc-rt-review-head a {
+    color: inherit;
+}
+
+.cc-rt-review-card .cc-rt-review-head a:hover {
+    color: #b8321d;
+}
+
+.cc-rt-review-card .cc-rt-review-head .cc-rt-review-edit {
+    display: inline-flex;
+    margin: -6px -8px -6px 0;
+    padding: 6px 8px;
+    vertical-align: middle;
+}
+
+/* Where a click on the icon leads, below the header of ČSFD */
+article.my-review {
+    scroll-margin-top: 90px;
+}
+
+/* A long name wraps; the date goes below only when almost nothing would be left for the name */
+.cc-rt-review-film {
+    flex: 1 1 120px;
+}
+
+.cc-rt-review-rating {
+    white-space: nowrap;
     color: #b8321d;
     letter-spacing: 1px;
 }
 
-.cc-rt-review-head strong + span.is-dark {
+.cc-rt-review-rating.is-dark {
     color: #000;
     letter-spacing: 0;
 }
 
-.cc-rt-review-head strong + span span {
+.cc-rt-review-rating span {
     color: #dcdcdc;
 }
 
@@ -2993,6 +3130,81 @@ body.cc-menu-open .box-video {
     line-height: 1;
 }
 
+.cc-review-icon {
+    display: inline-flex;
+    margin-left: 4px;
+    color: #555;
+    cursor: pointer;
+    transform: translateY(0); /* the area for a finger is placed in it */
+}
+
+/* Ratings drawn by ČSFD: beside the stars, which must stay in line with those of other films */
+.star-rating:has(> .cc-review-icon.is-beside) {
+    position: relative;
+}
+
+.star-rating>.cc-review-icon.is-beside {
+    position: absolute;
+    top: 50%;
+    left: 100%;
+    transform: translateY(calc(-50% - 1px));
+}
+
+/* The light filling makes the small bubble easier to notice */
+.cc-review-icon path {
+    fill: rgba(186, 3, 5, 0.16);
+}
+
+.cc-review-icon:hover {
+    color: #ba0305;
+}
+
+td.star-rating-only {
+    white-space: nowrap;
+}
+
+.cc-review-icon:first-child {
+    margin-left: 0;
+}
+
+.dark-mode .cc-review-icon {
+    color: #aaa;
+}
+
+.dark-mode .cc-review-icon path {
+    fill: rgba(230, 70, 70, 0.35);
+}
+
+.dark-mode .cc-review-icon:hover {
+    color: #e64646;
+}
+
+/* Over the pictures of the trailers */
+.video-slider .cc-review-icon {
+    color: #ddd;
+}
+
+.video-slider .cc-review-icon path {
+    fill: rgba(186, 3, 5, 0.45);
+}
+
+/* A larger area for a finger; the icon itself stays small */
+@media (pointer: coarse) {
+    .cc-review-icon::after {
+        content: "";
+        position: absolute;
+        top: -9px;
+        right: -9px;
+        bottom: -9px;
+        left: -4px;
+    }
+
+    .cc-own-rating-inline .cc-review-icon::after {
+        top: -4px;
+        bottom: -4px;
+    }
+}
+
 .cc-own-rating-inline {
     display: inline;
     white-space: nowrap;
@@ -3005,8 +3217,9 @@ body.cc-menu-open .box-video {
 /* Ratings in other people /film review comments should be displayed differently */
 span.comment .cc-own-rating,
 .cc-own-rating-foreign-profile {
-    border: 1px solid rgb(53, 52, 52, 0.5);
-    border-radius: 6px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.065) padding-box;
     box-sizing: border-box;
     padding: 0px 5px;
     margin-right: 3px;
@@ -3040,6 +3253,11 @@ article.article-forum .article-content.article-content-icons li .cc-own-rating-f
 .favorite-users-ratings .article-content-reviewtext li .cc-own-rating,
 .favorite-users-ratings .article-content-reviewtext li .cc-own-rating-foreign-profile {
     margin-top: -3px;
+}
+
+.dark-mode span.comment .cc-own-rating,
+.dark-mode .cc-own-rating-foreign-profile {
+    background-color: rgba(255, 255, 255, 0.11);
 }
 
 div.plot-preview .cc-own-rating,
@@ -3076,15 +3294,11 @@ h3.film-title-inline .cc-own-rating {
 .cc-my-rating-col,
 .cc-my-rating-cell {
     width: 64px;
-    text-align: center;
+    text-align: left;
 }
 
 .cc-my-rating-cell {
     white-space: nowrap;
-}
-
-.cc-my-rating-cell .cc-own-rating {
-    margin-left: 0;
 }
 
 .cc-compare-ratings-table {
@@ -4534,8 +4748,85 @@ header.article-header>h3>span.cc-own-rating-foreign-profile {
     margin-left: 15px;
 }
 
-.cc-compare-ratings-table .cc-own-rating-foreign-profile {
-    margin-top: -4px;
+/* The table has fixed columns, the icon and the count need their place in the first row already */
+.cc-compare-ratings-table:has(.cc-my-rating-cell :is(.cc-review-icon, .cc-own-rating-computed-count)) .cc-my-rating-cell.star-rating-only {
+    width: 88px;
+}
+
+/* Right beside another user's rating (tables, headers of their reviews): the pill is only drawn behind
+   the stars and takes no space, so our stars stay in line with ČSFD's stars */
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile {
+    display: inline-block;
+    position: relative;
+    isolation: isolate;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow: visible;
+    line-height: inherit;
+    vertical-align: baseline;
+    transform: none;
+}
+
+/* One half of the gap on each side: where the line breaks, the pill starts at its very left */
+h3.film-title-inline .film-title-info .cc-own-rating-foreign-profile {
+    margin-left: 7px;
+}
+
+h3.film-title-inline .film-title-info>:has(+ .cc-own-rating-foreign-profile) {
+    margin-right: 7px;
+}
+
+/* The icon is centred on the pill and does not move the stars either */
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:has(> .cc-review-icon) {
+    padding-right: 17px;
+}
+
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile>.cc-review-icon {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+}
+
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-computed-count {
+    position: static;
+    margin: 0;
+    line-height: calc(var(--font-size-default) * 1.5);
+    vertical-align: top;
+}
+
+/* On a phone there is no room for both */
+@media (max-width: 480px) {
+    .cc-my-rating-cell .cc-own-rating-foreign-profile:has(> .cc-review-icon) .cc-own-rating-computed-count {
+        display: none;
+    }
+}
+
+/* A review without a rating: keeps the height of a line */
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:not(.star-rating)::after {
+    content: "\200b";
+}
+
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 50% -7px auto;
+    height: 18px;
+    transform: translateY(-50%);
+    border-radius: 9px;
+    background: rgba(0, 0, 0, 0.065);
+}
+
+.dark-mode :is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile {
+    background: none;
+}
+
+.dark-mode :is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile::before {
+    background: rgba(255, 255, 255, 0.11);
 }
 
 /* =========================================
@@ -4877,12 +5168,19 @@ body.cc-hide-film-action-collection #snippet--actionLinkCollection {
     color: #777;
 }
 
-/* Profile overview without an ad (profile-layout.js) */
-.last-ratings.cc-no-ad .column-300 {
+/* Profile without an ad (profile-layout.js) */
+.cc-no-ad {
+    min-height: 0 !important; /* kept by ČSFD for the ad */
+}
+
+/* .cc-profile-no-ad is on <html> before the page is drawn, the other classes come later. */
+.cc-profile-no-ad :is(.user-tab-rating > .row > .column-20, .last-ratings > .row > .column-300),
+.cc-no-ad > .cc-ad-column {
     display: none !important;
 }
 
-.last-ratings.cc-no-ad .column-minus-300 {
+.cc-profile-no-ad :is(.user-tab-rating > .row > .column-80, .last-ratings > .row > .column-minus-300),
+.cc-no-ad > .column:not(.cc-ad-column) {
     float: none !important;
     width: 100% !important;
     max-width: none !important;
