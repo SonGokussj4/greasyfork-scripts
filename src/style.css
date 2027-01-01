@@ -3146,7 +3146,7 @@ article.my-review {
     margin-left: 4px;
     color: #555;
     cursor: pointer;
-    transform: translateY(-1px); /* the tail of the bubble hangs below the stars */
+    transform: translateY(0); /* the area for a finger is placed in it */
 }
 
 /* Ratings drawn by ČSFD: beside the stars, which must stay in line with those of other films */
@@ -3168,13 +3168,6 @@ article.my-review {
 
 .cc-review-icon:hover {
     color: #ba0305;
-}
-
-/* Film page: next to the stars to click, which stay centred */
-.stars-rating .cc-review-icon {
-    position: absolute;
-    margin: 9px 0 0 6px;
-    font-size: 0;
 }
 
 td.star-rating-only {
@@ -3243,8 +3236,9 @@ td.star-rating-only {
 /* Ratings in other people /film review comments should be displayed differently */
 span.comment .cc-own-rating,
 .cc-own-rating-foreign-profile {
-    border: 1px solid rgb(53, 52, 52, 0.5);
-    border-radius: 6px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.045) padding-box;
     box-sizing: border-box;
     padding: 0px 5px;
     margin-right: 3px;
@@ -3278,6 +3272,10 @@ article.article-forum .article-content.article-content-icons li .cc-own-rating-f
 .favorite-users-ratings .article-content-reviewtext li .cc-own-rating,
 .favorite-users-ratings .article-content-reviewtext li .cc-own-rating-foreign-profile {
     margin-top: -3px;
+}
+
+.dark-mode :is(span.comment .cc-own-rating, .cc-own-rating-foreign-profile) {
+    background-color: rgba(255, 255, 255, 0.08);
 }
 
 div.plot-preview .cc-own-rating,

@@ -73,7 +73,21 @@ describe('icon of the own review', () => {
     expect(count('.cc-own-rating')).toBe(3);
   });
 
-  test('is also at ratings shown by ČSFD itself: charts, own ratings, search, film page', async () => {
+  test('can be switched off inside texts only', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<span class="comment"><a id="text" href="/film/10-film/">Film</a></span>');
+    await draw();
+    expect(count('span.comment .cc-review-icon')).toBe(1);
+    document.body.querySelectorAll('.cc-own-rating-inline, .cc-own-rating').forEach((element) => element.remove());
+    document.querySelectorAll('a').forEach((link) => delete link.dataset.ccStarAdded);
+
+    localStorage.setItem(config.SHOW_REVIEW_ICONS_IN_TEXTS_KEY, 'false');
+    await draw();
+    expect(count('span.comment .stars-4')).toBe(1);
+    expect(count('span.comment .cc-review-icon')).toBe(0);
+    expect(count('#f10 .cc-review-icon')).toBe(1);
+  });
+
+  test('is also at ratings shown by ČSFD itself: charts, own ratings, search', async () => {
     const stars = '<span class="star-rating"><span class="stars stars-4"></span></span>';
     const title = (id) => `<a class="film-title-name" href="/film/${id}-film/">Film</a>`;
     document.body.innerHTML = `
@@ -92,11 +106,6 @@ describe('icon of the own review', () => {
     window.history.replaceState({}, '', '/uzivatel/1-me/hodnoceni/');
     await icons.addNativeRatingReviewIcons('1-me');
     expect(count('.star-rating-only .cc-review-icon')).toBe(1);
-
-    window.history.replaceState({}, '', '/film/5-serial/20-serie/prehled/');
-    document.body.innerHTML = '<div class="my-rating"><span class="stars-rating"><a class="star"></a><a class="star"></a></span></div>';
-    await icons.addNativeRatingReviewIcons('1-me');
-    expect(count('.my-rating .cc-review-icon')).toBe(1);
   });
 
   test('a tap opens a card with the formatted review, without following the link around it', async () => {

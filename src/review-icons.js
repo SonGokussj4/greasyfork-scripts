@@ -75,8 +75,6 @@ const NATIVE_RATINGS = [
   // "Mé hodn." in the detailed search
   { item: 'tr', rating: 'td.rating .star-rating', tableHead: ':scope > thead th.rating' },
 ];
-// The film page: the box with the stars to click, on a phone the line with the ratings.
-const FILM_PAGE_RATINGS = '.my-rating .stars-rating, .mobile-film-rating-detail .star-rating';
 
 /** Adds the icon to ratings that ČSFD shows itself. Not for profiles of other users. */
 export async function addNativeRatingReviewIcons(userSlug) {
@@ -91,22 +89,17 @@ export async function addNativeRatingReviewIcons(userSlug) {
       found.push([rating, getMovieIdFromUrl(link?.getAttribute('href'))]);
     }
   }
-  const filmId = getMovieIdFromUrl(location.pathname);
-  if (/^\/film\//.test(location.pathname)) {
-    document.querySelectorAll(FILM_PAGE_RATINGS).forEach((rating) => found.push([rating, filmId]));
-  }
 
   await prepareReviewIcons(
     found.map(([, movieId]) => movieId),
     userSlug,
   );
   for (const [rating, movieId] of found) {
-    const box = rating.closest('.star-rating, .stars-rating');
-    if (box.querySelector('.cc-review-icon')) continue;
+    if (rating.querySelector('.cc-review-icon')) continue;
     const icon = createReviewIcon(movieId);
     if (!icon) continue;
     icon.classList.add('is-beside');
-    box.append(icon);
+    rating.append(icon);
   }
 }
 

@@ -23,6 +23,7 @@ import {
   normalizeCsfdShowType,
   isOnFavoritesActivityPage,
   REVIEWS_UPDATED_EVENT,
+  SHOW_REVIEW_ICONS_IN_TEXTS_KEY,
 } from './config.js';
 import { buildRatingRecordId, reconcileUserRatingRecords } from './ratings-records.js';
 import {
@@ -499,7 +500,6 @@ export class Csfd {
 
   /** ČSFD replaces the rating box after you rate the film; put our additions back. */
   refreshRatingBox() {
-    if (getFeatureState(SHOW_RATINGS_KEY)) this.addNativeReviewIcons();
     if (getFeatureState(RATINGS_ESTIMATE_KEY)) this.ratingsEstimate();
     if (getFeatureState(ADD_RATINGS_DATE_KEY)) this.addRatingsDate();
     if (getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return this.ratingsFromFavorites();
@@ -1025,14 +1025,14 @@ export class Csfd {
   }
 
   /** The user's rating of the film with the icon of their review; either may be missing. */
-  createOwnRatingElement(movieId, outlined = false) {
+  createOwnRatingElement(movieId, outlined = false, withReviewIcon = true) {
     const record = this.stars[movieId];
     const ratingValue = typeof record === 'number' ? record : record?.rating;
     const stars =
       record && record.deleted !== true
         ? this.createStarElement(ratingValue, record.computed === true, record.computedCount, outlined)
         : undefined;
-    const icon = createReviewIcon(movieId);
+    const icon = withReviewIcon ? createReviewIcon(movieId) : undefined;
     if (!icon) return stars;
     if (stars) {
       stars.append(icon);
@@ -1255,6 +1255,8 @@ export class Csfd {
     );
     const outlinedOnThisPage = isForeignProfilePage || isOnFavoritesActivityPage();
 
+    const areIconsInTexts = getFeatureState(SHOW_REVIEW_ICONS_IN_TEXTS_KEY, true);
+
     for (const link of links) {
       if (link.dataset.ccStarAdded === 'true') continue;
 
@@ -1263,7 +1265,11 @@ export class Csfd {
       }
 
       const movieId = getMovieIdFromUrl(link.getAttribute('href'));
-      const starElement = this.createOwnRatingElement(movieId, outlinedOnThisPage);
+      const starElement = this.createOwnRatingElement(
+        movieId,
+        outlinedOnThisPage,
+        areIconsInTexts || !this.getInlineRatingContext(link),
+      );
       if (!starElement) continue;
 
       // Check if we are inside a list item that has a dedicated .time-rating block (TV program pages)
