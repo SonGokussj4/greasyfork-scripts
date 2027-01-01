@@ -4,28 +4,22 @@
 
 ### Added
 
-- Nová tabulka hodnocení: filtry (i na nehodnocené filmy s recenzí), hledání i podle českého názvu, graf a export do CSV.
-- Záloha vlastních recenzí (Načíst z ČSFD → Recenze). Je v tabulce hodnocení i v CSV, a to i po smazání recenze z ČSFD.
-- Recenze vybraných lidí skryje ikona oka přímo u recenze (po zapnutí „Skrýt recenze lidí“).
-- Náhled filmu má odkazy do galerie, videí, zajímavostí (i s počty) a diskuze, u seriálu i počet sérií a epizod.
-- Ikona vedle vlastního hodnocení ukáže, že k filmu existuje i vlastní recenze. Po najetí myší ji zobrazí celou (i s odkazem na úpravu), kliknutí ji otevře na ČSFD. Lze vypnout v menu.
-- Na mobilu je u filmu vidět průměr oblíbených a datum vlastního hodnocení.
+- Ikona u filmů, ke kterým existuje vlastní recenze. Najetí myší ji ukáže celou, kliknutí ji otevře na ČSFD.
+- Záloha vlastních recenzí: v menu Načíst z ČSFD → Recenze. Teprve potom se objeví i ikony u filmů.
+- Náhled filmu ukazuje i odkazy do galerie, videí, zajímavostí a diskuze, u seriálu počet sérií a epizod.
+- Recenze vybraných lidí lze skrýt ikonou oka přímo u recenze (po zapnutí „Skrýt recenze lidí“).
 
 ### Changed
 
-- Na hlavní stránce lze panely přesouvat, skrýt horní banner a zvolit šířku trailerů (tlačítko ⠿ u panelu nebo tužka v menu). Skryté panely po sobě nenechávají mezery a při načítání neprobliknou.
-- Náhled stojí vedle odkazu a lze do něj přejet myší, kliknout na herce nebo označit text. Při pouhém přejetí přes odkaz se neotevře. V Aktivitě oblíbených ukazuje film místo recenze.
-- Náhled připne špendlík v rohu, Ctrl nebo podržení myši na odkazu. Připnuté náhledy zavře jen křížek nebo Esc.
-- Vlastní hodnocení v cizích textech, na cizích profilech a v cizím hodnocení má jednotný jemný podklad.
-- Hodnocení na profilu a jeho přehledu mají celou šířku, pokud je reklama vedle prázdná nebo blokovaná.
+- Nová tabulka hodnocení: filtry, hledání, graf a uložení do souboru pro Excel (CSV) i s recenzemi.
+- Panely na hlavní stránce lze přesouvat myší nebo skrýt. Stačí tlačítko ⠿ u panelu nebo tužka v menu.
+- Do náhledu filmu lze přejet myší a klikat v něm. Špendlík v rohu ho nechá otevřený.
+- Vlastní hodnocení vedle cizího má jemný šedý podklad, takže je poznat na první pohled.
 
 ### Fixed
 
-- Uložený koncept recenze se nepřepíše novým textem, zůstává do obnovení nebo zahození.
-- Ve skrývání recenzí lze zadat i jméno s mezerou.
-- Hvězdičky na hlavní stránce jsou v rovině s názvem filmu a RESET se projeví hned.
+- Rozepsaná recenze se už neztratí, když se místo ní začne psát nová.
 - Okna skriptu jsou čitelná i v tmavém režimu ČSFD.
-- Drobné opravy menu, mobilního zobrazení, diskuzí a slovenské galerie.
 
 ## 0.10.9
 
