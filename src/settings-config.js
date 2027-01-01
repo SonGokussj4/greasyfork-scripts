@@ -216,7 +216,7 @@ export const MENU_CONFIG = [
             label: 'Ikona u filmů s vlastní recenzí',
             tooltip: '',
             infoIcon: {
-              text: 'Vedle vlastního hodnocení ukáže ikonu, pokud k filmu existuje vlastní recenze. Recenze je nutné nejdřív načíst: Načíst z ČSFD → Recenze.',
+              text: 'Ukáže ikonu u filmů s vlastní recenzí. Nejdřív je nutné recenze načíst (Načíst z ČSFD → Recenze).',
             },
             eventName: 'cc-ratings-updated',
             callback: null,

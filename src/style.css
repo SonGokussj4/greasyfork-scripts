@@ -2724,9 +2724,14 @@ body.cc-menu-open .box-video {
     width: min(440px, calc(100vw - 12px));
     padding: 0 14px;
     overflow-y: auto;
+    overscroll-behavior: contain; /* the page must not scroll at the end of the review, it closes the card */
     border: 1px solid #ccc;
     border-radius: 8px;
-    background: #fff;
+    /* The shadow at the bottom is covered once the end of the text is reached */
+    background:
+        linear-gradient(#fff, #fff) bottom / 100% 24px no-repeat local,
+        linear-gradient(to top, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0)) bottom / 100% 14px no-repeat scroll,
+        #fff;
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
 }
 
@@ -2759,17 +2764,25 @@ body.cc-menu-open .box-video {
     font-size: 13px;
 }
 
-.cc-rt-review-head strong + span {
+.cc-rt-review-head.is-one-line {
+    flex-wrap: nowrap;
+}
+
+.cc-rt-review-head.is-one-line strong {
+    flex: 1 1 0;
+}
+
+.cc-rt-review-rating {
     color: #b8321d;
     letter-spacing: 1px;
 }
 
-.cc-rt-review-head strong + span.is-dark {
+.cc-rt-review-rating.is-dark {
     color: #000;
     letter-spacing: 0;
 }
 
-.cc-rt-review-head strong + span span {
+.cc-rt-review-rating span {
     color: #dcdcdc;
 }
 
@@ -3052,6 +3065,40 @@ td.star-rating-only {
 
 .dark-mode .cc-review-icon {
     color: #aaa;
+}
+
+.dark-mode .cc-review-icon path {
+    fill: rgba(230, 70, 70, 0.35);
+}
+
+.dark-mode .cc-review-icon:hover {
+    color: #e64646;
+}
+
+/* Over the pictures of the trailers */
+.video-slider .cc-review-icon {
+    color: #ddd;
+}
+
+.video-slider .cc-review-icon path {
+    fill: rgba(186, 3, 5, 0.45);
+}
+
+/* A larger area for a finger; the icon itself stays small */
+@media (pointer: coarse) {
+    .cc-review-icon::after {
+        content: "";
+        position: absolute;
+        top: -9px;
+        right: -9px;
+        bottom: -9px;
+        left: -4px;
+    }
+
+    .cc-own-rating-inline .cc-review-icon::after {
+        top: -4px;
+        bottom: -4px;
+    }
 }
 
 .cc-own-rating-inline {

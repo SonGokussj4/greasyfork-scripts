@@ -108,6 +108,7 @@ export function initializeReviewIconCard(getRating) {
     container: document.body,
     area: document,
     iconSelector: '.cc-review-icon',
+    isBeside: true,
     getRow: (icon) => {
       const movieId = Number(icon.dataset.movieId);
       const review = knownReviews.get(movieId);

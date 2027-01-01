@@ -18,13 +18,13 @@ export function buildStarsHtml(row) {
 }
 
 function buildCardHtml(row) {
-  let rating = row.isUnrated ? 'Bez hodnocení' : buildStarsHtml(row);
-  if (row.isRatingHidden) rating = '';
+  const rating = row.isUnrated ? 'Nehodnoceno' : buildStarsHtml(row);
+  const ratingClass = row.isComputed || !(row.ratingValue > 0) ? 'is-dark' : '';
   const date = row.review.isDeleted ? `${row.review.date} · na ČSFD už není` : row.review.date;
   return `
-    <div class="cc-rt-review-head">
+    <div class="cc-rt-review-head ${row.isRatingHidden ? 'is-one-line' : ''}">
       <strong>${escapeHtml(row.name)}</strong>
-      <span class="${row.isComputed || !(row.ratingValue > 0) ? 'is-dark' : ''}">${rating}</span>
+      ${row.isRatingHidden ? '' : `<span class="cc-rt-review-rating ${ratingClass}">${rating}</span>`}
       <span>${escapeHtml(date)}</span>
     </div>
     <div class="cc-review-text">${openLinksInNewTab(row.review.html)}</div>`;
@@ -34,9 +34,10 @@ function buildCardHtml(row) {
  * @param {Element} container where the card is put
  * @param {EventTarget} area element with the icons
  * @param {string} iconSelector
+ * @param {boolean} [isBeside] open beside the icon when there is room, so the rows below stay free
  * @param {(icon: HTMLElement) => object | undefined} getRow row of the ratings table for the icon
  */
-export function attachReviewCard({ container, area, iconSelector, getRow }) {
+export function attachReviewCard({ container, area, iconSelector, isBeside = false, getRow }) {
   const card = document.createElement('div');
   card.className = 'cc-rt-review-card';
   card.hidden = true;
@@ -54,11 +55,29 @@ export function attachReviewCard({ container, area, iconSelector, getRow }) {
     return wasOpen;
   };
 
+  /** @returns {boolean} false without room on either side */
+  const placeBeside = (button) => {
+    const icon = button.getBoundingClientRect();
+    const right = icon.right + GAP_PX;
+    const left = icon.left - GAP_PX - card.offsetWidth;
+    const fitsRight = right + card.offsetWidth + GAP_PX <= innerWidth;
+    // On the left it would cover the stars, unless they come after the icon.
+    if (!fitsRight && (left < GAP_PX || button.previousElementSibling)) return false;
+    card.style.maxHeight = `${Math.min(MAX_HEIGHT_PX, innerHeight - 2 * GAP_PX)}px`;
+    card.style.left = `${fitsRight ? right : left}px`;
+    const lowestTop = innerHeight - GAP_PX - card.offsetHeight;
+    card.style.top = `${Math.max(GAP_PX, Math.min(icon.top - GAP_PX, lowestTop))}px`;
+    return true;
+  };
+
   const show = (button) => {
     const row = button.isConnected ? getRow(button) : undefined;
     if (!row?.review) return;
     card.innerHTML = buildCardHtml(row);
     card.hidden = false;
+
+    card.scrollTop = 0;
+    if (isBeside && placeBeside(button)) return;
 
     // Below the icon, or above it when there is more room.
     const icon = button.getBoundingClientRect();
@@ -69,7 +88,6 @@ export function attachReviewCard({ container, area, iconSelector, getRow }) {
     card.style.maxHeight = `${Math.min(MAX_HEIGHT_PX, isBelow ? spaceBelow : spaceAbove)}px`;
     card.style.top = `${isBelow ? icon.bottom + GAP_PX : icon.top - GAP_PX - card.offsetHeight}px`;
     card.style.left = `${Math.max(GAP_PX, Math.min(icon.left, innerWidth - card.offsetWidth - GAP_PX))}px`;
-    card.scrollTop = 0;
   };
 
   // Not "pointerover": that also comes to a resting mouse when the detail closes or the rows scroll under it.
