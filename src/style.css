@@ -50,6 +50,10 @@
     color: inherit;
 }
 
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-sync-modal, .cc-lc-modal) input:not([type="checkbox"]):focus {
+    border-color: var(--color-red);
+}
+
 .dark-mode.dark-mode .cc-section-title {
     color: #444;
 }
@@ -59,7 +63,6 @@
 }
 
 .dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input:not([type="checkbox"]) {
-    border-color: #d3d3d3;
     background-color: #fff;
     color: #222;
 }
@@ -68,8 +71,12 @@
     color: #777;
 }
 
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input:not([type="checkbox"], :focus),
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) select:not(:focus) {
+    border-color: #d3d3d3;
+}
+
 .dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) select {
-    border-color: #ccc;
     background-color: #fff;
     background-image: none;
 }
@@ -2837,7 +2844,7 @@ body.cc-menu-open .box-video {
 
 /* Where a click on the icon leads, below the header of ČSFD */
 article.my-review {
-    scroll-margin-top: 70px;
+    scroll-margin-top: 90px;
 }
 
 .cc-rt-review-head.is-one-line {
@@ -5066,10 +5073,13 @@ body.cc-hide-film-action-collection #snippet--actionLinkCollection {
     min-height: 0 !important; /* kept by ČSFD for the ad */
 }
 
+/* .cc-profile-no-ad is on <html> before the page is drawn, the other classes come later. */
+.cc-profile-no-ad :is(.user-tab-rating > .row > .column-20, .last-ratings > .row > .column-300),
 .cc-no-ad > .cc-ad-column {
     display: none !important;
 }
 
+.cc-profile-no-ad :is(.user-tab-rating > .row > .column-80, .last-ratings > .row > .column-minus-300),
 .cc-no-ad > .column:not(.cc-ad-column) {
     float: none !important;
     width: 100% !important;

@@ -10,6 +10,7 @@ const SHOW_DELAY_MS = 150;
 const HIDE_DELAY_MS = 200;
 const GAP_PX = 6;
 const MAX_HEIGHT_PX = 460;
+const MIN_WIDTH_PX = 280; // Beside the icon the card may be narrower than usual.
 
 /** The rating as stars, the missing ones grey. */
 export function buildStarsHtml(row) {
@@ -35,10 +36,11 @@ function buildCardHtml(row) {
  * @param {Element} container where the card is put
  * @param {EventTarget} area element with the icons
  * @param {string} iconSelector
- * @param {boolean} [isBeside] open beside the icon when there is room, so the rows below stay free
+ * @param {(icon: HTMLElement) => Element} [getBesideElement] the card opens beside this element, by default the icon,
+ *   so the icons in other rows stay free; below only without room there
  * @param {(icon: HTMLElement) => object | undefined} getRow row of the ratings table for the icon
  */
-export function attachReviewCard({ container, area, iconSelector, isBeside = false, getRow }) {
+export function attachReviewCard({ container, area, iconSelector, getBesideElement = (icon) => icon, getRow }) {
   const card = document.createElement('div');
   card.className = 'cc-rt-review-card';
   card.hidden = true;
@@ -62,11 +64,13 @@ export function attachReviewCard({ container, area, iconSelector, isBeside = fal
   /** @returns {boolean} false without room on either side */
   const placeBeside = (button) => {
     const icon = button.getBoundingClientRect();
-    const right = icon.right + GAP_PX;
+    const right = getBesideElement(button).getBoundingClientRect().right + GAP_PX;
     const left = icon.left - GAP_PX - card.offsetWidth;
-    const fitsRight = right + card.offsetWidth + GAP_PX <= innerWidth;
+    const roomRight = innerWidth - right - GAP_PX;
+    const fitsRight = roomRight >= Math.min(MIN_WIDTH_PX, card.offsetWidth);
     // On the left it would cover the stars, unless they come after the icon.
     if (!fitsRight && (left < GAP_PX || button.previousElementSibling)) return false;
+    if (fitsRight && roomRight < card.offsetWidth) card.style.width = `${roomRight}px`;
     card.style.maxHeight = `${Math.min(MAX_HEIGHT_PX, innerHeight - 2 * GAP_PX)}px`;
     card.style.left = `${fitsRight ? right : left}px`;
     const lowestTop = innerHeight - GAP_PX - card.offsetHeight;
@@ -83,7 +87,8 @@ export function attachReviewCard({ container, area, iconSelector, isBeside = fal
     card.hidden = false;
 
     card.scrollTop = 0;
-    if (isBeside && placeBeside(button)) return;
+    card.style.width = '';
+    if (placeBeside(button)) return;
 
     // Below the icon, or above it when there is more room.
     const icon = button.getBoundingClientRect();

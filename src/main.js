@@ -1,5 +1,5 @@
 import { applyHiddenReviewers } from './hidden-reviewers.js';
-import { initializeProfileLayout } from './profile-layout.js';
+import { initializeProfileLayout, startProfileLayoutEarly } from './profile-layout.js';
 import { Csfd } from './csfd.js';
 import { delay, getProfileLinkElement } from './utils.js';
 import './style.css';
@@ -44,6 +44,7 @@ function describePage(csfd) {
   installErrorCapture();
 
   runLogged('startup', 'homepage panels before paint', () => startHomeLayoutEarly());
+  runLogged('startup', 'profile layout before paint', () => startProfileLayoutEarly());
 
   await delay(20);
 

@@ -569,6 +569,7 @@ function getRatingsTableModal() {
     container: overlay,
     area: tbody,
     iconSelector: '.cc-ratings-table-review-btn',
+    getBesideElement: (button) => button.parentElement.lastElementChild, // the other small buttons stay free too
     getRow: (button) => state.visibleRows[button.dataset.rowIndex],
   });
   tableWrap.addEventListener('scroll', reviewCard.hideShown);

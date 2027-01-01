@@ -9,6 +9,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   jest.useFakeTimers();
+  localStorage.clear();
   // jsdom has no layout: an element's height is what its data-h says
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
     configurable: true,
@@ -61,4 +62,17 @@ test('a row that replaces the old one is widened too, other pages and other cont
   await Promise.resolve();
   jest.advanceTimersByTime(2000);
   expect(other.classList.contains('cc-no-ad')).toBe(false);
+});
+
+test('an empty ad is remembered for the next page, a shown one is forgotten', async () => {
+  const html = document.documentElement;
+  setup('');
+  mod.startProfileLayoutEarly();
+  expect(html.classList.contains('cc-profile-no-ad')).toBe(true);
+
+  const row = setup('<div data-h="250"></div>');
+  expect(html.classList.contains('cc-profile-no-ad')).toBe(false);
+  expect(row.classList.contains('cc-no-ad')).toBe(false);
+  mod.startProfileLayoutEarly();
+  expect(html.classList.contains('cc-profile-no-ad')).toBe(false);
 });

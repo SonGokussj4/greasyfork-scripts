@@ -123,7 +123,6 @@ export function initializeReviewIconCard(getRating) {
     container: document.body,
     area: document,
     iconSelector: '.cc-review-icon',
-    isBeside: true,
     getRow: (icon) => {
       const movieId = Number(icon.dataset.movieId);
       const review = knownReviews.get(movieId);
@@ -157,13 +156,18 @@ export function initializeReviewIconCard(getRating) {
       reviewCard.showNow(icon);
       return;
     }
-    const isNewTab = event.button === 1 || event.ctrlKey || event.metaKey;
+    const isNewTab = event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey;
+    reviewCard.hide(); // The browser may show this page again as it was, after going back.
     if (isNewTab) window.open(getOwnReviewUrl(review), '_blank', 'noopener');
-    else if (getMovieIdFromUrl(location.pathname) === movieId && scrollToOwnReview()) reviewCard.hide();
+    else if (getMovieIdFromUrl(location.pathname) === movieId && scrollToOwnReview()) return;
     else location.assign(getOwnReviewUrl(review));
   };
   document.addEventListener('click', onClick, true);
   document.addEventListener('auxclick', onClick, true); // the middle button
+  document.addEventListener('mousedown', (event) => {
+    // Otherwise the middle button starts scrolling on Windows.
+    if (event.button === 1 && event.target.closest?.('.cc-review-icon')) event.preventDefault();
+  });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') reviewCard.hide();
   });

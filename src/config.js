@@ -77,6 +77,8 @@ export const SHOW_RATINGS_SECTION_COLLAPSED_KEY = 'cc_show_ratings_section_colla
 export const HIDE_HOME_PANELS_KEY = 'cc_hide_home_panels';
 export const HIDDEN_PANELS_LIST_KEY = 'cc_hidden_panels_list';
 export const HOME_PANELS_ORDER_KEY = 'cc_home_panels_order';
+// Set after a profile page whose ad was empty or blocked, so the next one is laid out without it from the start.
+export const PROFILE_NO_AD_KEY = 'cc_profile_no_ad';
 export const HOME_TRAILERS_WIDE_KEY = 'cc_home_trailers_wide';
 export const HIDDEN_PANELS_UPDATED_EVENT = 'cc-hidden-panels-updated';
 

@@ -65,7 +65,11 @@ export function scrollToOwnReview() {
 }
 
 export async function initializeReviewBackup() {
-  const followHash = () => location.hash === OWN_REVIEW_HASH && scrollToOwnReview();
+  const followHash = () => {
+    if (location.hash !== OWN_REVIEW_HASH || !scrollToOwnReview()) return;
+    // So that the same link works again and a reload does not jump here.
+    history.replaceState(history.state, '', location.pathname + location.search);
+  };
   followHash();
   window.addEventListener('hashchange', followHash);
   if (!FILM_REVIEWS_PATH_REGEX.test(location.pathname)) return;
