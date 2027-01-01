@@ -1,3 +1,5 @@
+import { applyReviewTextLinkIcons } from './link-icons.js';
+
 /** Closes a modal on Escape. Runs before other Escape handlers, so only the topmost window closes. */
 export function closeOnEscape(isOpen, close) {
   document.addEventListener(
@@ -89,6 +91,7 @@ function appendDetailsRows(container, items) {
         textEl.className = 'cc-review-text';
         textEl.innerHTML = item.html;
         groupBodyEl.append(textEl);
+        applyReviewTextLinkIcons(groupBodyEl);
       }
 
       groupEl.appendChild(groupTitleEl);

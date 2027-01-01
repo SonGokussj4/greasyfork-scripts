@@ -5,11 +5,9 @@ import {
   HOVER_PREVIEW_ENABLED_KEY,
   HOVER_PREVIEW_PIN_HINT_SEEN_KEY,
   HOVER_PREVIEW_SETTINGS_CHANGED_EVENT,
-  LINK_ICONS_ENABLED_KEY,
-  LINK_ICONS_POSITION_KEY,
 } from './config.js';
 import { logActivity } from './activity-log.js';
-import { applyConfiguredLinkIcons } from './link-icons.js';
+import { applyReviewTextLinkIcons } from './link-icons.js';
 import { trySetItem } from './storage.js';
 import { getFeatureState } from './utils.js';
 import { HOVER_PREVIEW_PROVIDERS } from './hover-preview-providers.js';
@@ -355,13 +353,7 @@ function getProviderById(providerId) {
 function applyPreviewLinkIcons(root) {
   if (!root) return;
 
-  applyConfiguredLinkIcons(root, {
-    iconsEnabled: getFeatureState(LINK_ICONS_ENABLED_KEY, true),
-    position: localStorage.getItem(LINK_ICONS_POSITION_KEY) === 'after' ? 'after' : 'before',
-    isProviderEnabled: (provider) => getFeatureState(provider.storageKey, true),
-    selectors: '.cc-hover-preview-review-body a[href]',
-    blockedClosestSelectors: '.cc-hover-preview-review-no-block',
-  });
+  applyReviewTextLinkIcons(root, '.cc-hover-preview-review-body a[href]');
 }
 
 async function loadProviderData(provider, url) {

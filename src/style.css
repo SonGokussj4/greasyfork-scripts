@@ -2781,11 +2781,6 @@ body.cc-menu-open .box-video {
     overflow-wrap: anywhere;
 }
 
-.cc-review-text a {
-    color: var(--cc-color-blue);
-    text-decoration: underline;
-}
-
 .cc-rt-review-card {
     position: fixed;
     z-index: 4; /* over the toolbar */
@@ -2843,10 +2838,6 @@ body.cc-menu-open .box-video {
 
 .dark-mode .is-on-page .cc-review-text {
     color: #d0d0d0;
-}
-
-.dark-mode .is-on-page .cc-review-text a {
-    color: #7fa9ec;
 }
 
 .cc-rt-review-card[hidden] {

@@ -109,7 +109,7 @@ describe('icon of the own review', () => {
   });
 
   test('a tap opens a card with the formatted review, without following the link around it', async () => {
-    reviews['1-me:10'] = { movieId: 10, name: 'Duna', fullUrl: 'https://www.csfd.sk/film/10-duna/', date: '01.02.2024', html: '<strong>Skvělé</strong> <a href="https://x.cz/">odkaz</a>' };
+    reviews['1-me:10'] = { movieId: 10, name: 'Duna', fullUrl: 'https://www.csfd.sk/film/10-duna/', date: '01.02.2024', html: '<strong>Skvělé</strong> <a href="https://x.cz/">odkaz</a> <a href="/film/9499-matrix/">Matrix</a>' };
     await draw();
     icons.initializeReviewIconCard(() => ({ movieId: 10, rating: 4 }));
     const card = document.querySelector('.cc-rt-review-card');
@@ -131,6 +131,7 @@ describe('icon of the own review', () => {
     expect(card.querySelector('.cc-rt-review-edit').href).toMatch(/\/film\/10-duna\/recenze\/#open-review-form$/);
     expect(card.querySelector('.cc-review-text strong').textContent).toBe('Skvělé');
     expect(card.querySelector('.cc-review-text a').target).toBe('_blank');
+    expect(Array.from(card.querySelectorAll('.cc-link-icon'), (icon) => icon.nextElementSibling.textContent)).toEqual(['Matrix']);
 
     // Scrolling the card with a finger must not close it.
     jest.useFakeTimers();

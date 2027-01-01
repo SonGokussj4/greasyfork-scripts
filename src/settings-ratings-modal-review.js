@@ -3,6 +3,7 @@
  * and by the ratings on the page (review-icons.js). The mouse may move onto the card to scroll it or
  * to use its links.
  */
+import { applyReviewTextLinkIcons } from './link-icons.js';
 import { openLinksInNewTab } from './reviews-data.js';
 import { escapeHtml } from './utils.js';
 
@@ -97,6 +98,7 @@ export function attachReviewCard({ container, area, iconSelector, getBesideEleme
     if (!row?.review) return;
     shownButton = button;
     card.innerHTML = buildCardHtml(row);
+    applyReviewTextLinkIcons(card);
     card.hidden = false;
 
     card.scrollTop = 0;
