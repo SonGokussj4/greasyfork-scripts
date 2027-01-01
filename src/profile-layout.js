@@ -1,38 +1,53 @@
 /*
- * User profile overview: the "Poslední hodnocení" table shares its row with an ad.
- * When the ad is empty or blocked, the table takes the whole row, so film names fit on one line.
+ * User profiles: the last ratings on the overview and the ratings page share their row with an ad.
+ * When the ad is empty or blocked, the ratings take the whole row, so film names fit on one line.
  */
 const AD_LOAD_GRACE_MS = 1500;
+const PROFILE_PATH_REGEX = /^\/uzivatel\/\d/;
 
 /** An ad counts as shown once its slot holds something that takes up space. */
 function isAdShown(slot) {
   return slot.offsetHeight > 0 && Array.from(slot.children).some((child) => child.offsetHeight > 1);
 }
 
-export function initializeProfileLayout() {
-  const lastRatings = document.querySelector('.last-ratings');
-  const adColumn = lastRatings?.querySelector('.column-300');
-  // Anything else in that column is not ours to hide.
-  if (!adColumn || adColumn.querySelector('section:not(.box-banner)')) return;
-
-  const slot = adColumn.querySelector('.ad-pmg');
-  const update = () => lastRatings.classList.toggle('cc-no-ad', !slot || !isAdShown(slot));
+function widenWithoutAd(adColumn) {
+  const row = adColumn.parentElement;
+  const slots = Array.from(adColumn.querySelectorAll('.ad-pmg'));
+  const update = () => row.classList.toggle('cc-no-ad', !slots.some(isAdShown));
 
   // An ad blocker leaves no space for the slot, no need to wait for an ad then.
-  if (!slot || adColumn.offsetHeight === 0 || slot.offsetHeight === 0) lastRatings.classList.add('cc-no-ad');
+  if (adColumn.offsetHeight === 0 || slots.every((slot) => slot.offsetHeight === 0)) row.classList.add('cc-no-ad');
 
   const start = () =>
     window.setTimeout(() => {
       update();
       // The ad may still come later. While the column is hidden nothing in it has a size,
       // so show it again for the measurement.
-      if (!slot) return;
-      new MutationObserver(() => {
-        lastRatings.classList.remove('cc-no-ad');
+      const observer = new MutationObserver(() => {
+        row.classList.remove('cc-no-ad');
         update();
-      }).observe(slot, { childList: true, subtree: true, attributes: true });
+      });
+      slots.forEach((slot) => observer.observe(slot, { childList: true, subtree: true, attributes: true }));
     }, AD_LOAD_GRACE_MS);
 
   if (document.readyState === 'complete') start();
   else window.addEventListener('load', start, { once: true });
+}
+
+export function initializeProfileLayout() {
+  if (!PROFILE_PATH_REGEX.test(location.pathname)) return;
+  const known = new WeakSet();
+  const widenNew = () => {
+    for (const adColumn of document.querySelectorAll('.column-minus-300 ~ .column-300')) {
+      // Anything else in that column is not ours to hide.
+      if (known.has(adColumn) || !adColumn.querySelector('.box-banner') || adColumn.querySelector('section:not(.box-banner)')) continue;
+      known.add(adColumn);
+      widenWithoutAd(adColumn);
+    }
+  };
+  widenNew();
+
+  // Another page of the ratings may replace the whole row.
+  const content = document.querySelector('.page-content');
+  if (content) new MutationObserver(widenNew).observe(content, { childList: true, subtree: true });
 }

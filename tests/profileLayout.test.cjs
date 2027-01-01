@@ -21,11 +21,12 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 const setup = (adContent) => {
-  document.body.innerHTML = `<div class="last-ratings"><div class="column-minus-300"></div>
-    <div class="column-300" data-h="300"><section class="box box-banner"><div class="ad-pmg" data-h="300">${adContent}</div></section></div></div>`;
+  window.history.replaceState({}, '', '/uzivatel/1-a/hodnoceni/');
+  document.body.innerHTML = `<div class="page-content"><div class="row"><div class="column-minus-300"></div>
+    <div class="column-300" data-h="300"><section class="box box-banner"><div class="ad-pmg" data-h="300">${adContent}</div></section></div></div></div>`;
   mod.initializeProfileLayout();
   jest.advanceTimersByTime(2000);
-  return document.querySelector('.last-ratings');
+  return document.querySelector('.row');
 };
 
 test('empty ad: the table gets the full width, a later ad gives the room back', async () => {
@@ -38,4 +39,22 @@ test('empty ad: the table gets the full width, a later ad gives the room back', 
 
 test('shown ad: the layout stays', () => {
   expect(setup('<div data-h="250"></div>').classList.contains('cc-no-ad')).toBe(false);
+});
+
+test('a row that replaces the old one is widened too, other pages and other content stay', async () => {
+  const row = setup('');
+  const next = row.cloneNode(true);
+  next.classList.remove('cc-no-ad');
+  row.replaceWith(next);
+  await Promise.resolve();
+  jest.advanceTimersByTime(2000);
+  expect(next.classList.contains('cc-no-ad')).toBe(true);
+
+  const other = row.cloneNode(true);
+  other.classList.remove('cc-no-ad');
+  other.querySelector('.column-300').insertAdjacentHTML('beforeend', '<section class="box"></section>');
+  next.replaceWith(other);
+  await Promise.resolve();
+  jest.advanceTimersByTime(2000);
+  expect(other.classList.contains('cc-no-ad')).toBe(false);
 });
