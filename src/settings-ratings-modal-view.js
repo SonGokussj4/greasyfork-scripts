@@ -565,7 +565,12 @@ function getRatingsTableModal() {
     });
   });
 
-  const reviewCard = attachReviewCard({ overlay, tbody, getRow: (index) => state.visibleRows[index] });
+  const reviewCard = attachReviewCard({
+    container: overlay,
+    area: tbody,
+    iconSelector: '.cc-ratings-table-review-btn',
+    getRow: (button) => state.visibleRows[button.dataset.rowIndex],
+  });
   tableWrap.addEventListener('scroll', reviewCard.hideShown);
 
   tbody.addEventListener('click', (event) => {

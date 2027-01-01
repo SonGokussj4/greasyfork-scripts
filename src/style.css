@@ -2730,6 +2730,11 @@ body.cc-menu-open .box-video {
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
 }
 
+.cc-rt-review-card.is-on-page {
+    z-index: 10029; /* under our windows */
+    text-align: left;
+}
+
 .cc-rt-review-card[hidden] {
     display: none;
 }
@@ -2996,8 +3001,30 @@ body.cc-menu-open .box-video {
 .cc-review-icon {
     display: inline-flex;
     margin-left: 4px;
-    color: #777;
-    vertical-align: middle;
+    color: #555;
+    cursor: pointer;
+    transform: translateY(-1px); /* the tail of the bubble hangs below the stars */
+}
+
+/* Ratings drawn by ČSFD: beside the stars, which must stay in line with those of other films */
+.star-rating:has(> .cc-review-icon.is-beside) {
+    position: relative;
+}
+
+.star-rating>.cc-review-icon.is-beside {
+    position: absolute;
+    top: 50%;
+    left: 100%;
+    transform: translateY(calc(-50% - 1px));
+}
+
+/* The light filling makes the small bubble easier to notice */
+.cc-review-icon path {
+    fill: rgba(186, 3, 5, 0.16);
+}
+
+.cc-review-icon:hover {
+    color: #ba0305;
 }
 
 /* Film page: next to the stars to click, which stay centred */

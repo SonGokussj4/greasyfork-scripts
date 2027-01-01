@@ -1,9 +1,11 @@
 /*
- * Icon by the user's own rating of films they reviewed (reviews stored by reviews-loader.js / reviews-page.js).
+ * Icon by the user's own rating of films they reviewed, with the review in a card (reviews stored by reviews-loader.js / reviews-page.js).
  * Only the reviews of films on the page are read: all of them can be several MB of text.
  */
-import { REVIEWS_DB_NAME, REVIEWS_STORE_NAME, SHOW_REVIEW_ICONS_KEY } from './config.js';
+import { REVIEWS_DB_NAME, REVIEWS_STORE_NAME, REVIEWS_UPDATED_EVENT, SHOW_REVIEW_ICONS_KEY } from './config.js';
 import { buildRatingRecordId } from './ratings-records.js';
+import { toModalRows } from './settings-ratings-modal-data.js';
+import { attachReviewCard } from './settings-ratings-modal-review.js';
 import { getItemsFromIndexedDB } from './storage.js';
 import { getFeatureState, getMovieIdFromUrl } from './utils.js';
 
@@ -13,26 +15,26 @@ export const REVIEW_ICON = `
   </svg>
 `;
 
-// movieId → date of the review, null without one
-let reviewDates = new Map();
+// movieId → the stored review, null without one
+let knownReviews = new Map();
 
 export function forgetReviewIcons() {
-  reviewDates = new Map();
+  knownReviews = new Map();
 }
 
 /** Reads which of the films have a review; to be called before createReviewIcon(). */
 export async function prepareReviewIcons(movieIds, userSlug) {
   if (!userSlug || !getFeatureState(SHOW_REVIEW_ICONS_KEY, true)) return;
-  const missing = [...new Set(movieIds)].filter((movieId) => movieId && !reviewDates.has(movieId));
+  const missing = [...new Set(movieIds)].filter((movieId) => movieId && !knownReviews.has(movieId));
   if (missing.length === 0) return;
 
-  const dates = reviewDates; // A read that is still running must not fill the new map.
+  const target = knownReviews; // A read that is still running must not fill the new map.
   try {
     const ids = missing.map((movieId) => buildRatingRecordId(userSlug, movieId));
     const reviews = await getItemsFromIndexedDB(REVIEWS_DB_NAME, REVIEWS_STORE_NAME, ids);
     missing.forEach((movieId, index) => {
       const review = reviews[index];
-      dates.set(movieId, review && review.deleted !== true ? review.date || '' : null);
+      target.set(movieId, review && review.deleted !== true ? review : null);
     });
   } catch (error) {
     // Ratings are shown even without the icons.
@@ -42,13 +44,13 @@ export async function prepareReviewIcons(movieIds, userSlug) {
 
 /** @returns {HTMLElement | undefined} */
 export function createReviewIcon(movieId) {
-  const date = reviewDates.get(movieId) ?? null;
-  if (date === null || !getFeatureState(SHOW_REVIEW_ICONS_KEY, true)) return undefined;
+  const review = knownReviews.get(movieId);
+  if (!review || !getFeatureState(SHOW_REVIEW_ICONS_KEY, true)) return undefined;
   const icon = document.createElement('span');
   icon.className = 'cc-review-icon';
-  icon.title = date ? `Vlastní recenze (${date})` : 'Vlastní recenze';
+  icon.dataset.movieId = movieId;
   icon.setAttribute('role', 'img');
-  icon.setAttribute('aria-label', icon.title);
+  icon.setAttribute('aria-label', review.date ? `Vlastní recenze (${review.date})` : 'Vlastní recenze');
   icon.innerHTML = REVIEW_ICON;
   return icon;
 }
@@ -63,7 +65,7 @@ const NATIVE_RATINGS = [
   { item: 'tr', rating: 'td.rating .star-rating', tableHead: ':scope > thead th.rating' },
 ];
 // The film page: the box with the stars to click, on a phone the line with the ratings.
-const FILM_PAGE_RATINGS = '.my-rating .stars-rating a.star:last-of-type, .mobile-film-rating-detail .star-rating';
+const FILM_PAGE_RATINGS = '.my-rating .stars-rating, .mobile-film-rating-detail .star-rating';
 
 /** Adds the icon to ratings that ČSFD shows itself. Not for profiles of other users. */
 export async function addNativeRatingReviewIcons(userSlug) {
@@ -88,8 +90,60 @@ export async function addNativeRatingReviewIcons(userSlug) {
     userSlug,
   );
   for (const [rating, movieId] of found) {
-    if (rating.parentElement?.querySelector(':scope > .cc-review-icon')) continue;
+    const box = rating.closest('.star-rating, .stars-rating');
+    if (box.querySelector('.cc-review-icon')) continue;
     const icon = createReviewIcon(movieId);
-    if (icon) rating.after(icon);
+    if (!icon) continue;
+    icon.classList.add('is-beside');
+    box.append(icon);
   }
+}
+
+/**
+ * The card with the review when the mouse points at an icon; a click or a tap opens it too.
+ * @param {(movieId: number) => object | number | undefined} getRating stored rating of the film
+ */
+export function initializeReviewIconCard(getRating) {
+  const reviewCard = attachReviewCard({
+    container: document.body,
+    area: document,
+    iconSelector: '.cc-review-icon',
+    getRow: (icon) => {
+      const movieId = Number(icon.dataset.movieId);
+      const review = knownReviews.get(movieId);
+      if (!review) return undefined;
+      const stored = getRating(movieId);
+      const rating = typeof stored === 'number' ? { movieId, rating: stored } : stored;
+      const row = toModalRows(rating && rating.deleted !== true ? [{ ...review, ...rating }] : [], undefined, [review])[0];
+      // ČSFD shows a rating that is not stored here.
+      row.isRatingUnknown = row.isUnrated && !icon.closest('.cc-own-rating');
+      return row;
+    },
+  });
+  reviewCard.card.classList.add('is-on-page');
+
+  // Some icons are inside links or the stars to click, which must not react.
+  document.addEventListener(
+    'click',
+    (event) => {
+      const icon = event.target.closest?.('.cc-review-icon');
+      if (icon) {
+        event.preventDefault();
+        event.stopPropagation();
+        reviewCard.showNow(icon);
+      } else if (!reviewCard.card.contains(event.target)) reviewCard.hide();
+    },
+    true,
+  );
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') reviewCard.hide();
+  });
+  document.addEventListener(
+    'scroll',
+    (event) => {
+      if (!reviewCard.card.contains(event.target)) reviewCard.hideShown();
+    },
+    { capture: true, passive: true },
+  );
+  for (const eventName of ['cc-ratings-updated', REVIEWS_UPDATED_EVENT]) window.addEventListener(eventName, reviewCard.hide);
 }

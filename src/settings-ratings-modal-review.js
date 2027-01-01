@@ -1,6 +1,7 @@
 /*
- * The card with the whole review shown when the mouse points at the review icon in the ratings table.
- * The mouse may move onto the card to scroll it or to use its links. Touch opens the detail instead.
+ * The card with the whole review shown when the mouse points at a review icon, in the ratings table
+ * and by the ratings on the page (review-icons.js). The mouse may move onto the card to scroll it or
+ * to use its links.
  */
 import { openLinksInNewTab } from './reviews-data.js';
 import { escapeHtml } from './utils.js';
@@ -17,7 +18,8 @@ export function buildStarsHtml(row) {
 }
 
 function buildCardHtml(row) {
-  const rating = row.isUnrated ? 'Bez hodnocení' : buildStarsHtml(row);
+  let rating = row.isUnrated ? 'Bez hodnocení' : buildStarsHtml(row);
+  if (row.isRatingUnknown) rating = '';
   const date = row.review.isDeleted ? `${row.review.date} · na ČSFD už není` : row.review.date;
   return `
     <div class="cc-rt-review-head">
@@ -28,11 +30,17 @@ function buildCardHtml(row) {
     <div class="cc-review-text">${openLinksInNewTab(row.review.html)}</div>`;
 }
 
-export function attachReviewCard({ overlay, tbody, getRow }) {
+/**
+ * @param {Element} container where the card is put
+ * @param {EventTarget} area element with the icons
+ * @param {string} iconSelector
+ * @param {(icon: HTMLElement) => object | undefined} getRow row of the ratings table for the icon
+ */
+export function attachReviewCard({ container, area, iconSelector, getRow }) {
   const card = document.createElement('div');
   card.className = 'cc-rt-review-card';
   card.hidden = true;
-  overlay.append(card);
+  container.append(card);
 
   let timer = null;
   let pointedButton = null;
@@ -47,8 +55,8 @@ export function attachReviewCard({ overlay, tbody, getRow }) {
   };
 
   const show = (button) => {
-    const row = getRow(button.dataset.rowIndex);
-    if (!button.isConnected || !row?.review) return;
+    const row = button.isConnected ? getRow(button) : undefined;
+    if (!row?.review) return;
     card.innerHTML = buildCardHtml(row);
     card.hidden = false;
 
@@ -65,8 +73,8 @@ export function attachReviewCard({ overlay, tbody, getRow }) {
   };
 
   // Not "pointerover": that also comes to a resting mouse when the detail closes or the rows scroll under it.
-  tbody.addEventListener('pointermove', (event) => {
-    const button = event.target.closest('.cc-ratings-table-review-btn');
+  area.addEventListener('pointermove', (event) => {
+    const button = event.target.closest?.(iconSelector);
     if (!button || event.pointerType !== 'mouse') return;
     if (button === pointedButton && !card.hidden) clearTimeout(timer);
     if (button === pointedButton) return;
@@ -80,8 +88,8 @@ export function attachReviewCard({ overlay, tbody, getRow }) {
     if (card.hidden) hide();
     else timer = setTimeout(hide, HIDE_DELAY_MS);
   };
-  tbody.addEventListener('pointerout', (event) => {
-    const button = event.target.closest('.cc-ratings-table-review-btn');
+  area.addEventListener('pointerout', (event) => {
+    const button = event.target.closest?.(iconSelector);
     // Also fires between the button and the picture inside it, which is not leaving.
     if (button && !button.contains(event.relatedTarget)) hideSoon();
   });
@@ -89,7 +97,14 @@ export function attachReviewCard({ overlay, tbody, getRow }) {
   card.addEventListener('pointerleave', hideSoon);
 
   return {
+    card,
     hide,
+    /** For a click or a tap: opens right away. */
+    showNow: (button) => {
+      hide();
+      pointedButton = button;
+      show(button);
+    },
     /** For scrolling: a card that is just about to open under a resting mouse still opens. */
     hideShown: () => {
       if (!card.hidden) hide();

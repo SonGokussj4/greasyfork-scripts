@@ -59,7 +59,7 @@ describe('icon of the own review', () => {
   test('is next to the rating, or alone at a film without a rating', async () => {
     await draw();
     expect(count('#f10 .stars-4')).toBe(1);
-    expect(document.querySelector('#f10 .cc-review-icon').title).toBe('Vlastní recenze (01.02.2024)');
+    expect(document.querySelector('#f10 .cc-review-icon').getAttribute('aria-label')).toBe('Vlastní recenze (01.02.2024)');
     expect(count('#f20 .stars')).toBe(0);
     expect(count('#f20 .cc-review-icon')).toBe(1);
     expect(count('.cc-review-icon')).toBe(2);
@@ -97,5 +97,26 @@ describe('icon of the own review', () => {
     document.body.innerHTML = '<div class="my-rating"><span class="stars-rating"><a class="star"></a><a class="star"></a></span></div>';
     await icons.addNativeRatingReviewIcons('1-me');
     expect(count('.my-rating .cc-review-icon')).toBe(1);
+  });
+
+  test('opens a card with the formatted review, without following the link around it', async () => {
+    reviews['1-me:10'] = { movieId: 10, name: 'Duna', date: '01.02.2024', html: '<strong>Skvělé</strong> <a href="https://x.cz/">odkaz</a>' };
+    await draw();
+    icons.initializeReviewIconCard(() => ({ movieId: 10, rating: 4 }));
+    const card = document.querySelector('.cc-rt-review-card');
+    const onLinkClick = jest.fn();
+    document.body.addEventListener('click', onLinkClick);
+
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    document.querySelector('#f10 .cc-review-icon path').dispatchEvent(click);
+    expect(card.hidden).toBe(false);
+    expect(click.defaultPrevented).toBe(true);
+    expect(onLinkClick).not.toHaveBeenCalled();
+    expect(card.textContent).toContain('★★★★');
+    expect(card.querySelector('.cc-review-text strong').textContent).toBe('Skvělé');
+    expect(card.querySelector('.cc-review-text a').target).toBe('_blank');
+
+    document.querySelector('#f40').click();
+    expect(card.hidden).toBe(true);
   });
 });
