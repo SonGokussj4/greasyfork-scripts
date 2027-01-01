@@ -33,6 +33,7 @@ describe('ratings from favorites', () => {
     `;
 
     const csfd = new Csfd(document.body);
+    csfd.isLoggedIn = true;
     await csfd.ratingsFromFavorites();
 
     const avgEl = document.querySelector('.film-rating-average');
@@ -66,6 +67,7 @@ describe('ratings from favorites', () => {
     global.fetch = fetchMock;
 
     const csfd = new Csfd(document.body);
+    csfd.isLoggedIn = true;
     await csfd.ratingsFromFavorites();
 
     const avgEl = document.querySelector('.film-rating-average');
@@ -96,11 +98,41 @@ describe('ratings from favorites', () => {
     `;
 
     const csfd = new Csfd(document.body);
+    csfd.isLoggedIn = true;
     await csfd.ratingsFromFavorites();
 
     const avgEl = document.querySelector('.box-rating.box-rating-withtabs .film-rating-average');
     expect(avgEl?.dataset.ccInitialized).toBe('true');
     expect(avgEl?.querySelector('.cc-fav-rating')?.textContent).toBe('oblíbení: 73%');
     expect(avgEl?.querySelector('.cc-main-rating')?.textContent).toBe('90%');
+  });
+
+  test('asks ČSFD for nothing when logged out', async () => {
+    document.body.innerHTML = `
+      <div class="box-rating-container"><div class="film-rating-average">90%</div></div>
+      <a href="/film/9499-matrix/recenze/?modal=ratingAndFanclub">Hodnocení</a>`;
+    global.fetch = jest.fn();
+    await new Csfd(document.body).ratingsFromFavorites();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test('mobile layout: estimate in the box, date and favourites on one line that clears again', async () => {
+    document.body.innerHTML = `
+      <div class="mobile-film-rating">
+        <div class="film-rating-average">? %</div>
+        <div class="mobile-film-rating-detail"><h3>Moje hodnocení</h3><a><span title="Vloženo v 05.07.2018"></span></a></div>
+      </div>
+      <section class="others-rating"><ul><li class="favored"><span class="star-rating"><span class="stars stars-4"></span></span></li></ul></section>`;
+    const csfd = new Csfd(document.body);
+    csfd.isLoggedIn = true;
+    csfd.ratingsEstimate();
+    csfd.addRatingsDate();
+    await csfd.ratingsFromFavorites();
+    expect(document.querySelector('.cc-main-rating').textContent).toBe('80%');
+    expect(document.querySelector('.cc-mobile-rating-note').textContent).toBe('Oblíbení 80 % · hodnoceno 05.07.2018');
+    csfd.clearRatingsFromFavorites();
+    expect(document.querySelector('.cc-mobile-rating-note').textContent).toBe('hodnoceno 05.07.2018');
+    csfd.clearRatingsDate();
+    expect(document.querySelector('.cc-mobile-rating-note')).toBeNull();
   });
 });

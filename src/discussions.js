@@ -5,7 +5,7 @@
  * Extracted from csfd.js; the Csfd class delegates here.
  */
 import { POST_PERMALINK_KEY, SELF_REPLY_IN_DISCUSSIONS_KEY, getCsfdPathAliasPattern } from './config.js';
-import { getFeatureState } from './utils.js';
+import { extractUserSlug, getFeatureState, getProfileLinkElement } from './utils.js';
 
 const DISCUSSION_PAGE_REGEX = new RegExp(String.raw`/(?:${getCsfdPathAliasPattern('discussion')})/`, 'i');
 
@@ -17,6 +17,9 @@ export function enableSelfReplyInDiscussions() {
   if (!DISCUSSION_PAGE_REGEX.test(window.location.pathname || '')) return;
   if (!getFeatureState(SELF_REPLY_IN_DISCUSSIONS_KEY, true)) return;
 
+  const ownSlug = extractUserSlug(getProfileLinkElement()?.getAttribute('href'));
+  if (!ownSlug) return;
+
   const posts = document.querySelectorAll('article.article-forum');
 
   posts.forEach((post) => {
@@ -25,7 +28,7 @@ export function enableSelfReplyInDiscussions() {
 
     const hasReplyBtn = actionsContainer.querySelector('.reply-add');
 
-    // If missing, it's your post. Let's inject our proxy button.
+    // ČSFD leaves the button out on your own posts (and on locked discussions, hence the author check).
     if (!hasReplyBtn) {
       const authorLink = post.querySelector('.article-header-message a.user-title-name');
       if (!authorLink) return;
@@ -33,7 +36,7 @@ export function enableSelfReplyInDiscussions() {
       // Extract your user info and post ID
       const href = authorLink.getAttribute('href') || '';
       const userMatch = href.match(/\/uzivatel\/(\d+)-([^/]+)\//);
-      if (!userMatch) return;
+      if (!userMatch || extractUserSlug(href) !== ownSlug) return;
 
       const userId = userMatch[1];
       const username = authorLink.textContent.trim();
@@ -111,10 +114,11 @@ const LINK_ICON_SVG =
   '<svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"></path><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"></path></svg>';
 
 /**
- * Builds a link to one post: current discussion page (keeping ?page=N) + the post anchor.
+ * Builds a link to one post in the form ČSFD itself uses. It names the post, not the page number,
+ * so it keeps working when newer posts push the post to another page.
  */
 export function buildPostPermalink(location, postId) {
-  return `${location.origin}${location.pathname}${location.search}#highlight-post-${postId}`;
+  return `${location.origin}${location.pathname}?post=${postId}#highlight-post-${postId}`;
 }
 
 /**

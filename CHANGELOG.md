@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.11.0
+
+### Added
+
+- Ikona u filmů, ke kterým existuje vlastní recenze. Najetí myší ji ukáže celou, kliknutí ji otevře na ČSFD.
+- Záloha vlastních recenzí: v menu Načíst z ČSFD → Recenze. Teprve potom se objeví i ikony u filmů.
+- Náhled filmu ukazuje i odkazy do galerie, videí, zajímavostí a diskuze, u seriálu počet sérií a epizod.
+- Recenze vybraných lidí lze skrýt ikonou oka přímo u recenze (po zapnutí „Skrýt recenze lidí“).
+
+### Changed
+
+- Nová tabulka hodnocení: filtry, hledání, graf a uložení do souboru pro Excel (CSV) i s recenzemi.
+- Panely na hlavní stránce lze přesouvat myší nebo skrýt. Stačí tlačítko ⠿ u panelu nebo tužka v menu.
+- Do náhledu filmu lze přejet myší a klikat v něm. Špendlík v rohu ho nechá otevřený.
+- Vlastní hodnocení vedle cizího má jemný šedý podklad, takže je poznat na první pohled.
+
+### Fixed
+
+- Rozepsaná recenze se už neztratí, když se místo ní začne psát nová.
+- Okna skriptu jsou čitelná i v tmavém režimu ČSFD.
+
 ## 0.10.9
 
 ### Added

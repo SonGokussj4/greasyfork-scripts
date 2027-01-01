@@ -1,7 +1,7 @@
 /*
  * Config and constants for CSFD-Compare
  */
-export const VERSION = '0.10.9';
+export const VERSION = '0.11.0';
 export const SCRIPTNAME = 'CSFD-Compare';
 export const SETTINGSNAME = 'CSFD-Compare-settings';
 export const GREASYFORK_URL = 'https://greasyfork.org/cs/scripts/425054-%C4%8Dsfd-compare';
@@ -9,6 +9,11 @@ export const WHATS_NEW_VERSION_KEY = 'cc_whats_new_version';
 export const NUM_RATINGS_PER_PAGE = 50;
 export const INDEXED_DB_NAME = 'CC-Ratings';
 export const RATINGS_STORE_NAME = 'ratings';
+// A database of its own: a new store in CC-Ratings would need an upgrade, and tabs still running an
+// older version of the script would block it.
+export const REVIEWS_DB_NAME = 'CC-Reviews';
+export const REVIEWS_STORE_NAME = 'reviews';
+export const REVIEWS_UPDATED_EVENT = 'cc-reviews-updated';
 export const RATINGS_TOTAL_CACHE_KEY = 'cc_ratings_total_cache_v1';
 export const RATINGS_CHECK_REPORT_KEY = 'cc_ratings_check_report_v1';
 export const RATINGS_CHECK_UPDATED_EVENT = 'cc-ratings-check-updated';
@@ -63,11 +68,19 @@ export const SHOW_RATINGS_KEY = 'cc_show_ratings';
 export const SHOW_RATINGS_IN_REVIEWS_KEY = 'cc_show_ratings_in_reviews';
 export const SHOW_RATINGS_IN_DIARIES_KEY = 'cc_show_ratings_in_diaries';
 export const SHOW_RATINGS_IN_FOREIGN_REVIEWS_KEY = 'cc_show_ratings_in_foreign_reviews';
+export const SHOW_REVIEW_ICONS_KEY = 'cc_show_review_icons';
+export const SHOW_REVIEW_ICONS_IN_TEXTS_KEY = 'cc_show_review_icons_in_texts';
+// Ours, unknown to ČSFD: reviews-page.js then scrolls to the user's review.
+export const OWN_REVIEW_HASH = '#cc-own-review';
 export const SHOW_RATINGS_SECTION_COLLAPSED_KEY = 'cc_show_ratings_section_collapsed';
 
 // Homepage panel hiding
 export const HIDE_HOME_PANELS_KEY = 'cc_hide_home_panels';
 export const HIDDEN_PANELS_LIST_KEY = 'cc_hidden_panels_list';
+export const HOME_PANELS_ORDER_KEY = 'cc_home_panels_order';
+// Set after a profile page whose ad was empty or blocked, so the next one is laid out without it from the start.
+export const PROFILE_NO_AD_KEY = 'cc_profile_no_ad';
+export const HOME_TRAILERS_WIDE_KEY = 'cc_home_trailers_wide';
 export const HIDDEN_PANELS_UPDATED_EVENT = 'cc-hidden-panels-updated';
 
 // feature flags copied from legacy script
@@ -89,6 +102,12 @@ export const PROFILE_LINK_SELECTOR =
  * Not anchored so it also matches absolute URLs and paths without a trailing slash.
  */
 export const USER_SLUG_REGEX = /\/uzivatel\/(\d+-[^/?#]+)/i;
+
+// Ratings table ("Tabulka hodnocení")
+export const RATINGS_TABLE_RENDER_CHUNK_SIZE = 100;
+export const RATINGS_TABLE_SCROLL_PREFETCH_PX = 400;
+export const RATINGS_TABLE_SEARCH_DEBOUNCE_MS = 200;
+export const RATINGS_TABLE_SEARCH_FIELDS_KEY = 'cc_ratings_table_search_fields';
 
 export const CSFD_SITE_CONFIG = Object.freeze({
   cz: Object.freeze({
@@ -158,7 +177,7 @@ export const CSFD_USER_PROFILE_SUBPATHS = Object.freeze([
   'fanclub',
   'videa',
   'galerie',
-  'galaria',
+  'galeria',
   'zajimavosti',
   'zaujimavosti',
   'biografie',
@@ -170,7 +189,7 @@ export const CSFD_USER_PROFILE_SUBPATHS = Object.freeze([
 export const CSFD_PATH_ALIASES = Object.freeze({
   creator: Object.freeze(['tvurce', 'tvorca']),
   discussion: Object.freeze(['diskuze', 'diskusia', 'diskusie']),
-  gallery: Object.freeze(['galerie', 'galaria']),
+  gallery: Object.freeze(['galerie', 'galeria']),
 });
 
 function escapeRegExp(value) {
@@ -196,6 +215,11 @@ export function getCsfdPathSegmentValues(segmentKey) {
 
 export function getCsfdPathSegmentPattern(segmentKey) {
   return getCsfdPathSegmentValues(segmentKey).map(escapeRegExp).join('|');
+}
+
+/** "Aktivita oblíbených": ratings and whole reviews of the user's favourite people (csfd.sk may spell it in Slovak). */
+export function isOnFavoritesActivityPage() {
+  return /^\/(soukrome|sukromne)\/obl[iu]beni-/i.test(location.pathname || '');
 }
 
 export function getCsfdPathAliasPattern(aliasKey) {

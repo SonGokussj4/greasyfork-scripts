@@ -23,6 +23,7 @@ import getpass
 import json
 import os
 import re
+import shutil
 import sys
 import time
 from datetime import date
@@ -49,6 +50,7 @@ SITES = {
         "languages": ("cs", "cs-CZ", "en"),
         "auth_file": SCRIPT_DIR / ".auth-state.json",
         "url_list": SCRIPT_DIR / "test-pages.txt",
+        "site_list": SCRIPT_DIR / "site-pages.txt",
         "dir_suffix": "",
         "submit_text": "Přihlásit",
     },
@@ -59,6 +61,7 @@ SITES = {
         "languages": ("sk", "sk-SK", "en"),
         "auth_file": SCRIPT_DIR / ".auth-state-sk.json",
         "url_list": SCRIPT_DIR / "test-pages-sk.txt",
+        "site_list": SCRIPT_DIR / "site-pages-sk.txt",
         "dir_suffix": "-sk",
         "submit_text": "Prihlásiť",
     },
@@ -74,10 +77,13 @@ def url_to_filename(url: str) -> str:
     Example:
         https://www.csfd.cz/film/9499-matrix/recenze/
         → film_9499-matrix_recenze.html
+    The homepage is index.html and a query is kept: ?page=2 → …_page_2.html
     """
     parsed = urlparse(url)
     # Strip leading/trailing slashes, then replace remaining slashes with '_'
-    path = parsed.path.strip("/")
+    path = parsed.path.strip("/") or "index"
+    if parsed.query:
+        path += f"/{parsed.query}"
     name = re.sub(r"/+", "_", path)
     # Safety: remove anything that isn't alphanumeric, dash, underscore, or dot
     name = re.sub(r"[^\w\-.]", "_", name)
@@ -254,7 +260,7 @@ def cmd_login(args: argparse.Namespace) -> None:
 
 def cmd_download(args: argparse.Namespace) -> None:
     """Download every URL from the text-file list using saved auth state."""
-    asyncio.run(_async_download(args.site, headed=getattr(args, "headed", False)))
+    asyncio.run(_async_download(args.site, headed=args.headed, site_pages=args.site_pages))
 
 
 async def _wait_for_anubis(page, timeout_ms: int = 30_000) -> bool:
@@ -274,7 +280,7 @@ async def _wait_for_anubis(page, timeout_ms: int = 30_000) -> bool:
     return False
 
 
-async def _async_download(site_key: str, *, headed: bool = False) -> None:
+async def _async_download(site_key: str, *, headed: bool = False, site_pages: bool = False) -> None:
     site = SITES[site_key]
     auth_file = site["auth_file"]
     if not auth_file.exists():
@@ -283,12 +289,15 @@ async def _async_download(site_key: str, *, headed: bool = False) -> None:
             f"Run 'make login SITE={site_key}' first."
         )
 
-    urls = read_urls(site["url_list"])
+    url_list = site["site_list"] if site_pages else site["url_list"]
+    urls = read_urls(url_list)
     if not urls:
-        sys.exit(f"Error: no URLs found in {site['url_list'].relative_to(PROJECT_ROOT)}")
+        sys.exit(f"Error: no URLs found in {url_list.relative_to(PROJECT_ROOT)}")
 
     today = date.today().isoformat()  # e.g. 2026-03-31
-    out_dir = SNAPSHOTS_DIR / f"{today}{site['dir_suffix']}"
+    out_dir = SNAPSHOTS_DIR / (f"site-{site_key}" if site_pages else f"{today}{site['dir_suffix']}")
+    if site_pages and out_dir.exists():
+        shutil.rmtree(out_dir)  # Pages of the last run must not pass for fresh ones.
     out_dir.mkdir(parents=True, exist_ok=True)
 
     concurrency = min(6, len(urls))  # up to 6 parallel tabs
@@ -381,6 +390,11 @@ def main() -> None:
     dl.add_argument(
         "--headed", action="store_true",
         help="Run browser in headed (visible) mode to help bypass bot detection.",
+    )
+
+    dl.add_argument(
+        "--site-pages", action="store_true",
+        help="Download the pages of site-pages*.txt into tests/snapshots/site-<site>/ (for make site-pages).",
     )
 
     args = parser.parse_args()

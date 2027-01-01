@@ -16,6 +16,75 @@
     --cc-focus-ring-light: rgba(170, 44, 22, 0.15);
 }
 
+/* Our windows are white on the dark page too. ČSFD changes its variables and the colours of bare elements there,
+   so both get their light values back. */
+.dark-mode :is(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card:not(.is-on-page)) {
+    --color-white: #fff;
+    --color-near-white-lighter: #fafafa;
+    --color-near-white: #f7f7f7;
+    --color-grey-lighter3: #eee;
+    --color-grey-lighter: #ececec;
+    --color-grey-light: #e2e2e2;
+    --color-grey-lighter2: #e3e3e3;
+    --color-grey-light3: #c9c9c9;
+    --color-border: #e3e3e3;
+    --color-grey-dark: #d2d2d2;
+    --color-gray-stars: #c4c4c4;
+    --color-grey-light2: #7b7b7b;
+    --color-grey-dark6: #777;
+    --color-grey-dark2: #393939;
+    --color-black: #000;
+    --color-red: #ba0305;
+    --color-red-dark: #9c0608;
+    --color-red-darker: #8c0406;
+    --color-red-text: #ba0305;
+    --color-red-dark-text: #8c0406;
+    --color-blue: #22549c;
+}
+
+.dark-mode :is(.cc-settings, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal) {
+    color: #000;
+}
+
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card:not(.is-on-page)) :is(h2, h3, h4, p, ul, ol, table) {
+    color: inherit;
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-sync-modal, .cc-lc-modal) input:not([type="checkbox"]):focus {
+    border-color: var(--color-red);
+}
+
+.dark-mode.dark-mode .cc-section-title {
+    color: #444;
+}
+
+.dark-mode.dark-mode .cc-category-title {
+    color: var(--cc-color-blue);
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input:not([type="checkbox"]) {
+    background-color: #fff;
+    color: #222;
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input::placeholder {
+    color: #777;
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input:not([type="checkbox"], :focus),
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) select:not(:focus) {
+    border-color: #d3d3d3;
+}
+
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) select {
+    background-color: #fff;
+    background-image: none;
+}
+
+.dark-mode.dark-mode .cc-settings .cc-select-compact {
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="%23777777" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>');
+}
+
 /* =========================================================
    1. MAIN MENU CONTAINER (With Lag & Z-Index Fixes)
    ========================================================= */
@@ -66,6 +135,14 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     visibility: visible !important;
     opacity: 1 !important;
     z-index: 10020 !important;
+}
+
+@media (max-width: 450px) {
+    .dropdown-content.cc-settings.cc-settings-pinned-root {
+        right: 8px;
+        left: 8px;
+        width: auto;
+    }
 }
 
 .cc-settings-shell {
@@ -359,21 +436,15 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     justify-content: center;
     cursor: pointer;
     font-size: 12px;
-    transition: background 0.2s, transform 0.12s;
+    transition: background 0.2s, color 0.2s;
     height: auto;
     font-weight: 600;
     line-height: 1.2;
 }
 
-.cc-button:hover {
-    transform: translateY(-1px);
-}
-
-.cc-button:active {
-    transform: translateY(0);
-}
-
-.cc-button-red {
+/* ČSFD paints a focused button dark red, also after a mouse click. */
+.cc-button-red,
+.cc-button-red:focus {
     background-color: var(--cc-color-red);
 }
 
@@ -390,33 +461,35 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     color: #ffffff !important;
 }
 
-.cc-button-black:hover,
-.cc-button-black:focus,
-.cc-button-black:active,
-#cc-load-computed-btn:hover {
+.cc-button-black:active {
     background-color: #000000 !important;
-    color: #ffffff !important;
-    box-shadow: none !important;
-    outline: none !important;
 }
 
-.cc-button-outline {
+/* Lighter, because black on almost black is not visible. */
+.cc-button-black:hover:not(:active) {
+    background-color: #4a4a4a !important;
+}
+
+.cc-button-outline,
+.cc-button-outline:focus {
     background: #fff;
     color: var(--cc-color-red) !important;
     border: 1.5px solid var(--cc-color-red);
 }
 
-.cc-button-outline:hover,
-.cc-button-outline:focus-visible {
+.cc-button-outline:hover {
     background: var(--cc-color-red);
     color: #fff !important;
-    outline: none;
 }
 
-.cc-button-outline:disabled {
+.cc-button:focus-visible {
+    outline: 2px solid var(--cc-color-blue);
+    outline-offset: 2px;
+}
+
+.cc-button:disabled {
     opacity: 0.5;
-    cursor: not-allowed;
-    transform: none;
+    pointer-events: none;
 }
 
 .cc-settings-actions .cc-span-all {
@@ -440,12 +513,17 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
 
 .cc-settings-actions {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 5px;
+}
+
+.cc-load-title {
+    margin-bottom: 5px;
 }
 
 .cc-settings-actions .cc-button {
     width: 100%;
+    padding-inline: 4px;
     min-width: 0;
 }
 
@@ -642,6 +720,13 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     color: var(--cc-color-red);
 }
 
+.cc-setting-collapse-trigger:focus-visible,
+.cc-info-icon:focus-visible {
+    outline: 2px solid var(--cc-color-red);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
 .cc-chevron {
     width: 14px;
     height: 14px;
@@ -680,6 +765,7 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
 /* The Collapsed State (Smoothly squishes to 0) */
 .cc-setting-group.is-collapsed .cc-setting-sub,
 .cc-setting-sub[hidden] {
+    visibility: hidden; /* keeps the switches inside out of keyboard reach */
     max-height: 0;
     padding-top: 0;
     padding-bottom: 0;
@@ -736,13 +822,6 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     line-height: 1.2;
 }
 
-.cc-sub-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 2px;
-}
-
 .cc-button-small {
     padding: 4px 10px;
     font-size: 11px;
@@ -756,6 +835,32 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     display: flex;
     align-items: center;
     gap: 6px;
+}
+
+/* Small button in the row of a setting, only while the setting is on */
+.cc-setting-action {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #999;
+    cursor: pointer;
+}
+
+.cc-setting-action:hover,
+.cc-setting-action:focus {
+    background: none;
+    color: #ba0305;
+}
+
+.cc-setting-row:has(> .cc-switch input:not(:checked)) .cc-setting-action {
+    display: none;
 }
 
 .cc-info-icon {
@@ -814,11 +919,10 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
 }
 
-.cc-settings-info-tooltip-body::after {
-    content: '';
+.cc-settings-info-tooltip-arrow {
     position: absolute;
     top: 100%;
-    left: var(--cc-settings-tooltip-arrow-left, 20px);
+    left: 20px; /* moved over the icon by settings.js */
     transform: translateX(-50%);
     border-width: 5px 5px 0 5px;
     border-style: solid;
@@ -839,19 +943,19 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
 .cc-ratings-progress-head {
     display: flex;
     justify-content: space-between;
-    align-items: center;
+    align-items: flex-start;
     gap: 10px;
     margin-bottom: 6px;
     font-size: 11px;
     color: #555;
 }
 
+/* Room for two lines, so the menu does not jump while the text changes. */
 #cc-ratings-progress-label {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-height: 2.6em;
+    line-height: 1.3;
 }
 
 #cc-ratings-progress-count {
@@ -910,8 +1014,10 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     display: none !important;
 }
 
-body.cc-dev-mode-active .cc-maint-actions>.cc-dev-only {
-    display: inline-flex !important;
+/* A row of its own, so the row with the DEV button looks the same with DEV on and off. */
+body.cc-dev-mode-active .cc-maint-actions.cc-dev-only {
+    display: flex !important;
+    margin-bottom: 6px;
 }
 
 #cc-maint-dev-btn {
@@ -1442,57 +1548,11 @@ body.cc-version-info-open {
     justify-content: center;
     background: rgba(0, 0, 0, 0.45);
     z-index: 10010;
-    padding: 24px;
+    padding: clamp(16px, 2.5vh, 40px) 24px;
 }
 
 .cc-ratings-table-overlay.is-open {
     display: flex;
-}
-
-.cc-ratings-table-modal {
-    width: min(1080px, calc(100vw - 40px));
-    max-height: calc(100vh - 48px);
-    background: #fff;
-    border-radius: 12px;
-    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.28);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-}
-
-.cc-ratings-table-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 16px;
-    border-bottom: 1px solid #ececec;
-}
-
-.cc-ratings-table-close {
-    border: 0;
-    background: transparent;
-    color: #666;
-    font-size: 24px;
-    line-height: 1;
-    cursor: pointer;
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-}
-
-.cc-ratings-table-close:hover {
-    background: #f1f1f1;
-    color: #222;
-}
-
-.cc-ratings-table-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 10px 16px;
-    border-bottom: 1px solid #f0f0f0;
 }
 
 .cc-ratings-table-search {
@@ -1508,261 +1568,750 @@ body.cc-version-info-open {
     box-sizing: border-box;
 }
 
-.cc-ratings-table-summary {
-    font-size: 12px;
-    color: #666;
-    white-space: nowrap;
-    margin-left: auto;
-}
-
-.cc-ratings-type-multiselect {
-    position: relative;
-    flex: 0 0 auto;
-}
-
-.cc-ratings-type-toggle {
-    border: 1px solid #d8d8d8;
-    border-radius: 8px;
-    height: 34px;
-    padding: 0 32px 0 10px;
-    font-size: 12px;
+.cc-ratings-table-modal {
+    width: min(1080px, 100%);
+    height: 100%;
     background: #fff;
-    color: #333;
-    min-width: 186px;
-    max-width: 280px;
+    border-radius: 10px;
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.28);
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: flex;
+    flex-direction: column;
+    color: #222;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+/* ČSFD styles bare elements, e.g. button:hover is red with white text. This selector is stronger than those
+   rules and as strong as the ones below, so every rule for the window has to start with .cc-ratings-table-modal. */
+.cc-ratings-table-overlay .cc-ratings-table-modal :where(button, input, label, tr, th, td) {
     box-sizing: border-box;
-    text-align: left;
-    cursor: pointer;
-    position: relative;
-    line-height: 34px;
-    text-transform: none !important;
+    min-width: 0;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: normal;
+    text-transform: none;
+    opacity: 1;
+    transition: none;
 }
 
-.cc-ratings-type-toggle::after {
-    content: '▼';
-    position: absolute;
-    right: 10px;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 10px;
-    color: #777;
+.cc-ratings-table-modal:focus {
+    outline: 0;
 }
 
-.cc-ratings-type-menu {
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 0;
-    min-width: 180px;
-    max-height: 220px;
-    overflow: auto;
-    border: 1px solid #ddd;
-    border-radius: 8px;
-    background: #fff;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
-    z-index: 3;
-    padding: 6px;
+.cc-ratings-table-modal :is(button, input, a):focus-visible {
+    outline: 2px solid var(--cc-color-blue);
+    outline-offset: 1px;
 }
 
-.cc-ratings-type-menu label {
+.cc-ratings-table-modal .cc-ratings-table-head {
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 6px 8px;
+    gap: 10px;
+    padding: 8px 18px;
+    border-bottom: 1px solid #e6e6e6;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-head h3 {
+    margin: 0 12px 0 0;
+    font-size: 16px;
+    white-space: nowrap;
+}
+
+.cc-ratings-table-modal .cc-ratings-scope-toggle {
+    display: flex;
+    gap: 2px;
+    margin: 0 auto;
+    padding: 3px;
+    border-radius: 8px;
+    background: #eef0f2;
+}
+
+.cc-ratings-table-modal .cc-ratings-scope-toggle button {
+    padding: 4px 14px;
     border-radius: 6px;
-    cursor: pointer;
-    font-size: 12px;
+    color: #595959;
+    font-weight: 600;
+    white-space: nowrap;
 }
 
-.cc-ratings-type-menu label:hover {
-    background: #f5f5f5;
+.cc-ratings-table-modal .cc-ratings-scope-toggle button:hover {
+    color: #111;
 }
 
-.cc-ratings-table-wrap {
-    overflow: auto;
-    padding: 0 0 4px;
+.cc-ratings-table-modal .cc-ratings-scope-toggle button.is-active {
+    background: #fff;
+    color: #222;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
 }
 
-.cc-ratings-table {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
+.cc-ratings-table-modal .cc-ratings-scope-toggle button[data-scope="direct"].is-active {
+    background: var(--cc-color-red);
+    color: #fff;
 }
 
-.cc-ratings-table th,
-.cc-ratings-table td {
-    border-bottom: 1px solid #f0f0f0;
-    padding: 10px 16px;
-    font-size: 12px;
-    vertical-align: top;
+.cc-ratings-table-modal .cc-ratings-scope-toggle button[data-scope="computed"].is-active {
+    background: #000;
+    color: #fff;
 }
 
-.cc-ratings-table th {
-    position: sticky;
-    top: 0;
-    background: #fafafa;
-    z-index: 1;
+.cc-ratings-table-modal .cc-ratings-scope-toggle .cc-ratings-scope-dev-btn {
+    font-style: italic;
 }
 
-.cc-ratings-table th button {
+.cc-ratings-table-modal .cc-ratings-scope-toggle [hidden] {
+    display: none;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-close {
     border: 0;
-    background: transparent;
-    font: inherit;
-    font-weight: 700;
-    color: #333;
+    border-radius: 6px;
+    background: none;
+    color: #666;
+    font-size: 24px;
+    line-height: 1;
+    width: 32px;
+    height: 32px;
     padding: 0;
-    cursor: pointer;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-close:hover {
+    background: #f1f1f1;
+    color: #222;
+}
+
+.cc-ratings-table-modal .cc-rt-btn {
     display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 11px;
+    border: 1px solid #d3d3d3;
+    border-radius: 6px;
+    background: #fff;
+    color: #222;
+    font-size: 13px;
+    font-weight: 400;
+    white-space: nowrap;
+}
+
+.cc-ratings-table-modal .cc-rt-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.cc-ratings-table-modal .cc-rt-btn.is-active {
+    border-color: var(--cc-color-red);
+    background: #fdf4f2;
+    color: var(--cc-color-red);
+    font-weight: 600;
+}
+
+.cc-ratings-table-modal .cc-rt-btn[aria-expanded="true"] {
+    border-color: var(--cc-color-red);
+    background: var(--cc-color-red);
+    color: #fff;
+}
+
+/* A tapped button would stay red on a touch screen. */
+@media (hover: hover) {
+    .cc-ratings-table-modal .cc-rt-btn:hover:enabled {
+        border-color: var(--cc-color-red);
+        background: var(--cc-color-red);
+        color: #fff;
+    }
+}
+
+.cc-ratings-table-modal .cc-rt-toolbar {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    gap: 8px;
+    padding: 10px 18px 6px;
+}
+
+.cc-ratings-table-modal .cc-rt-search {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+}
+
+.cc-ratings-table-modal .cc-rt-search-input {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid #d3d3d3;
+    border-right: 0;
+    border-radius: 6px 0 0 6px;
+    background: #fff;
+    color: #222;
+    font-size: 13px;
+}
+
+.cc-ratings-table-modal .cc-rt-search-input:focus {
+    border-color: #d3d3d3;
+    outline: 0;
+}
+
+/* The field and "Kde hledat" look like one control, so the focus frame goes round both. */
+.cc-ratings-table-modal .cc-rt-search:has(.cc-rt-search-input:focus) {
+    border-radius: 6px;
+    outline: 2px solid var(--cc-color-blue);
+    outline-offset: -1px;
+}
+
+.cc-ratings-table-modal .cc-rt-search .cc-rt-btn {
+    border-radius: 0 6px 6px 0;
+}
+
+.cc-ratings-table-modal .cc-rt-drop {
+    position: relative;
+}
+
+/* Fixed widths with room for a count, so nothing moves when a filter is set. */
+.cc-ratings-table-modal .cc-rt-drop[data-drop="fields"] {
+    flex: 0 0 122px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="types"] {
+    flex: 0 0 82px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="ratings"] {
+    flex: 0 0 134px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="reviews"] {
+    flex: 0 0 110px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="year"] {
+    flex: 0 0 104px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="date"] {
+    flex: 0 0 122px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop > .cc-rt-btn {
+    width: 100%;
+    justify-content: space-between;
+}
+
+.cc-ratings-table-modal .cc-rt-drop > .cc-rt-btn::after {
+    content: '▾';
+}
+
+.cc-ratings-table-modal .cc-rt-drop > .cc-rt-btn[aria-expanded="true"]::after {
+    content: '▴';
+}
+
+.cc-ratings-table-modal .cc-rt-menu {
+    position: absolute;
+    top: calc(100% + 5px);
+    right: 0;
+    min-width: 180px;
+    box-sizing: border-box;
+    overflow: auto;
+    padding: 7px;
+    border: 1px solid #cfcfcf;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.cc-ratings-table-modal .cc-rt-menu[hidden] {
+    display: none;
+}
+
+.cc-ratings-table-modal .cc-rt-menu label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 5px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.cc-ratings-table-modal .cc-rt-menu label:hover {
+    background: #f4f4f4;
+}
+
+.cc-ratings-table-modal .cc-rt-menu input[type="checkbox"] {
+    flex: 0 0 auto;
+    top: 0;
+    width: 14px;
+    height: 14px;
+    accent-color: var(--cc-color-red);
+}
+
+.cc-ratings-table-modal .cc-rt-menu i {
+    margin-left: auto;
+    padding-left: 12px;
+    color: #707070;
+    font-style: normal;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="ratings"] label span {
+    color: #b8321d;
+    letter-spacing: 1px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="ratings"] label:last-child span {
+    color: #000;
+    letter-spacing: 0;
+}
+
+.cc-ratings-table-modal .cc-rt-drop:is([data-drop="year"], [data-drop="date"]) .cc-rt-menu {
+    width: 320px;
+    padding: 13px;
+}
+
+.cc-ratings-table-modal .cc-rt-drop[data-drop="date"] .cc-rt-menu {
+    width: 380px;
+}
+
+.cc-ratings-table-modal .cc-rt-menu p {
+    margin: 9px 0 6px;
+    color: #666;
+    font-size: 12px;
+}
+
+.cc-ratings-table-modal .cc-rt-range {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.cc-ratings-table-modal .cc-rt-range > * {
+    flex: 1;
+}
+
+.cc-ratings-table-modal .cc-rt-range > span:not([class]) {
+    flex: none;
+}
+
+.cc-ratings-table-modal .cc-rt-range input {
+    width: 100%;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid #d3d3d3;
+    border-radius: 5px;
+    background: #fff;
+    color: #222;
+    font-size: 13px;
+}
+
+.cc-ratings-table-modal .cc-rt-range input:invalid:not(:focus) {
+    border-color: var(--cc-color-red);
+    background: #fdf4f2;
+}
+
+.cc-ratings-table-modal .cc-rt-date {
+    position: relative;
+}
+
+.cc-ratings-table-modal .cc-rt-date svg {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    color: #666;
+    pointer-events: none;
+}
+
+/* The browser's own date field would use the browser's date format, so only its calendar is used. */
+.cc-ratings-table-modal .cc-rt-date input[type="date"] {
+    position: absolute;
+    right: 0;
+    width: 32px;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.cc-ratings-table-modal .cc-rt-date input[type="date"]::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    cursor: pointer;
+}
+
+.cc-ratings-table-modal .cc-rt-quick {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 6px;
+}
+
+.cc-ratings-table-modal [data-drop="date"] .cc-rt-quick {
+    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+}
+
+.cc-ratings-table-modal .cc-rt-quick button {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: baseline;
+    padding: 3px 6px;
+    border: 1px solid #d3d3d3;
+    border-radius: 5px;
+    background: #fff;
+    color: #222;
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.cc-ratings-table-modal .cc-rt-quick button:hover {
+    border-color: #999;
+}
+
+.cc-ratings-table-modal .cc-rt-quick i {
+    padding-left: 6px;
+}
+
+.cc-ratings-table-modal .cc-rt-quick button.is-active,
+.cc-ratings-table-modal .cc-rt-quick button.is-active i {
+    border-color: var(--cc-color-red);
+    background: var(--cc-color-red);
+    color: #fff;
+}
+
+.cc-ratings-table-modal .cc-rt-status {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 48px;
+    padding: 0 18px 6px;
+}
+
+.cc-ratings-table-modal .cc-rt-chips {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
 }
 
-.cc-sort-indicator {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 12px;
-    font-size: 10px;
-    color: #8a8a8a;
+.cc-ratings-table-modal .cc-rt-chip {
+    padding: 2px 9px;
+    border: 0;
+    border-radius: 12px;
+    background: #efefef;
+    color: #222;
+    font-size: 12px;
+    font-weight: 400;
 }
 
-.cc-ratings-table th button.is-active .cc-sort-indicator {
+.cc-ratings-table-modal .cc-rt-chip:hover {
+    background: #e2e2e2;
+}
+
+.cc-ratings-table-modal .cc-rt-chip b {
+    margin-left: 7px;
     color: var(--cc-color-red);
 }
 
-.cc-ratings-table th:nth-child(1),
-.cc-ratings-table td:nth-child(1) {
-    width: 40%;
-}
-
-.cc-ratings-table th:nth-child(2),
-.cc-ratings-table td:nth-child(2) {
-    width: 18%;
-}
-
-.cc-ratings-table th:nth-child(3),
-.cc-ratings-table td:nth-child(3) {
-    width: 10%;
-}
-
-.cc-ratings-table th:nth-child(4),
-.cc-ratings-table td:nth-child(4) {
-    width: 12%;
-}
-
-.cc-ratings-table th:nth-child(5),
-.cc-ratings-table td:nth-child(5) {
-    width: 20%;
-}
-
-.cc-ratings-table-name-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 100%;
-    contain: layout paint;
-}
-
-.cc-ratings-table-name-link {
+.cc-ratings-table-modal .cc-rt-clear {
+    padding: 2px 4px;
+    border: 0;
+    background: none;
     color: var(--cc-color-blue);
-    text-decoration: none;
-    word-break: break-word;
-    font-size: 13px;
-    font-weight: 600;
-    flex: 1;
+    font-size: 12px;
+    font-weight: 400;
 }
 
-.cc-ratings-table-name-link:hover {
+.cc-ratings-table-modal .cc-rt-clear:hover {
     text-decoration: underline;
 }
 
-.cc-ratings-table-link-icon,
-.cc-ratings-table-details-btn {
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    border: 1px solid #cfcfcf;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: #fff;
-    text-decoration: none;
-    flex: 0 0 auto;
-    appearance: none;
-    -webkit-appearance: none;
-    padding: 0;
-    cursor: pointer;
-    color: #8a8a8a;
-    transition: color 0.15s, background-color 0.15s, border-color 0.15s;
-}
-
-.cc-ratings-table-link-icon:hover,
-.cc-ratings-table-details-btn:hover {
+.cc-ratings-table-modal .cc-rt-error {
     color: var(--cc-color-red);
-    border-color: #bcbcbc;
-    background: #f3f3f3;
+    font-weight: 600;
 }
 
-.cc-ratings-table-rating,
-.cc-ratings-table-date,
-.cc-ratings-table-year {
+.cc-ratings-table-modal .cc-rt-summary {
+    min-width: 176px;
+    color: #595959;
     white-space: nowrap;
 }
 
-.cc-ratings-table-type {
-    white-space: nowrap;
-    color: #444;
+.cc-ratings-table-modal .cc-rt-summary b {
+    color: #222;
 }
 
-.cc-ratings-table-rating {
-    letter-spacing: 0.2px;
-    font-size: 13px;
-    color: #b8321d;
+.cc-ratings-table-modal .cc-rt-histogram {
+    display: flex;
+    align-self: flex-start;
+    color: #707070;
+    font-size: 10px;
+    line-height: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram button {
+    position: relative;
+    flex: none;
+    width: 13px; /* not flex-basis: Firefox leaves it out of the width of the whole graph */
+    height: 48px;
+    padding-top: 12px;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram button:disabled {
+    cursor: default;
+}
+
+/* The count is wider than the bar, so only the pointed one is shown. */
+.cc-ratings-table-modal .cc-rt-histogram b {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #111;
+    font-size: 11px;
+    visibility: hidden;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram button:hover b {
+    visibility: visible;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram span {
+    display: flex;
+    align-items: flex-end;
+    height: 24px;
+    padding: 0 1px;
+    border-bottom: 1px solid #ddd;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram i {
+    width: 100%;
+    border-radius: 2px 2px 0 0;
+    background: #b8321d;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram button:first-child i {
+    background: #000;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram.is-filtered button:not(.is-active, :hover) i {
+    opacity: 0.3;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram small {
+    display: block;
+    height: 12px;
+    font-size: inherit;
+}
+
+.cc-ratings-table-modal .cc-rt-histogram .is-active small {
+    color: var(--cc-color-red);
     font-weight: 700;
 }
 
-.cc-ratings-table-rating.is-odpad {
+.cc-ratings-table-modal .cc-ratings-table-wrap {
+    flex: 1;
+    overflow: auto;
+    scrollbar-gutter: stable;
+}
+
+.cc-ratings-table-modal .cc-ratings-table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.cc-ratings-table-modal .cc-ratings-table th,
+.cc-ratings-table-modal .cc-ratings-table td {
+    box-sizing: border-box;
+    border-bottom: 1px solid #efefef;
+    padding: 6px 18px;
+    font-size: 13px;
+    text-align: left;
+    vertical-align: middle;
+}
+
+.cc-ratings-table-modal .cc-ratings-table th {
+    height: 31px;
+    padding-block: 0;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #f7f7f7;
+    box-shadow: inset 0 1px #e6e6e6, inset 0 -1px #e6e6e6;
+}
+
+.cc-ratings-table-modal .cc-ratings-table th button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #505050;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.cc-ratings-table-modal .cc-ratings-table th button:hover,
+.cc-ratings-table-modal .cc-ratings-table th button.is-active {
+    color: #111;
+}
+
+.cc-ratings-table-modal .cc-sort-indicator {
+    font-size: 10px;
+    color: #999;
+}
+
+.cc-ratings-table-modal .cc-ratings-table th button.is-active .cc-sort-indicator {
+    color: var(--cc-color-red);
+}
+
+.cc-ratings-table-modal .cc-ratings-table tbody tr:not(.is-empty):hover {
+    background: #fafafa;
+}
+
+.cc-ratings-table-modal .cc-ratings-table th:nth-child(1) {
+    width: 47%;
+}
+
+.cc-ratings-table-modal .cc-ratings-table th:nth-child(2) {
+    width: 17%;
+}
+
+.cc-ratings-table-modal .cc-ratings-table th:nth-child(3) {
+    width: 9%;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-name-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-name-link {
+    flex: 1;
+    color: var(--cc-color-blue);
+    font-weight: 600;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-name-link:hover {
+    text-decoration: underline;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-link-icon,
+.cc-ratings-table-modal .cc-ratings-table-review-btn,
+.cc-ratings-table-modal .cc-ratings-table-details-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    transition: none;
+    border: 1px solid #dcdcdc;
+    border-radius: 5px;
+    background: #fff;
+    color: #767676;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-link-icon:hover,
+.cc-ratings-table-modal .cc-ratings-table-review-btn:hover,
+.cc-ratings-table-modal .cc-ratings-table-details-btn:hover {
+    border-color: #999;
+    color: var(--cc-color-red);
+}
+
+.cc-ratings-table-modal .cc-ratings-table-type {
+    color: #595959;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-rating,
+.cc-ratings-table-modal .cc-ratings-table-date,
+.cc-ratings-table-modal .cc-ratings-table-year {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-rating {
+    color: #b8321d;
+    letter-spacing: 1px;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-rating span {
+    color: #dcdcdc;
+}
+
+.cc-ratings-table-modal .cc-ratings-table-rating.is-odpad {
     color: #000;
     font-weight: 700;
     letter-spacing: 0;
 }
 
-.cc-ratings-square {
-    width: 11px;
-    height: 11px;
-    border-radius: 2px;
-    flex: 0 0 11px;
-    margin-right: 2px;
+.cc-ratings-table-modal .cc-ratings-table-rating.is-computed {
+    color: #000;
 }
 
-.cc-ratings-square.is-1 {
+.cc-ratings-table-modal .cc-ratings-table-rating.is-unrated {
+    color: inherit;
+    letter-spacing: 0;
+}
+
+.cc-ratings-table-modal .cc-ratings-square {
+    flex: 0 0 11px;
+    height: 11px;
+    border-radius: 2px;
+}
+
+.cc-ratings-table-modal .cc-ratings-square.is-0 {
+    background: #333;
+}
+
+.cc-ratings-table-modal .cc-ratings-square.is-1 {
     background: #465982;
 }
 
-.cc-ratings-square.is-2 {
+.cc-ratings-table-modal .cc-ratings-square.is-2 {
     background: #5c6f96;
 }
 
-.cc-ratings-square.is-3 {
+.cc-ratings-table-modal .cc-ratings-square.is-3 {
     background: #9a3d2b;
 }
 
-.cc-ratings-square.is-4,
-.cc-ratings-square.is-5 {
+.cc-ratings-table-modal .cc-ratings-square.is-4,
+.cc-ratings-table-modal .cc-ratings-square.is-5 {
     background: #b8321d;
 }
 
-.cc-ratings-square.is-unknown {
+.cc-ratings-table-modal .cc-ratings-square.is-unknown {
     background: #9a9a9a;
 }
 
-.cc-ratings-table-empty {
-    text-align: center;
-    color: #7a7a7a;
-    padding: 18px 16px;
+.cc-ratings-table-modal .cc-ratings-square.is-computed {
+    background: #000;
+}
+
+/* Left-aligned, so the text is in view on a phone too. */
+.cc-ratings-table-modal .cc-ratings-table .cc-ratings-table-empty {
+    padding: 18px;
+    border: 0;
+    color: #666;
 }
 
 body.cc-ratings-modal-open {
@@ -1821,7 +2370,9 @@ body.cc-ratings-modal-open {
     cursor: pointer;
 }
 
-.cc-rating-detail-close:hover {
+/* The windows focus this button on opening; ČSFD would paint a focused button red. */
+.cc-rating-detail-close:is(:hover, :focus),
+.cc-ratings-check-close:is(:hover, :focus) {
     color: #222;
     background: #f1f1f1;
 }
@@ -1872,7 +2423,7 @@ body.cc-menu-open .box-video {
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 10002;
+    z-index: 10030; /* over the pinned settings menu */
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -1916,12 +2467,6 @@ body.cc-menu-open .box-video {
     color: #666;
 }
 
-.cc-sync-help {
-    margin: 0 0 10px;
-    font-size: 12px;
-    color: #444;
-}
-
 .cc-sync-toggle-row {
     display: inline-flex;
     align-items: center;
@@ -1951,12 +2496,6 @@ body.cc-menu-open .box-video {
     justify-content: flex-end;
     gap: 8px;
     margin-top: 12px;
-}
-
-.cc-sync-note {
-    margin-top: 8px;
-    font-size: 11px;
-    color: #666;
 }
 
 /* Local Storage Modal */
@@ -2029,6 +2568,7 @@ body.cc-menu-open .box-video {
 
 .cc-lc-toolbar .cc-ratings-table-search {
     flex: 1;
+    min-width: 0;
 }
 
 .cc-lc-key small {
@@ -2220,8 +2760,149 @@ body.cc-menu-open .box-video {
     letter-spacing: 0.03em;
 }
 
+.cc-detail-group-title span {
+    float: right;
+    color: #666;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
 .cc-detail-group-body {
     padding: 0 12px;
+}
+
+/* A formatted review: in the detail and in the card over the ratings table. */
+.cc-review-text {
+    padding: 10px 0 12px;
+    color: #222;
+    font-size: 13px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.cc-rt-review-card {
+    position: fixed;
+    z-index: 4; /* over the toolbar */
+    box-sizing: border-box;
+    width: min(440px, calc(100vw - 12px));
+    padding: 0 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain; /* the page must not scroll at the end of the review, it closes the card */
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    /* The shadow at the bottom is covered once the end of the text is reached */
+    background:
+        linear-gradient(#fff, #fff) bottom / 100% 24px no-repeat local,
+        linear-gradient(to top, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0)) bottom / 100% 14px no-repeat scroll,
+        #fff;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+}
+
+.cc-rt-review-card.is-on-page {
+    z-index: 10029; /* under our windows */
+    text-align: left;
+}
+
+.dark-mode .cc-rt-review-card.is-on-page {
+    border-color: #46484f;
+    background:
+        linear-gradient(#24262c, #24262c) bottom / 100% 24px no-repeat local,
+        linear-gradient(to top, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0)) bottom / 100% 14px no-repeat scroll,
+        #24262c;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+}
+
+.dark-mode .is-on-page .cc-rt-review-head {
+    border-color: #46484f;
+    background: #24262c;
+    color: #a0a0a0;
+}
+
+.dark-mode .is-on-page .cc-rt-review-head strong {
+    color: #fff;
+}
+
+.dark-mode .is-on-page .cc-rt-review-rating,
+.dark-mode .is-on-page .cc-rt-review-head a:hover {
+    color: #e64646;
+}
+
+.dark-mode .is-on-page .cc-rt-review-rating.is-dark {
+    color: #c4c4c4;
+}
+
+.dark-mode .is-on-page .cc-rt-review-rating span {
+    color: #5a5c63;
+}
+
+.dark-mode .is-on-page .cc-review-text {
+    color: #d0d0d0;
+}
+
+.cc-rt-review-card[hidden] {
+    display: none;
+}
+
+.cc-rt-review-head {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 3px 10px;
+    padding: 10px 0 8px;
+    border-bottom: 1px solid #ececec;
+    background: #fff;
+    color: #666;
+    font-size: 12px;
+}
+
+.cc-rt-review-head strong {
+    margin-right: 4px;
+    color: #222;
+    font-size: 13px;
+}
+
+/* .cc-rt-review-card makes it stronger than the links of ČSFD */
+.cc-rt-review-card .cc-rt-review-head a {
+    color: inherit;
+}
+
+.cc-rt-review-card .cc-rt-review-head a:hover {
+    color: #b8321d;
+}
+
+.cc-rt-review-card .cc-rt-review-head .cc-rt-review-edit {
+    display: inline-flex;
+    margin: -6px -8px -6px 0;
+    padding: 6px 8px;
+    vertical-align: middle;
+}
+
+/* Where a click on the icon leads, below the header of ČSFD */
+article.my-review {
+    scroll-margin-top: 90px;
+}
+
+/* A long name wraps; the date goes below only when almost nothing would be left for the name */
+.cc-rt-review-film {
+    flex: 1 1 120px;
+}
+
+.cc-rt-review-rating {
+    white-space: nowrap;
+    color: #b8321d;
+    letter-spacing: 1px;
+}
+
+.cc-rt-review-rating.is-dark {
+    color: #000;
+    letter-spacing: 0;
+}
+
+.cc-rt-review-rating span {
+    color: #dcdcdc;
 }
 
 .cc-detail-group-body .cc-rating-detail-row:last-child {
@@ -2429,94 +3110,9 @@ body.cc-menu-open .box-video {
     border-left: 1px solid rgba(255, 255, 255, 0.25);
 }
 
-/* =========================================================
-    11. RATINGS TABLE SPECIFIC
-    ========================================================= */
-/* Center Toolbar Elements & Scope Toggle */
-.cc-ratings-table-toolbar {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 12px;
-}
-
-.cc-ratings-table-toolbar .cc-ratings-table-search {
-    flex: 1 1 200px;
-    max-width: 300px;
-    margin: 0 !important;
-}
-
-.cc-toolbar-right {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 10px;
-    flex: 1 1 200px;
-}
-
-/* Modern 3-Button Segmented Control centered in Header */
-.cc-ratings-scope-toggle {
-    display: flex;
-    background: #eef0f2;
-    border-radius: 8px;
-    padding: 4px;
-    gap: 2px;
-    margin: 0 auto;
-}
-
-.cc-ratings-scope-toggle button {
-    border: none;
-    background: transparent;
-    padding: 6px 16px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #666;
-    border-radius: 6px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.cc-ratings-scope-toggle button:hover {
-    color: #111;
-}
-
-.cc-ratings-scope-toggle button.is-active[data-scope="all"] {
-    background: #fff;
-    color: #222;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
-}
-
-.cc-ratings-scope-toggle button.is-active[data-scope="direct"] {
-    background: var(--cc-color-red);
-    color: #fff;
-    box-shadow: 0 2px 6px rgba(170, 44, 22, 0.3);
-}
-
-.cc-ratings-scope-toggle button.is-active[data-scope="computed"] {
-    background: #000;
-    color: #fff;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-}
-
-/* Computed Table Stars & Squares should be strictly black */
-.cc-ratings-table-rating.is-computed {
-    color: #000 !important;
-}
-
-.cc-ratings-square.is-computed {
-    background: #000 !important;
-}
-
 /* =========================================
    UTILITY CLASSES
    ========================================= */
-.cc-grow {
-    flex-grow: 1;
-}
-
 .cc-ml-auto {
     margin-left: auto;
 }
@@ -2534,6 +3130,81 @@ body.cc-menu-open .box-video {
     line-height: 1;
 }
 
+.cc-review-icon {
+    display: inline-flex;
+    margin-left: 4px;
+    color: #555;
+    cursor: pointer;
+    transform: translateY(0); /* the area for a finger is placed in it */
+}
+
+/* Ratings drawn by ČSFD: beside the stars, which must stay in line with those of other films */
+.star-rating:has(> .cc-review-icon.is-beside) {
+    position: relative;
+}
+
+.star-rating>.cc-review-icon.is-beside {
+    position: absolute;
+    top: 50%;
+    left: 100%;
+    transform: translateY(calc(-50% - 1px));
+}
+
+/* The light filling makes the small bubble easier to notice */
+.cc-review-icon path {
+    fill: rgba(186, 3, 5, 0.16);
+}
+
+.cc-review-icon:hover {
+    color: #ba0305;
+}
+
+td.star-rating-only {
+    white-space: nowrap;
+}
+
+.cc-review-icon:first-child {
+    margin-left: 0;
+}
+
+.dark-mode .cc-review-icon {
+    color: #aaa;
+}
+
+.dark-mode .cc-review-icon path {
+    fill: rgba(230, 70, 70, 0.35);
+}
+
+.dark-mode .cc-review-icon:hover {
+    color: #e64646;
+}
+
+/* Over the pictures of the trailers */
+.video-slider .cc-review-icon {
+    color: #ddd;
+}
+
+.video-slider .cc-review-icon path {
+    fill: rgba(186, 3, 5, 0.45);
+}
+
+/* A larger area for a finger; the icon itself stays small */
+@media (pointer: coarse) {
+    .cc-review-icon::after {
+        content: "";
+        position: absolute;
+        top: -9px;
+        right: -9px;
+        bottom: -9px;
+        left: -4px;
+    }
+
+    .cc-own-rating-inline .cc-review-icon::after {
+        top: -4px;
+        bottom: -4px;
+    }
+}
+
 .cc-own-rating-inline {
     display: inline;
     white-space: nowrap;
@@ -2546,8 +3217,9 @@ body.cc-menu-open .box-video {
 /* Ratings in other people /film review comments should be displayed differently */
 span.comment .cc-own-rating,
 .cc-own-rating-foreign-profile {
-    border: 1px solid rgb(53, 52, 52, 0.5);
-    border-radius: 6px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.065) padding-box;
     box-sizing: border-box;
     padding: 0px 5px;
     margin-right: 3px;
@@ -2583,6 +3255,11 @@ article.article-forum .article-content.article-content-icons li .cc-own-rating-f
     margin-top: -3px;
 }
 
+.dark-mode span.comment .cc-own-rating,
+.dark-mode .cc-own-rating-foreign-profile {
+    background-color: rgba(255, 255, 255, 0.11);
+}
+
 div.plot-preview .cc-own-rating,
 div.plot-full .cc-own-rating {
     margin-top: -4px;
@@ -2608,28 +3285,20 @@ h3.film-title-inline .cc-own-rating {
     margin-top: -10px;
 }
 
-/* Tables & Cells */
-.cc-ratings-table-export {
-    margin-left: auto;
-    cursor: pointer;
-    text-align: center;
-    /* mimic cc-load-ratings-btn but a touch smaller */
-    font-size: 11px;
-    padding: 5px 7px;
+/* Creator page gallery: smaller title line */
+.box-photo-film h3.film-title-inline .cc-own-rating {
+    margin-top: -2px;
 }
 
+/* Tables & Cells */
 .cc-my-rating-col,
 .cc-my-rating-cell {
     width: 64px;
-    text-align: center;
+    text-align: left;
 }
 
 .cc-my-rating-cell {
     white-space: nowrap;
-}
-
-.cc-my-rating-cell .cc-own-rating {
-    margin-left: 0;
 }
 
 .cc-compare-ratings-table {
@@ -2657,6 +3326,7 @@ h3.film-title-inline .cc-own-rating {
 }
 
 .cc-gallery-size-host:hover .cc-gallery-size-links,
+.cc-gallery-size-host:focus-within .cc-gallery-size-links,
 .cc-gallery-size-links:hover,
 .cc-gallery-size-links.is-visible {
     display: flex;
@@ -2737,6 +3407,7 @@ h3.film-title-inline .cc-own-rating {
 }
 
 .cc-hover-preview.is-visible {
+    pointer-events: auto;
     opacity: 1;
     transform: translateY(0);
 }
@@ -2781,22 +3452,23 @@ h3.film-title-inline .cc-own-rating {
     }
 }
 
-.cc-hover-preview.is-frozen {
-    pointer-events: auto;
-}
-
+/* A pinned card is dragged by its top bar; its texts can be selected */
 .cc-hover-preview.is-frozen .cc-hover-preview-top,
-.cc-hover-preview.is-frozen .cc-hover-preview-title {
+.cc-hover-preview.is-frozen .cc-hover-preview-card:not(:has(.cc-hover-preview-top)) > .cc-hover-preview-title {
     cursor: grab;
+    user-select: none;
 }
 
-.cc-hover-preview-close {
+.cc-hover-preview-corner-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     position: absolute;
     top: -8px;
     left: -8px;
     z-index: 2;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     padding: 0;
     border: 1px solid rgba(128, 128, 128, 0.45);
     border-radius: 50%;
@@ -2809,7 +3481,12 @@ h3.film-title-inline .cc-own-rating {
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
-.cc-hover-preview-close:hover {
+.cc-hover-preview-corner-btn:focus {
+    background: #fff;
+    color: #555;
+}
+
+.cc-hover-preview-corner-btn:hover {
     background: #ba0305;
     border-color: #ba0305;
     color: #fff;
@@ -2836,7 +3513,7 @@ h3.film-title-inline .cc-own-rating {
 }
 
 .cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-top,
-.cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-title {
+.cc-hover-preview.is-frozen.is-dragging .cc-hover-preview-card:not(:has(.cc-hover-preview-top)) > .cc-hover-preview-title {
     cursor: grabbing;
 }
 
@@ -2848,23 +3525,6 @@ h3.film-title-inline .cc-own-rating {
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
     overflow: hidden;
     position: relative;
-}
-
-.cc-hover-preview.is-stack-leader .cc-hover-preview-card {
-    border-color: rgba(186, 3, 5, 0.55);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24), 0 0 0 2px rgba(186, 3, 5, 0.16);
-}
-
-.cc-hover-preview.is-stack-leader .cc-hover-preview-card::after {
-    content: '';
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #ba0305;
-    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.88);
 }
 
 .cc-hover-preview-card.is-film {
@@ -3011,6 +3671,39 @@ h3.film-title-inline .cc-own-rating {
 
 .cc-hover-preview-line.is-small {
     font-size: 10px;
+}
+
+/* Quick links under a film */
+.cc-hover-preview-links {
+    display: flex;
+    justify-content: space-around;
+    margin-top: 7px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.cc-hover-preview-links a {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    color: #777;
+}
+
+.cc-hover-preview-links span {
+    font-size: 10px;
+    line-height: 16px;
+    color: #999;
+}
+
+.cc-hover-preview-links a:hover span {
+    color: inherit;
+}
+
+.cc-hover-preview-links a:hover {
+    background: rgba(0, 0, 0, 0.05);
+    color: #ba0305;
 }
 
 .cc-hover-preview-review-header {
@@ -3367,9 +4060,31 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
     background-color: #8b0204;
 }
 
+.cc-hide-panel-btn:focus-visible,
+.cc-hide-video-btn:focus-visible {
+    opacity: 1;
+    outline: 2px solid #000;
+    outline-offset: 2px;
+}
+
+/* No mouse to reveal them with */
+@media (hover: none) {
+    .cc-hide-panel-btn,
+    .cc-hide-video-btn {
+        opacity: 1;
+    }
+
+    .cc-hide-panel-btn {
+        margin-left: 6px;
+        padding: 3px 5px;
+    }
+}
+
 .box-header:hover .cc-hide-panel-btn,
 .updated-box-header:hover .cc-hide-panel-btn,
+.cc-home-side:hover .cc-hide-panel-btn,
 .updated-box-homepage-video:hover .cc-hide-video-btn,
+.cc-home-banner:hover .cc-hide-video-btn,
 .updated-box-banner:hover .cc-hide-panel-btn,
 .updated-box-banner-mobile:hover .cc-hide-panel-btn {
     opacity: 1;
@@ -3379,6 +4094,38 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
     margin-left: 12px;
     vertical-align: middle;
     transform: translateY(-2px);
+}
+
+.cc-hide-panel-btn.cc-home-edit-btn {
+    margin-left: 5px;
+}
+
+/* Narrow red header beside the trailers */
+.row-fixheight-first>.column-30 h2 {
+    white-space: nowrap;
+}
+
+.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn {
+    margin-left: 6px;
+    padding: 3px 5px;
+    background-color: rgba(0, 0, 0, 0.3);
+}
+
+.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn.cc-home-edit-btn {
+    margin-left: 3px;
+}
+
+.row-fixheight-first>.column-30 h2 .cc-hide-panel-btn:hover {
+    background-color: rgba(0, 0, 0, 0.55);
+}
+
+.cc-hide-video-btn.cc-home-edit-btn {
+    left: 120px;
+}
+
+.cc-home-edit .cc-hide-panel-btn,
+.cc-home-edit .cc-hide-video-btn {
+    display: none;
 }
 
 .cc-hide-video-btn {
@@ -3401,6 +4148,566 @@ nav.tab-nav.cc-show-all-tabs .tab-nav-list .tab-link {
 .updated-box--homepage-csfd-cinema .cc-hide-panel-btn {
     transform: translateY(0);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+
+/* Homepage with hidden or moved panels: see home-layout.js */
+.cc-home-grid {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    margin-left: -8px;
+    margin-right: -8px;
+}
+
+.cc-home-grid::before,
+.cc-home-grid::after,
+.cc-home-grid>.row::before,
+.cc-home-grid>.row::after {
+    display: none;
+}
+
+.cc-home-grid>.row,
+.cc-home-grid>.updated-box-group,
+.main-homepage.cc-home-grid>.row-fixheight-first>.column-30 {
+    display: contents;
+}
+
+.cc-home-grid>*,
+.cc-home-grid>.row>*,
+.cc-home-grid>.updated-box-group>* {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.main-homepage.cc-home-grid>.row>.column {
+    float: none;
+    width: auto;
+    margin-bottom: 16px;
+}
+
+.main-homepage.cc-home-grid>.row>.column-half {
+    grid-column: span 5;
+}
+
+.main-homepage.cc-home-grid>.row:not(.row-fixheight-first)>.column>.updated-box:first-child {
+    min-height: 100%;
+    margin-bottom: 0;
+}
+
+.main-homepage.cc-home-grid>.updated-box-group>.updated-box {
+    margin: 0 8px 16px;
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.main-homepage.cc-home-grid .hp-image-box {
+    margin-bottom: 0;
+}
+
+.main-homepage.cc-home-grid .cc-home-side {
+    min-width: 0;
+    margin: 0 8px 16px !important;
+}
+
+/* Edit mode: every panel equally high (EDIT_ROW_PX in home-layout.js), under a header of our own */
+.cc-home-edit .cc-home-unit {
+    position: relative;
+    height: 150px !important;
+    min-height: 0 !important;
+    overflow: hidden;
+}
+
+.cc-home-edit .cc-home-unit[data-cc-rows='2'] {
+    height: 316px !important;
+}
+
+.cc-home-edit .cc-home-unit .updated-box-header,
+.cc-home-ghost .updated-box-header {
+    visibility: hidden;
+}
+
+.cc-home-edit .cc-home-unnamed {
+    display: none !important;
+}
+
+.cc-home-edit {
+    padding-bottom: 130px;
+}
+
+.cc-home-cover {
+    position: absolute;
+    top: 0;
+    right: 8px;
+    bottom: 0;
+    left: 8px;
+    z-index: 20;
+    border: 1px solid #c4c4c4;
+    border-radius: 8px;
+    overflow: hidden;
+    cursor: grab;
+    user-select: none;
+    box-sizing: border-box;
+}
+
+.updated-box-group>.cc-home-unit>.cc-home-cover,
+.cc-home-side>.cc-home-cover,
+.cc-home-ghost>.cc-home-cover {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+}
+
+.cc-home-cover-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    padding: 0 6px;
+    background: #ebebeb;
+    color: #1a1a1a;
+    font-size: 15px;
+    font-weight: 600;
+    box-sizing: border-box;
+}
+
+.cc-home-cover-header span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dark-mode .cc-home-cover {
+    border-color: #555;
+}
+
+.dark-mode .cc-home-cover-header {
+    background: #2b2b2b;
+    color: #e0e0e0;
+}
+
+.cc-home-cover button {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: #555;
+    cursor: pointer;
+}
+
+.dark-mode .cc-home-cover button {
+    color: #bbb;
+}
+
+.cc-home-cover button:hover,
+.cc-home-cover button:focus,
+.dark-mode .cc-home-cover button:hover,
+.dark-mode .cc-home-cover button:focus {
+    background: none;
+    color: #ba0305;
+}
+
+.cc-home-cover button:focus-visible,
+.cc-home-width:focus-visible,
+.cc-home-edit-bar button:focus-visible {
+    outline: 2px solid #ba0305;
+    outline-offset: 1px;
+}
+
+.cc-home-cover .cc-home-handle {
+    cursor: grab;
+    touch-action: none;
+}
+
+/* The place where the dragged panel will land */
+.cc-home-edit .cc-home-unit.is-slot>* {
+    opacity: 0 !important;
+}
+
+.cc-home-edit .cc-home-unit.is-slot {
+    border-color: transparent;
+    background: none;
+}
+
+.cc-home-edit .cc-home-unit.is-slot::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 8px;
+    bottom: 0;
+    left: 8px;
+    display: block;
+    border: 2px dashed #ba0305;
+    border-radius: 8px;
+    background: rgba(186, 3, 5, 0.07);
+    pointer-events: none;
+    box-sizing: border-box;
+}
+
+.cc-home-edit .updated-box-group>.cc-home-unit.is-slot::after,
+.cc-home-edit .cc-home-side.is-slot::after {
+    right: 0;
+    left: 0;
+}
+
+.cc-home-ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 10060;
+    border-radius: 8px;
+    background: #f7f7f7;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    opacity: 0.95;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.dark-mode .cc-home-ghost {
+    background: #212121;
+}
+
+.cc-home-ghost .cc-home-handle {
+    color: #ba0305;
+}
+
+.cc-home-width {
+    position: absolute;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #555;
+    cursor: ew-resize;
+    touch-action: none;
+    transform: translateX(-50%);
+}
+
+.cc-home-width.is-wide {
+    transform: translateX(-100%);
+}
+
+.cc-home-width::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    margin-left: -1px;
+    background: currentColor;
+    opacity: 0.45;
+}
+
+.cc-home-width svg {
+    position: relative;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 4px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    background: #fff;
+}
+
+.dark-mode .cc-home-width {
+    color: #bbb;
+}
+
+.dark-mode .cc-home-width svg {
+    background: #2b2b2b;
+}
+
+.cc-home-width:hover,
+.cc-home-width:focus,
+.dark-mode .cc-home-width:hover,
+.dark-mode .cc-home-width:focus {
+    background: none;
+    color: #ba0305;
+}
+
+.cc-home-edit-bar {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    z-index: 10005;
+    max-width: min(900px, calc(100vw - 16px));
+    padding: 9px 14px;
+    border-radius: 16px;
+    background: #333;
+    color: #fff;
+    font-size: 13px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    transform: translateX(-50%);
+    box-sizing: border-box;
+}
+
+.cc-home-edit-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+}
+
+.cc-home-drawer {
+    margin-bottom: 10px;
+}
+
+.cc-home-drawer[hidden],
+.cc-home-drawer.is-collapsed .cc-home-cards {
+    display: none;
+}
+
+/* With cards the bar takes the whole width of the window */
+.cc-home-has-drawer .cc-home-edit-bar {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    max-width: none;
+    border-radius: 0;
+    transform: none;
+}
+
+.cc-home-has-drawer.cc-home-edit {
+    padding-bottom: 260px;
+}
+
+.cc-home-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.cc-home-cards {
+    display: flex;
+    gap: 12px;
+    margin-top: 8px;
+    padding-bottom: 6px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #888 transparent;
+}
+
+.cc-home-card {
+    position: relative;
+    flex: none;
+    width: 232px;
+    height: 128px;
+    border-radius: 8px;
+    background: #f7f7f7;
+    color: #1a1a1a;
+    overflow: hidden;
+    user-select: none;
+}
+
+.cc-home-card.is-draggable {
+    cursor: grab;
+}
+
+.cc-home-card.is-lifted {
+    opacity: 0.35;
+}
+
+.cc-home-card-header {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 4px 0 10px;
+    background: #ebebeb;
+    font-weight: 600;
+    box-sizing: border-box;
+}
+
+.cc-home-card-header span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cc-home-banner {
+    position: relative;
+}
+
+.cc-home-zoom {
+    position: fixed;
+    z-index: 10060;
+    border-radius: 8px;
+    background: #f7f7f7;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.cc-home-zoom>* {
+    transform-origin: 0 0;
+}
+
+.dark-mode .cc-home-zoom {
+    background: #212121;
+}
+
+.cc-home-card-content {
+    transform-origin: 0 0;
+    pointer-events: none;
+}
+
+.cc-home-card-content.is-empty {
+    padding: 50px 10px 0;
+    color: #777;
+    font-size: 12px;
+}
+
+.dark-mode .cc-home-card {
+    background: #212121;
+    color: #e0e0e0;
+}
+
+.dark-mode .cc-home-card-header {
+    background: #2b2b2b;
+}
+
+.cc-home-edit-bar button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 14px;
+    background: none;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 26px;
+    text-transform: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.cc-home-edit-bar button svg {
+    width: 16px;
+    height: 16px;
+}
+
+.cc-home-edit-bar .cc-home-drawer-header button {
+    padding: 0 4px;
+    border-color: transparent;
+}
+
+.cc-home-drawer.is-collapsed [data-cc-home-collapse] svg {
+    transform: rotate(180deg);
+}
+
+.cc-home-edit-bar button:hover,
+.cc-home-edit-bar button:focus {
+    border-color: #fff;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+}
+
+.cc-home-edit-bar .cc-home-card button {
+    width: 30px;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    color: #ba0305;
+}
+
+.cc-home-edit-bar .cc-home-card button svg {
+    width: 20px;
+    height: 20px;
+}
+
+.cc-home-edit-bar .cc-home-card .cc-home-card-zoom {
+    color: #666;
+    cursor: zoom-in;
+}
+
+.dark-mode .cc-home-edit-bar .cc-home-card .cc-home-card-zoom {
+    color: #bbb;
+}
+
+.cc-home-edit-bar .cc-home-card .cc-home-card-zoom:hover {
+    color: #ba0305;
+}
+
+.cc-home-edit-bar button.is-primary {
+    border-color: #ba0305;
+    background: #ba0305;
+}
+
+.cc-home-edit-bar button.is-primary:hover {
+    background: #8b0204;
+}
+
+.cc-home-edit-bar button:disabled {
+    background: none;
+    border-color: rgba(255, 255, 255, 0.45);
+    opacity: 0.4;
+    cursor: default;
+}
+
+.cc-home-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+@media screen and (max-width: 750px) {
+    .main-homepage.cc-home-grid {
+        margin-left: -4px;
+        margin-right: -4px;
+        padding-left: 0;
+        padding-right: 0;
+    }
+
+    .main-homepage.cc-home-grid>.row>.column-half {
+        grid-column: 1 / -1;
+    }
+
+    .main-homepage.cc-home-grid>.updated-box {
+        margin-left: 8px;
+        margin-right: 8px;
+    }
+
+    /* ČSFD's sticky header */
+    .cc-home-edit .main-homepage {
+        scroll-margin-top: 90px;
+    }
+
+    .cc-home-cover button {
+        width: 44px;
+        height: 44px;
+    }
+
+    .cc-home-edit-hint {
+        display: none;
+    }
 }
 
 /* Hide the 'Skrýt' buttons when the feature is disabled in settings */
@@ -3428,14 +4735,9 @@ body:not(.cc-panels-feature-enabled) .cc-hide-video-btn {
 
 /* https://www.csfd.cz/televize/ */
 /* Fix vertical alignment for stars in TV Tips and other ellipsis headers */
+/* These titles are flex lines, so centre the rating on the title text */
 .film-title-ellipsis .cc-own-rating,
 .film-title-ellipsis .cc-own-rating-foreign-profile {
-    margin-top: -5px;
-}
-
-/* Favorites activity ("X ohodnotila ..."): the title row is a flex line, so centre the rating box on the title text */
-.article-content>h3.film-title-ellipsis .cc-own-rating,
-.article-content>h3.film-title-ellipsis .cc-own-rating-foreign-profile {
     margin-top: 0;
     align-self: center;
 }
@@ -3446,8 +4748,85 @@ header.article-header>h3>span.cc-own-rating-foreign-profile {
     margin-left: 15px;
 }
 
-.cc-compare-ratings-table .cc-own-rating-foreign-profile {
-    margin-top: -4px;
+/* The table has fixed columns, the icon and the count need their place in the first row already */
+.cc-compare-ratings-table:has(.cc-my-rating-cell :is(.cc-review-icon, .cc-own-rating-computed-count)) .cc-my-rating-cell.star-rating-only {
+    width: 88px;
+}
+
+/* Right beside another user's rating (tables, headers of their reviews): the pill is only drawn behind
+   the stars and takes no space, so our stars stay in line with ČSFD's stars */
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile {
+    display: inline-block;
+    position: relative;
+    isolation: isolate;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow: visible;
+    line-height: inherit;
+    vertical-align: baseline;
+    transform: none;
+}
+
+/* One half of the gap on each side: where the line breaks, the pill starts at its very left */
+h3.film-title-inline .film-title-info .cc-own-rating-foreign-profile {
+    margin-left: 7px;
+}
+
+h3.film-title-inline .film-title-info>:has(+ .cc-own-rating-foreign-profile) {
+    margin-right: 7px;
+}
+
+/* The icon is centred on the pill and does not move the stars either */
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:has(> .cc-review-icon) {
+    padding-right: 17px;
+}
+
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile>.cc-review-icon {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
+}
+
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-computed-count {
+    position: static;
+    margin: 0;
+    line-height: calc(var(--font-size-default) * 1.5);
+    vertical-align: top;
+}
+
+/* On a phone there is no room for both */
+@media (max-width: 480px) {
+    .cc-my-rating-cell .cc-own-rating-foreign-profile:has(> .cc-review-icon) .cc-own-rating-computed-count {
+        display: none;
+    }
+}
+
+/* A review without a rating: keeps the height of a line */
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:not(.star-rating)::after {
+    content: "\200b";
+}
+
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 50% -7px auto;
+    height: 18px;
+    transform: translateY(-50%);
+    border-radius: 9px;
+    background: rgba(0, 0, 0, 0.065);
+}
+
+.dark-mode :is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile {
+    background: none;
+}
+
+.dark-mode :is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile::before {
+    background: rgba(255, 255, 255, 0.11);
 }
 
 /* =========================================
@@ -3538,6 +4917,28 @@ body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-li
     text-overflow: ellipsis !important;
 }
 
+/* Narrow screens: a single line would cut every name, so let the tabs take more lines */
+@media (max-width: 650px) {
+    body.cc-show-all-tabs-enabled .creator nav.tab-nav,
+    body.cc-show-all-tabs-enabled .creator-about nav.tab-nav,
+    body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav {
+        height: auto !important;
+    }
+
+    body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list,
+    body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list,
+    body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list {
+        flex-wrap: wrap !important;
+        height: auto !important;
+    }
+
+    body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-list .tab-nav-item,
+    body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-list .tab-nav-item,
+    body.cc-show-all-tabs-enabled .creator-profile nav.tab-nav .tab-nav-list .tab-nav-item {
+        flex: 1 0 auto !important;
+    }
+}
+
 /* 5. Hide "more" button and menu */
 body.cc-show-all-tabs-enabled .creator nav.tab-nav .tab-nav-more,
 body.cc-show-all-tabs-enabled .creator-about nav.tab-nav .tab-nav-more,
@@ -3609,11 +5010,18 @@ body.cc-revert-star-style section.others-rating .star-rating .stars .star-half {
     color: #2e9e5b;
 }
 
-.cc-review-draft-banner {
+.cc-review-draft-banner-row {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 8px 10px;
+}
+
+.cc-review-draft-banner-row + .cc-review-draft-banner-row {
+    margin-top: 8px;
+}
+
+.cc-review-draft-banner {
     margin: 0 0 10px 0;
     padding: 10px 12px;
     border: 1px solid #e3d4a8;
@@ -3666,8 +5074,10 @@ body.cc-revert-star-style section.others-rating .star-rating .stars .star-half {
         color 0.15s ease;
 }
 
-.cc-review-draft-btn:hover {
+.cc-review-draft-btn:hover,
+.cc-review-draft-btn:focus {
     background: #f3ead0;
+    color: #4a4334;
 }
 
 .cc-review-draft-btn-primary {
@@ -3677,8 +5087,10 @@ body.cc-revert-star-style section.others-rating .star-rating .stars .star-half {
     font-weight: 600;
 }
 
-.cc-review-draft-btn-primary:hover {
+.cc-review-draft-btn-primary:hover,
+.cc-review-draft-btn-primary:focus {
     background: #c89b3c;
+    color: #3a3320;
 }
 
 .cc-review-draft-btn-ghost {
@@ -3687,7 +5099,8 @@ body.cc-revert-star-style section.others-rating .star-rating .stars .star-half {
     color: #8a8a8a;
 }
 
-.cc-review-draft-btn-ghost:hover {
+.cc-review-draft-btn-ghost:hover,
+.cc-review-draft-btn-ghost:focus {
     background: rgba(0, 0, 0, 0.06);
     color: #6a6a6a;
 }
@@ -3706,6 +5119,73 @@ body.cc-hide-film-action-fanclub #snippet--actionLinkFanclub,
 body.cc-hide-film-action-lists .action-panel-item:has(> a[href*="modal=filmList"]),
 body.cc-hide-film-action-collection #snippet--actionLinkCollection {
     display: none !important;
+}
+
+/* Hide this reviewer (hidden-reviewers.js) */
+.cc-hide-reviewer-btn {
+    display: inline-flex;
+    align-items: center;
+    height: auto;
+    margin-left: 6px;
+    padding: 2px;
+    border: 0;
+    background: none;
+    color: #999;
+    line-height: 1;
+    vertical-align: middle;
+    cursor: pointer;
+    opacity: 0;
+}
+
+.article-header-review:hover .cc-hide-reviewer-btn,
+.cc-hide-reviewer-btn:focus-visible {
+    opacity: 1;
+}
+
+.cc-hide-reviewer-btn:hover,
+.cc-hide-reviewer-btn:focus {
+    background: none;
+    color: var(--cc-color-red);
+}
+
+.cc-hide-reviewer-btn:focus-visible {
+    outline: 2px solid var(--cc-color-red);
+}
+
+@media (hover: none) {
+    .cc-hide-reviewer-btn {
+        opacity: 1;
+        padding: 6px;
+    }
+}
+
+/* Favourites' average and rating date in the mobile layout */
+.cc-mobile-rating-note {
+    clear: both;
+    padding: 6px 8px;
+    text-align: center;
+    font-size: 12px;
+    color: #777;
+}
+
+/* Profile without an ad (profile-layout.js) */
+.cc-no-ad {
+    min-height: 0 !important; /* kept by ČSFD for the ad */
+}
+
+/* .cc-profile-no-ad is on <html> before the page is drawn, the other classes come later. */
+.cc-profile-no-ad :is(.user-tab-rating > .row > .column-20, .last-ratings > .row > .column-300),
+.cc-no-ad > .cc-ad-column {
+    display: none !important;
+}
+
+.cc-profile-no-ad :is(.user-tab-rating > .row > .column-80, .last-ratings > .row > .column-minus-300),
+.cc-no-ad > .column:not(.cc-ad-column) {
+    float: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin-right: 0 !important;
+    padding-right: 6px !important; /* the row reaches 6px over the edge */
 }
 
 /* "Moje diskuze" hiding (my-discussions.js) */
@@ -3749,8 +5229,15 @@ tr.cc-md-hidden-preview .cc-md-btn {
     outline: 2px solid var(--cc-color-red);
 }
 
+.cc-md-btn:focus,
+.cc-md-toggle:focus {
+    background: none;
+    color: #999;
+}
+
 .cc-md-btn:hover,
 .cc-md-toggle:hover {
+    background: none;
     color: var(--cc-color-red);
 }
 
@@ -3912,25 +5399,6 @@ article.article-forum:target {
 }
 
 /* Ratings check (Tabulka hodnocení → Kontrola) */
-.cc-ratings-check-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    border: 1px solid #ddd;
-    background: #fff;
-    color: #333;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 5px 10px;
-    border-radius: 6px;
-    cursor: pointer;
-}
-
-.cc-ratings-check-btn:hover {
-    border-color: var(--cc-color-red);
-    color: var(--cc-color-red);
-}
-
 .cc-ratings-check-alert {
     display: inline-flex;
     align-items: center;
@@ -4067,8 +5535,9 @@ article.article-forum:target {
 }
 
 .cc-ratings-check-name {
+    min-width: 110px;
     font-weight: 600;
-    word-break: break-word;
+    overflow-wrap: break-word;
 }
 
 .cc-ratings-check-stars {
@@ -4098,14 +5567,191 @@ article.article-forum:target {
     display: none;
 }
 
-@media (max-width: 520px) {
-    .cc-ratings-table-head {
-        flex-wrap: wrap;
-        gap: 8px;
+@media (max-width: 960px) {
+    .cc-ratings-table-modal .cc-ratings-scope-toggle button {
+        padding: 4px 9px;
     }
 
-    .cc-ratings-table {
-        min-width: 640px;
+    .cc-ratings-table-modal .cc-ratings-table th,
+    .cc-ratings-table-modal .cc-ratings-table td {
+        padding-inline: 10px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table :is(th, td):first-child {
+        padding-left: 18px;
+    }
+}
+
+@media (max-width: 840px) {
+    .cc-ratings-table-overlay {
+        padding: 8px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-head {
+        position: relative;
+        flex-wrap: wrap;
+        padding: 8px 12px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-head h3 {
+        flex: 1 0 calc(100% - 44px);
+        line-height: 32px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-close {
+        position: absolute;
+        top: 8px;
+        right: 12px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-scope-toggle {
+        order: 1;
+        flex-basis: 100%;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-scope-toggle button {
+        flex: auto;
+        padding: 6px 4px;
+    }
+
+    .cc-ratings-table-modal .cc-rt-toolbar {
+        flex-wrap: wrap;
+        padding: 10px 12px 8px;
+    }
+
+    .cc-ratings-table-modal .cc-rt-search {
+        flex-basis: 100%;
+    }
+
+    /* Two filters per row; the menus span the toolbar, so none of them runs off the screen. */
+    .cc-ratings-table-modal .cc-rt-drop {
+        position: static;
+    }
+
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop {
+        flex: 1 1 calc(50% - 4px);
+        min-width: 0;
+    }
+
+    .cc-ratings-table-modal .cc-rt-drop .cc-rt-menu {
+        left: 12px;
+        right: 12px;
+        width: auto !important;
+    }
+
+    .cc-ratings-table-modal .cc-rt-status {
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        padding: 0 12px 8px;
+    }
+
+    .cc-ratings-table-modal .cc-rt-chips:empty {
+        display: none;
+    }
+
+    .cc-ratings-table-modal .cc-rt-chips {
+        order: 1;
+        flex-basis: 100%;
+    }
+
+    .cc-ratings-table-modal .cc-rt-summary {
+        min-width: 172px;
+    }
+
+    /* Beside the summary, as wide as fits: wider bars are easier to tap. */
+    .cc-ratings-table-modal .cc-rt-histogram {
+        flex: 1;
+        justify-content: flex-end;
+    }
+
+    .cc-ratings-table-modal .cc-rt-histogram button {
+        flex: 0 1 24px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table :is(th, td):first-child {
+        padding-left: 12px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table th,
+    .cc-ratings-table-modal .cc-ratings-table td {
+        padding: 6px 8px;
+    }
+}
+
+/* Phones: the date goes under the stars, so the name has room; the filters and the detail have type and year. */
+@media (max-width: 730px) {
+    .cc-ratings-table-modal .cc-ratings-table {
+        display: block;
+        min-width: 0;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table thead {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: block;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table tbody {
+        display: block;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table thead tr {
+        display: flex;
+        background: #f7f7f7;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table th {
+        position: static;
+        display: flex;
+        width: auto;
+        height: auto;
+        min-height: 31px;
+        padding: 0 12px 0 0;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table th:first-child {
+        flex: 1;
+        padding-left: 12px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table tbody tr {
+        display: grid;
+        grid-template-columns: 1fr 78px;
+        align-items: center;
+        padding: 6px 12px;
+        border-bottom: 1px solid #efefef;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table td {
+        padding: 0;
+        border: 0;
+        line-height: 18px;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table td:first-child {
+        grid-row: span 2;
+        padding: 0 12px 0 0;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table :is(th, td):is(:nth-child(2), :nth-child(3)) {
+        display: none;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-date {
+        color: #595959;
+        font-size: 12px;
+    }
+}
+
+@media (max-width: 520px) {
+    .cc-ratings-table-modal .cc-ratings-scope-toggle button {
+        padding: 6px 3px;
+        font-size: 12px;
+    }
+
+    .cc-rating-detail-row {
+        grid-template-columns: 110px 1fr;
     }
 
     .cc-lc-table th:nth-child(2),
@@ -4120,5 +5766,140 @@ article.article-forum:target {
     .cc-lc-table td.cc-lc-key {
         white-space: normal;
         overflow-wrap: anywhere;
+    }
+}
+
+/* A phone on its side: the window head and the filters take one line each. */
+@media (min-width: 560px) and (max-width: 840px) and (max-height: 480px) {
+    .cc-ratings-table-modal .cc-ratings-table-head {
+        flex-wrap: nowrap;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-head h3 {
+        display: none;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-table-close {
+        position: static;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-scope-toggle {
+        order: 0;
+        flex-basis: auto;
+        margin: 0 auto 0 0;
+    }
+
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop {
+        flex-basis: 0;
+    }
+}
+
+/* Next to all the filters the search field would be too short. */
+@media (min-width: 841px) and (max-width: 960px) {
+    .cc-ratings-table-modal .cc-rt-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .cc-ratings-table-modal .cc-rt-search {
+        flex-basis: 100%;
+    }
+
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop {
+        flex-grow: 1;
+    }
+
+    .cc-ratings-table-modal .cc-rt-drop[data-drop="types"] .cc-rt-menu {
+        right: auto;
+        left: 0;
+    }
+}
+
+/* Both buttons open the same detail; the title needs the space more. */
+@media (max-width: 760px) {
+    .cc-ratings-table-modal .cc-ratings-table-review-btn + .cc-ratings-table-details-btn {
+        display: none;
+    }
+}
+
+/* A tablet has room for all the filters in one row. */
+@media (min-width: 700px) and (max-width: 840px) {
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop {
+        flex-basis: 0;
+    }
+
+    .cc-ratings-table-modal .cc-rt-toolbar > .cc-rt-drop[data-drop="ratings"] {
+        flex-grow: 1.3;
+    }
+}
+
+/* On a low screen the rows need the space; the rating menu has the same counts. */
+@media (max-width: 960px) and (max-height: 620px) {
+    .cc-ratings-table-modal .cc-rt-histogram {
+        display: none;
+    }
+
+    .cc-ratings-table-modal .cc-rt-status {
+        min-height: 28px;
+    }
+}
+
+/* Chips in one line that scrolls sideways; otherwise many filters would leave no room for the rows. */
+@media (max-width: 520px), (max-width: 960px) and (max-height: 480px) {
+    .cc-ratings-table-modal .cc-rt-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .cc-ratings-table-modal .cc-rt-chips > * {
+        flex: none;
+    }
+
+    .cc-ratings-table-modal .cc-rt-clear {
+        order: -1;
+    }
+}
+
+@media (max-width: 350px) {
+    .cc-ratings-table-modal .cc-ratings-scope-toggle {
+        gap: 0;
+    }
+
+    .cc-ratings-table-modal .cc-ratings-scope-toggle button {
+        padding-inline: 1px;
+    }
+
+    .cc-ratings-table-modal .cc-rt-range {
+        flex-wrap: wrap;
+    }
+
+    .cc-ratings-table-modal .cc-rt-range > :not(span:not([class])) {
+        flex-basis: 100%;
+    }
+}
+
+@media (pointer: coarse) {
+    .cc-ratings-table-modal .cc-ratings-table-link-icon,
+    .cc-ratings-table-modal .cc-ratings-table-review-btn,
+    .cc-ratings-table-modal .cc-ratings-table-details-btn {
+        width: 28px;
+        height: 28px;
+    }
+
+    .cc-ratings-table-modal .cc-rt-chip,
+    .cc-ratings-table-modal .cc-rt-clear,
+    .cc-ratings-table-modal .cc-ratings-table th button {
+        min-height: 32px;
+    }
+
+    .cc-ratings-table-modal .cc-rt-menu label,
+    .cc-ratings-table-modal .cc-rt-quick button {
+        min-height: 36px;
+    }
+
+    /* iOS zooms the page into fields with smaller text. */
+    .cc-ratings-table-modal .cc-rt-search-input,
+    .cc-ratings-table-modal .cc-rt-range input {
+        font-size: 16px;
     }
 }

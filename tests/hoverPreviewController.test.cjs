@@ -3,9 +3,10 @@ const { pathToFileURL } = require('url');
 
 let hoverPreviewTestApi;
 let createModifierTapDetector;
+let getCardPosition;
 
 beforeAll(async () => {
-  ({ __hoverPreviewTestApi: hoverPreviewTestApi, createModifierTapDetector } = await import(
+  ({ __hoverPreviewTestApi: hoverPreviewTestApi, createModifierTapDetector, getCardPosition } = await import(
     pathToFileURL(path.resolve(__dirname, '../src/hover-preview.js')).href
   ));
 });
@@ -21,48 +22,20 @@ afterEach(() => {
 });
 
 describe('hover preview controller', () => {
-  test('flips preview to the left when right-side placement would overflow the viewport', () => {
-    const root = document.createElement('div');
-    document.body.appendChild(root);
-    root.getBoundingClientRect = () => ({ width: 320, height: 180, top: 0, left: 0, right: 320, bottom: 180 });
+  test('the card opens beside the link: right, else left, else under it, else over it', () => {
+    const card = { width: 230, height: 400 };
+    const viewport = { width: 1200, height: 800 };
+    const link = (left, top, width = 100) => ({ left, top, right: left + width, bottom: top + 18 });
 
-    const originalInnerWidth = window.innerWidth;
-    const originalInnerHeight = window.innerHeight;
-
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 500 });
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 400 });
-
-    try {
-      const position = hoverPreviewTestApi.getPreviewPosition(root, 430, 100, 18, 18);
-
-      expect(position.x).toBe(92);
-      expect(position.y).toBe(118);
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
-    }
+    expect(getCardPosition(link(300, 200), card, 320, viewport)).toEqual({ left: 408, top: 188 });
+    expect(getCardPosition(link(1050, 200), card, 1060, viewport)).toEqual({ left: 812, top: 188 });
+    expect(getCardPosition(link(10, 200, 380), card, 200, { width: 400, height: 800 })).toEqual({ left: 85, top: 226 });
+    expect(getCardPosition(link(10, 700, 380), card, 200, { width: 400, height: 800 })).toEqual({ left: 85, top: 292 });
   });
 
-  test('keeps preview on the right when there is enough room', () => {
-    const root = document.createElement('div');
-    document.body.appendChild(root);
-    root.getBoundingClientRect = () => ({ width: 320, height: 180, top: 0, left: 0, right: 320, bottom: 180 });
-
-    const originalInnerWidth = window.innerWidth;
-    const originalInnerHeight = window.innerHeight;
-
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 });
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 400 });
-
-    try {
-      const position = hoverPreviewTestApi.getPreviewPosition(root, 430, 100, 18, 18);
-
-      expect(position.x).toBe(448);
-      expect(position.y).toBe(118);
-    } finally {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
-    }
+  test('on a long link the card opens near the mouse', () => {
+    const link = { left: 0, top: 200, right: 900, bottom: 218 };
+    expect(getCardPosition(link, { width: 230, height: 400 }, 50, { width: 1600, height: 800 }).left).toBe(298);
   });
 
   test('keeps the loading indicator visible until all pending loads finish', () => {

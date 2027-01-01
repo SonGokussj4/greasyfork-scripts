@@ -1,10 +1,7 @@
 import {
   ADD_RATINGS_DATE_KEY,
   CLICKABLE_HEADER_BOXES_KEY,
-  HIDDEN_PANELS_LIST_KEY,
   HIDDEN_PANELS_UPDATED_EVENT,
-  HIDE_SELECTED_REVIEWS_KEY,
-  HIDE_SELECTED_REVIEWS_LIST_KEY,
   INDEXED_DB_NAME,
   LINK_ICONS_ENABLED_KEY,
   LINK_ICONS_POSITION_KEY,
@@ -24,6 +21,9 @@ import {
   getCsfdPathSegmentPattern,
   matchesCsfdTextVariant,
   normalizeCsfdShowType,
+  isOnFavoritesActivityPage,
+  REVIEWS_UPDATED_EVENT,
+  SHOW_REVIEW_ICONS_IN_TEXTS_KEY,
 } from './config.js';
 import { buildRatingRecordId, reconcileUserRatingRecords } from './ratings-records.js';
 import {
@@ -31,11 +31,15 @@ import {
   LINK_ICON_BLOCKED_LINK_CLOSEST_SELECTORS,
   refreshConfiguredLinkIcons,
 } from './link-icons.js';
-import { deleteItemFromIndexedDB, getAllFromIndexedDB, getSettings, saveToIndexedDB, trySetItem } from './storage.js';
+import { deleteItemFromIndexedDB, getAllFromIndexedDB, getSettings, saveToIndexedDB } from './storage.js';
 import * as galleryLinks from './gallery-links.js';
+import { applyHiddenReviewers } from './hidden-reviewers.js';
 import { logActivity, runLogged } from './activity-log.js';
 import * as discussions from './discussions.js';
-import { createHomePanelsVisibilitySync, homePanelsListIncludes } from './home-panels.js';
+import { applyHomeLayout, isOnHomepage, openHomeEdit, openHomeEditFromUrl } from './home-layout.js';
+import { addNativeRatingReviewIcons, createReviewIcon, forgetReviewIcons, prepareReviewIcons } from './review-icons.js';
+import { showSettingsInfoToast } from './ui-utils.js';
+import { createHomePanelsVisibilitySync, migrateHiddenHomePanels, readHiddenHomePanels, setHomePanelHidden } from './home-panels.js';
 import {
   delay,
   extractUserSlug,
@@ -69,6 +73,10 @@ const FILM_SECTION_SUFFIX_REGEX = new RegExp(
 // Links pointing to film sub-sections that are not actual film pages
 const NON_FILM_SECTION_REGEX = new RegExp(String.raw`/(?:${GALLERY_PATHS_PATTERN}|videa?|tvurci|obsahy?)/`, 'i');
 
+function getRowMovieId(row) {
+  return getMovieIdFromUrl(row.querySelector('td.name a[href*="/film/"]').getAttribute('href'));
+}
+
 export class Csfd {
   constructor(pageContent) {
     this.csfdPage = pageContent;
@@ -81,27 +89,6 @@ export class Csfd {
     this.userSlug = undefined;
     this.favoriteRatingsModalUrl = undefined;
     this.favoriteRatingsModalDocument = undefined;
-
-    // OPTIMIZATION: Cache parsed lists to avoid calling JSON.parse in high-frequency DOM operations
-    this.cachedHiddenPanelsList = [];
-    this.cachedHiddenReviewsList = [];
-    this.updateCachedLists();
-  }
-
-  // OPTIMIZATION: One method to update all memory-cached local storage lists
-  updateCachedLists() {
-    try {
-      this.cachedHiddenPanelsList = JSON.parse(localStorage.getItem(HIDDEN_PANELS_LIST_KEY) || '[]');
-    } catch (e) {
-      this.cachedHiddenPanelsList = [];
-    }
-
-    try {
-      const raw = localStorage.getItem(HIDE_SELECTED_REVIEWS_LIST_KEY) || '[]';
-      this.cachedHiddenReviewsList = JSON.parse(raw).map((s) => s.toLowerCase());
-    } catch (e) {
-      this.cachedHiddenReviewsList = [];
-    }
   }
 
   getCurrentUser() {
@@ -178,62 +165,65 @@ export class Csfd {
     }
 
     // Dynamic Filter Trigger (runs immediately and whenever the list is updated)
-    await runLogged('feature', 'hide selected reviews', () => this.hideSelectedUserReviews());
+    await runLogged('feature', 'hide selected reviews', () => applyHiddenReviewers());
     window.addEventListener('cc-hide-selected-reviews-updated', () => {
-      this.updateCachedLists(); // Update memory cache
-      runLogged('feature', 'hide selected reviews (list changed)', () => this.hideSelectedUserReviews());
+      runLogged('feature', 'hide selected reviews (list changed)', () => applyHiddenReviewers());
     });
 
     // Initialize Home Panels Hiding
     window.addEventListener(HIDDEN_PANELS_UPDATED_EVENT, () => {
-      this.updateCachedLists(); // Update memory cache
       if (typeof this._syncVisibility === 'function') this._syncVisibility();
     });
     await runLogged('feature', 'home panels', () => this.initHomePanels());
 
     // LIVE DOM REFRESH LISTENER (Triggered by Settings Menu)
-    window.addEventListener('cc-ratings-updated', async () => {
-      // 1. Wipe old injected stars specific to your original code
-      // TODO: Older, with design hopping around
-      // document.querySelectorAll('.cc-own-rating, .cc-my-rating-col, .cc-my-rating-cell').forEach((el) => el.remove());
-      document.querySelectorAll('.cc-own-rating-inline').forEach((el) => el.remove());
-      document.querySelectorAll('.cc-own-rating').forEach((el) => el.remove());
-      document.querySelectorAll('a[data-cc-star-added="true"]').forEach((el) => {
-        delete el.dataset.ccStarAdded;
-      });
+    window.addEventListener('cc-ratings-updated', () => this.redrawRatings());
+    window.addEventListener(REVIEWS_UPDATED_EVENT, () => this.redrawRatings());
+  }
 
-      // 2. Reload your original DB logic
-      const settings = await getSettings(SETTINGSNAME);
-      this.stars = settings?.stars || {};
-      await this.loadStarsFromIndexedDb();
+  /** Reads the ratings and reviews again and draws them anew. */
+  async redrawRatings() {
+    const settings = await getSettings(SETTINGSNAME);
+    this.stars = settings?.stars || {};
+    await this.loadStarsFromIndexedDb();
+    forgetReviewIcons();
+    const filmLinks = Array.from(document.querySelectorAll('a[href*="/film/"]'));
+    await prepareReviewIcons(
+      filmLinks.map((link) => getMovieIdFromUrl(link.getAttribute('href'))),
+      this.getResolvedUserSlug(),
+    );
 
-      // 3. Redraw the stars
-      await this.addStars();
+    // Wiped only now: the page does not jump, and what another run drew from the old data meanwhile goes too.
+    document
+      .querySelectorAll('.cc-my-rating-col, .cc-my-rating-cell, .cc-own-rating-inline, .cc-own-rating, .cc-review-icon')
+      .forEach((el) => el.remove());
+    document.querySelectorAll('a[data-cc-star-added="true"]').forEach((el) => {
+      delete el.dataset.ccStarAdded;
     });
+    await this.addStars();
   }
 
   initHomePanels() {
-    if (location.pathname !== '/' && location.pathname !== '') return;
+    if (!isOnHomepage()) return;
+    migrateHiddenHomePanels();
 
-    // Save reference so event listeners can call it without recreating it
-    this._syncVisibility = createHomePanelsVisibilitySync({
-      getHiddenList: () => this.cachedHiddenPanelsList,
-      onHidePanel: (storageTitle) => {
-        if (!homePanelsListIncludes(this.cachedHiddenPanelsList, storageTitle)) {
-          this.cachedHiddenPanelsList.push(storageTitle);
-          trySetItem(HIDDEN_PANELS_LIST_KEY, JSON.stringify(this.cachedHiddenPanelsList));
-          logActivity(
-            'settings',
-            `Homepage panel hidden: "${storageTitle}" (${this.cachedHiddenPanelsList.length} hidden)`,
-          );
-          window.dispatchEvent(new CustomEvent(HIDDEN_PANELS_UPDATED_EVENT));
-        }
+    const syncPanels = createHomePanelsVisibilitySync({
+      getHiddenList: readHiddenHomePanels,
+      onHidePanel: ({ key, label }) => {
+        if (!setHomePanelHidden(key, true)) return;
+        showSettingsInfoToast(`Panel „${label}“ je skrytý. Vrátit ho lze tužkou v menu CC.`);
       },
+      onEdit: openHomeEdit,
     });
+    // Save reference so event listeners can call it without recreating it
+    this._syncVisibility = () => {
+      applyHomeLayout(syncPanels());
+    };
 
     this._syncVisibility();
     setTimeout(this._syncVisibility, 500);
     setTimeout(this._syncVisibility, 1500);
+    openHomeEditFromUrl();
   }
 
   showAllCreatorTabs() {
@@ -340,9 +330,12 @@ export class Csfd {
     return '#545454'; // Native CSFD gray/black
   }
 
-  _getPrimaryRatingAverageElement() {
-    return document.querySelector(
-      '.box-rating-container .film-rating-average, .box-rating.box-rating-withtabs > .film-rating-average',
+  /** The percentage box: one in the sidebar, one in the mobile layout. */
+  _getRatingAverageElements() {
+    return Array.from(
+      document.querySelectorAll(
+        '.box-rating-container .film-rating-average, .box-rating.box-rating-withtabs > .film-rating-average, .mobile-film-rating .film-rating-average',
+      ),
     );
   }
 
@@ -459,17 +452,15 @@ export class Csfd {
     });
   }
 
-  _getOrInitRatingContainer() {
-    const avgEl = this._getPrimaryRatingAverageElement();
-    if (!avgEl) return null;
+  /** Wraps the percentages in our own elements, so the original text can be put back later. */
+  _getOrInitRatingContainers() {
+    return this._getRatingAverageElements().map((avgEl) => {
+      if (avgEl.dataset.ccInitialized) return avgEl;
 
-    if (!avgEl.dataset.ccInitialized) {
       avgEl.dataset.ccOriginalText = avgEl.textContent.trim();
       avgEl.dataset.ccOriginalBg = avgEl.style.backgroundColor || '';
       avgEl.dataset.ccOriginalColor = avgEl.style.color || '';
       avgEl.dataset.ccOriginalTitle = avgEl.getAttribute('title') || '';
-
-      avgEl.innerHTML = '';
 
       const mainSpan = document.createElement('span');
       mainSpan.className = 'cc-main-rating';
@@ -483,153 +474,135 @@ export class Csfd {
       favSpan.style.fontWeight = '600';
       favSpan.style.display = 'none';
 
-      avgEl.appendChild(mainSpan);
-      avgEl.appendChild(favSpan);
+      avgEl.replaceChildren(mainSpan, favSpan);
       avgEl.dataset.ccInitialized = 'true';
-    }
-    return avgEl;
+      return avgEl;
+    });
   }
 
-  ratingsEstimate() {
-    const avgEl = this._getOrInitRatingContainer();
-    if (!avgEl) return;
+  /** The mobile layout has no room in the box itself: extra facts go on one small line under it. */
+  _setMobileRatingNote(part, text) {
+    const box = document.querySelector('.mobile-film-rating');
+    if (!box) return;
 
-    // Count the estimate only if the original text contains "? %"
-    if (!avgEl.dataset.ccOriginalText.includes('?')) return;
+    let note = box.querySelector('.cc-mobile-rating-note');
+    if (!note) {
+      if (!text) return;
+      note = document.createElement('div');
+      note.className = 'cc-mobile-rating-note';
+      box.append(note);
+    }
+    note.dataset[part] = text;
+    const parts = [note.dataset.favorites, note.dataset.date].filter(Boolean);
+    note.textContent = parts.join(' · ');
+    if (parts.length === 0) note.remove();
+  }
 
-    // OPTIMIZATION: Replaced 3 array loops (.map.map.filter) with a single fast loop
+  /** ČSFD replaces the rating box after you rate the film; put our additions back. */
+  refreshRatingBox() {
+    if (getFeatureState(RATINGS_ESTIMATE_KEY)) this.ratingsEstimate();
+    if (getFeatureState(ADD_RATINGS_DATE_KEY)) this.addRatingsDate();
+    if (getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return this.ratingsFromFavorites();
+    return undefined;
+  }
+
+  /** Average of star ratings in percent, or null when there is nothing to count. */
+  _averagePercent(starElements) {
     let sum = 0;
     let count = 0;
-    document.querySelectorAll('section.others-rating .star-rating .stars').forEach((starEl) => {
+    for (const starEl of starElements) {
       const num = this._parseRatingFromStars(starEl);
       if (Number.isFinite(num)) {
         sum += num * 20;
         count++;
       }
-    });
-
-    if (count === 0) return;
-    const average = Math.round(sum / count);
-
-    const mainSpan = avgEl.querySelector('.cc-main-rating');
-    if (mainSpan) {
-      mainSpan.textContent = `${average}%`;
     }
+    return count === 0 ? null : { average: Math.round(sum / count), count };
+  }
 
-    avgEl.style.color = '#fff';
-    avgEl.style.backgroundColor = this._getRatingColor(average);
-    avgEl.setAttribute('title', `spočteno z hodnocení: ${count}`);
+  ratingsEstimate() {
+    const unrated = this._getOrInitRatingContainers().filter((avgEl) => avgEl.dataset.ccOriginalText.includes('?'));
+    if (unrated.length === 0) return;
+
+    const result = this._averagePercent(document.querySelectorAll('section.others-rating .star-rating .stars'));
+    if (!result) return;
+
+    for (const avgEl of unrated) {
+      avgEl.querySelector('.cc-main-rating').textContent = `${result.average}%`;
+      avgEl.style.color = '#fff';
+      avgEl.style.backgroundColor = this._getRatingColor(result.average);
+      avgEl.setAttribute('title', `spočteno z hodnocení: ${result.count}`);
+    }
   }
 
   clearRatingsEstimate() {
-    const avgEl = this._getPrimaryRatingAverageElement();
-    if (!avgEl || !avgEl.dataset.ccInitialized) return;
+    for (const avgEl of this._getRatingAverageElements()) {
+      if (!avgEl.dataset.ccInitialized) continue;
 
-    const mainSpan = avgEl.querySelector('.cc-main-rating');
-    if (mainSpan) {
-      mainSpan.textContent = avgEl.dataset.ccOriginalText;
-    }
+      avgEl.querySelector('.cc-main-rating').textContent = avgEl.dataset.ccOriginalText;
+      avgEl.style.color = avgEl.dataset.ccOriginalColor;
+      avgEl.style.backgroundColor = avgEl.dataset.ccOriginalBg;
 
-    avgEl.style.color = avgEl.dataset.ccOriginalColor;
-    avgEl.style.backgroundColor = avgEl.dataset.ccOriginalBg;
-
-    if (avgEl.dataset.ccOriginalTitle) {
-      avgEl.setAttribute('title', avgEl.dataset.ccOriginalTitle);
-    } else {
-      avgEl.removeAttribute('title');
+      if (avgEl.dataset.ccOriginalTitle) {
+        avgEl.setAttribute('title', avgEl.dataset.ccOriginalTitle);
+      } else {
+        avgEl.removeAttribute('title');
+      }
     }
   }
 
   async ratingsFromFavorites() {
-    const avgEl = this._getOrInitRatingContainer();
-    if (!avgEl) return;
+    // Favourite users exist only for a logged-in user, don't ask ČSFD for them otherwise.
+    if (!this.isLoggedIn || this._getRatingAverageElements().length === 0) return;
 
-    // OPTIMIZATION: Single loop instead of .map.map.filter chain
-    let sum = 0;
-    let count = 0;
-    const favoriteStars = await this._getFavoriteRatingsStars();
+    const result = this._averagePercent(await this._getFavoriteRatingsStars());
+    if (!result || !getFeatureState(RATINGS_FROM_FAVORITES_KEY)) return;
 
-    favoriteStars.forEach((starEl) => {
-      const num = this._parseRatingFromStars(starEl);
-      if (Number.isFinite(num)) {
-        sum += num * 20;
-        count++;
-      }
-    });
-
-    if (count === 0) return;
-    const ratingAverage = Math.round(sum / count);
-
-    const favSpan = avgEl.querySelector('.cc-fav-rating');
-    const mainSpan = avgEl.querySelector('.cc-main-rating');
-
-    if (favSpan && mainSpan) {
-      favSpan.textContent = `oblíbení: ${ratingAverage}%`;
+    for (const avgEl of this._getOrInitRatingContainers()) {
+      if (avgEl.closest('.mobile-film-rating')) continue;
+      const favSpan = avgEl.querySelector('.cc-fav-rating');
+      favSpan.textContent = `oblíbení: ${result.average}%`;
       favSpan.style.display = 'inline-block';
-      mainSpan.style.position = 'absolute';
+      avgEl.querySelector('.cc-main-rating').style.position = 'absolute';
     }
+    this._setMobileRatingNote('favorites', `Oblíbení ${result.average} %`);
   }
 
   clearRatingsFromFavorites() {
-    const avgEl = this._getPrimaryRatingAverageElement();
-    if (!avgEl || !avgEl.dataset.ccInitialized) return;
-
-    const favSpan = avgEl.querySelector('.cc-fav-rating');
-    const mainSpan = avgEl.querySelector('.cc-main-rating');
-
-    if (favSpan && mainSpan) {
-      favSpan.style.display = 'none';
-      mainSpan.style.position = 'static';
+    for (const avgEl of this._getRatingAverageElements()) {
+      if (!avgEl.dataset.ccInitialized) continue;
+      avgEl.querySelector('.cc-fav-rating').style.display = 'none';
+      avgEl.querySelector('.cc-main-rating').style.position = 'static';
     }
+    this._setMobileRatingNote('favorites', '');
   }
 
   clearRatingsDate() {
     const caption = document.querySelector('.my-rating h3');
-    if (!caption) return;
-    if (caption.dataset.original) {
+    if (caption?.dataset.original) {
       caption.textContent = caption.dataset.original;
       delete caption.dataset.original;
     }
+    this._setMobileRatingNote('date', '');
   }
 
   addRatingsDate() {
+    const ratingText =
+      document.querySelector('span.stars-rating.initialized')?.getAttribute('title') ||
+      document.querySelector('.mobile-film-rating-detail a span')?.getAttribute('title') ||
+      '';
+    const ratingDate = ratingText.match(/\d{2}\.\d{2}\.\d{4}/)?.[0];
+    if (!ratingDate) {
+      this.clearRatingsDate();
+      return;
+    }
+
     const caption = document.querySelector('.my-rating h3');
-    if (!caption) return;
-
-    if (!caption.dataset.original) {
-      caption.dataset.original = caption.textContent.trim();
-    }
-
-    let ratingText = document.querySelector('span.stars-rating.initialized')?.getAttribute('title') || '';
-    if (!ratingText) {
-      ratingText = document.querySelector('.mobile-film-rating-detail a span')?.getAttribute('title') || '';
-    }
-    const match = ratingText.match(/(\d{2}\.\d{2}\.\d{4})/);
-    if (match) {
-      const ratingDate = match[1];
+    if (caption) {
+      caption.dataset.original ||= caption.textContent.trim();
       caption.innerHTML = `${caption.dataset.original}<br>${ratingDate}`;
     }
-  }
-
-  hideSelectedUserReviews() {
-    const enabled = getFeatureState(HIDE_SELECTED_REVIEWS_KEY, false);
-    const hiddenList = this.cachedHiddenReviewsList; // OPTIMIZATION: Uses memory cache
-
-    document.querySelectorAll('.article-header-review-name').forEach((el) => {
-      const title = el.querySelector('.user-title-name');
-      if (!title) return;
-
-      const name = title.textContent.trim().toLowerCase();
-      const article = el.closest('article');
-
-      if (article) {
-        if (enabled && hiddenList.includes(name)) {
-          article.style.display = 'none';
-        } else {
-          article.style.display = '';
-        }
-      }
-    });
+    this._setMobileRatingNote('date', `hodnoceno ${ratingDate}`);
   }
 
   createCurrentPageRecord({ movieId, urlSlug, parentId, parentName, fullUrl, rating, existingRecord }) {
@@ -776,9 +749,7 @@ export class Csfd {
 
     const isCreatorPage = this.isOnCreatorPage();
     const isUserReviewsPage = this.isOnUserReviewsPage();
-    const isUserOverviewPage = this.isOnUserOverviewPage();
     const isOtherUser = this.isOnOtherUserProfilePage();
-    const isForeignProfile = isOtherUser && (isUserReviewsPage || isUserOverviewPage);
     const isOwnProfile = this.isOnUserProfilePage() && !isOtherUser;
 
     // Links containing 'page' or 'comment' query parameters (usually pagination or comment links)
@@ -807,9 +778,9 @@ export class Csfd {
         return false;
       }
 
-      // Controls, not titles: the film's action panel and the saga "previous / next" arrows
+      // Controls, not titles: the film's action panel, the counts in the mobile rating box and the saga "previous / next" arrows
       // (a star inside .series-control pushes the "next" arrow out of its fixed-size box).
-      if (link.closest('.action-panel, .dropdown-content.control-panel, .series-control')) {
+      if (link.closest('.action-panel, .dropdown-content.control-panel, .series-control, .mobile-film-count')) {
         return false;
       }
 
@@ -981,28 +952,18 @@ export class Csfd {
       (row) => row.querySelector('td.name a[href*="/film/"]') && row.querySelector('td.star-rating-only'),
     );
 
+    await prepareReviewIcons(rows.map(getRowMovieId), this.getResolvedUserSlug());
     for (const row of rows) {
       if (row.querySelector('td.cc-my-rating-cell')) continue;
 
       const nameLink = row.querySelector('td.name a[href*="/film/"]');
       const ratingCell = row.querySelector('td.star-rating-only');
       const movieId = getMovieIdFromUrl(nameLink.getAttribute('href'));
-      const ratingRecord = this.stars[movieId];
 
       const myRatingCell = document.createElement('td');
       myRatingCell.className = 'cc-my-rating-cell star-rating-only';
-      myRatingCell.style.textAlign = 'right';
 
-      if (ratingRecord && ratingRecord.deleted !== true) {
-        const ratingValue = typeof ratingRecord === 'number' ? ratingRecord : ratingRecord?.rating;
-        const isComputed = ratingRecord?.computed === true;
-        // The 'true' at the end forces the outlined box style
-        const starElement = this.createStarElement(ratingValue, isComputed, ratingRecord?.computedCount, true);
-        if (starElement) {
-          starElement.classList.remove('cc-own-rating');
-          myRatingCell.appendChild(starElement);
-        }
-      }
+      this.fillMyRatingCell(myRatingCell, movieId);
       // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
       ratingCell.insertAdjacentElement('afterend', myRatingCell);
     }
@@ -1032,12 +993,12 @@ export class Csfd {
 
       if (!rows.length) continue;
 
+      await prepareReviewIcons(rows.map(getRowMovieId), this.getResolvedUserSlug());
       const headerRow = table.querySelector('thead tr');
       if (headerRow && !headerRow.querySelector('.cc-my-rating-col')) {
         const colHeader = document.createElement('th');
         colHeader.className = 'cc-my-rating-col';
         colHeader.textContent = 'Moje';
-        colHeader.style.textAlign = 'right';
         const ratingHeader = headerRow.querySelector('th.star-rating-only');
         // ratingHeader ? ratingHeader.insertAdjacentElement('beforebegin', colHeader) : headerRow.appendChild(colHeader);
         ratingHeader ? ratingHeader.insertAdjacentElement('afterend', colHeader) : headerRow.appendChild(colHeader);
@@ -1049,25 +1010,44 @@ export class Csfd {
         const nameLink = row.querySelector('td.name a[href*="/film/"]');
         const ratingCell = row.querySelector('td.star-rating-only');
         const movieId = getMovieIdFromUrl(nameLink.getAttribute('href'));
-        const ratingRecord = this.stars[movieId];
 
         const myRatingCell = document.createElement('td');
         myRatingCell.className = 'cc-my-rating-cell star-rating-only';
-        myRatingCell.style.textAlign = 'right';
 
-        if (ratingRecord) {
-          const ratingValue = typeof ratingRecord === 'number' ? ratingRecord : ratingRecord?.rating;
-          const isComputed = ratingRecord?.computed === true;
-          const starElement = this.createStarElement(ratingValue, isComputed, ratingRecord?.computedCount);
-          if (starElement) {
-            starElement.classList.remove('cc-own-rating');
-            myRatingCell.appendChild(starElement);
-          }
-        }
+        this.fillMyRatingCell(myRatingCell, movieId);
         // ratingCell.insertAdjacentElement('beforebegin', myRatingCell);
         ratingCell.insertAdjacentElement('afterend', myRatingCell);
       }
     }
+  }
+
+  /** The user's rating of the film with the icon of their review; either may be missing. */
+  createOwnRatingElement(movieId, outlined = false, withReviewIcon = true) {
+    const record = this.stars[movieId];
+    const ratingValue = typeof record === 'number' ? record : record?.rating;
+    const stars =
+      record && record.deleted !== true
+        ? this.createStarElement(ratingValue, record.computed === true, record.computedCount, outlined)
+        : undefined;
+    const icon = withReviewIcon ? createReviewIcon(movieId) : undefined;
+    if (!icon) return stars;
+    if (stars) {
+      stars.append(icon);
+      return stars;
+    }
+
+    const element = document.createElement('span');
+    element.className = 'cc-own-rating';
+    if (outlined) element.classList.add('cc-own-rating-foreign-profile');
+    element.append(icon);
+    return element;
+  }
+
+  fillMyRatingCell(cell, movieId) {
+    const element = this.createOwnRatingElement(movieId, true);
+    if (!element) return;
+    element.classList.remove('cc-own-rating');
+    cell.append(element);
   }
 
   createStarElement(ratingValue, isComputed = false, computedCount = NaN, outlined = false) {
@@ -1175,7 +1155,8 @@ export class Csfd {
     const group = document.createElement('span');
     group.className = 'cc-own-rating-inline';
     group.append(document.createTextNode('\u00A0'), starElement);
-    link.after(group);
+    // The icon of the link stays beside it.
+    (link.closest('.cc-link-icon-inline') || link).after(group);
     return group;
   }
 
@@ -1213,11 +1194,19 @@ export class Csfd {
     lastTextNode.textContent = `${prefix}${token.replace(/-/g, '\u2011')}${trailingWhitespace}`;
   }
 
+  /** Icons of reviews by the ratings ČSFD shows itself. */
+  async addNativeReviewIcons() {
+    if (this.isOnOtherUserProfilePage()) return;
+    await addNativeRatingReviewIcons(this.getResolvedUserSlug());
+  }
+
   async addStars() {
     if (!getFeatureState(SHOW_RATINGS_KEY)) {
       console.debug('🟣 Ratings not added: SHOW_RATINGS_KEY disabled');
       return;
     }
+
+    await this.addNativeReviewIcons();
 
     if (location.href.match(/\/(zebricky|rebricky)\//)) {
       console.debug('🟣 Ratings not added: on leaderboards page');
@@ -1255,8 +1244,13 @@ export class Csfd {
     const links = this.getCandidateFilmLinks();
     console.debug(`🔵 Found ${links.length} candidate links for adding ratings`);
     console.debug({ links });
-    const outlinedOnThisPage =
-      isForeignProfilePage || /^\/soukrome\/oblibeni-uzivatele\/(\?|$)/i.test(location.pathname || '');
+    await prepareReviewIcons(
+      links.map((link) => getMovieIdFromUrl(link.getAttribute('href'))),
+      this.getResolvedUserSlug(),
+    );
+    const outlinedOnThisPage = isForeignProfilePage || isOnFavoritesActivityPage();
+
+    const areIconsInTexts = getFeatureState(SHOW_REVIEW_ICONS_IN_TEXTS_KEY, true);
 
     for (const link of links) {
       if (link.dataset.ccStarAdded === 'true') continue;
@@ -1266,18 +1260,13 @@ export class Csfd {
       }
 
       const movieId = getMovieIdFromUrl(link.getAttribute('href'));
-      const ratingRecord = this.stars[movieId];
-      if (!ratingRecord || ratingRecord.deleted === true) continue;
-
-      const ratingValue = typeof ratingRecord === 'number' ? ratingRecord : ratingRecord?.rating;
-      const isComputed = ratingRecord?.computed === true;
-      const starElement = this.createStarElement(
-        ratingValue,
-        isComputed,
-        ratingRecord?.computedCount,
-        outlinedOnThisPage,
+      const textKind = this.getInlineRatingContext(link);
+      const isInText = Boolean(textKind || link.closest('.article-trivia li, .plot-full, .plot-preview'));
+      const starElement = this.createOwnRatingElement(
+        movieId,
+        outlinedOnThisPage || textKind === 'review',
+        areIconsInTexts || !isInText,
       );
-
       if (!starElement) continue;
 
       // Check if we are inside a list item that has a dedicated .time-rating block (TV program pages)
@@ -1289,7 +1278,10 @@ export class Csfd {
       } else {
         const headingAncestor = link.closest('h1, h2, h3, h4, h5, h6');
         if (headingAncestor && link.classList.contains('film-title-name')) {
-          link.insertAdjacentElement('afterend', starElement);
+          // Another user's rating comes after the year and the type, ours belongs right behind it.
+          const info = isForeignProfilePage && headingAncestor.querySelector('.film-title-info');
+          if (info) info.append(starElement);
+          else link.insertAdjacentElement('afterend', starElement);
         } else if (headingAncestor) {
           headingAncestor.appendChild(starElement);
         } else if (this.isInlineTextRatingLink(link)) {

@@ -159,10 +159,19 @@ export default {
     //   output: 'bundle.css', // Output CSS file
     // }),
     postcss({
+      // At document-start the page may not have its <head> yet; the default injection throws there.
+      inject: (cssVariable) => `
+        const ccStyle = document.createElement('style');
+        ccStyle.textContent = ${cssVariable};
+        (document.head || document.documentElement).appendChild(ccStyle);`,
       plugins: [
         simplevars(),
         nested(),
-        cssnext({ warnForDuplicates: false }),
+        cssnext({
+          warnForDuplicates: false,
+          // It warns about variables set outside :root, which are kept and work (our windows on the dark page).
+          features: { customProperties: { warnings: false } },
+        }),
         cssnano({
           preset: [
             'default',

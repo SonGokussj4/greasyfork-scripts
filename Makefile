@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help bootstrap install build dev test test-hover clean doctor setup login download-pages drift-check
+.PHONY: help bootstrap install build dev test test-hover clean doctor setup login download-pages drift-check site-pages
 
 # Python tooling (page snapshots) always goes through uv. The venv differs per platform so a
 # checkout shared between Windows and WSL/Linux never mixes interpreters.
@@ -31,6 +31,7 @@ help:
 	@echo "  setup           Install Python venv & Playwright"
 	@echo "  login           Log in to ČSFD (saves auth state; SITE=sk for csfd.sk)"
 	@echo "  download-pages  Download test pages → tests/snapshots/<today>[-sk]/ (SITE=cz|sk)"
+	@echo "  site-pages      Refresh the committed ČSFD pages in tests/site/<cz|sk>/ (SITE=cz|sk), then commit them"
 	@echo "  drift-check     Download fresh CZ+SK pages and verify the script's selectors still match"
 
 bootstrap: install build  # First-time setup
@@ -66,6 +67,12 @@ login:  # Log in to ČSFD and save browser auth state (SITE=cz|sk, needs CSFD_US
 
 download-pages: # Download all pages from scripts/test-pages.txt into tests/snapshots/<today>/
 	$(PYTHON) scripts/download-test-pages.py download --site $(SITE)
+
+site-pages:  # Refresh tests/site/: ČSFD pages as they look without the script, cleaned of private data
+	$(PYTHON) scripts/download-test-pages.py download --site-pages --site $(SITE)
+	node scripts/clean-pages.mjs tests/snapshots/site-$(SITE) tests/site/$(SITE)
+	node --experimental-vm-modules ./node_modules/jest/bin/jest.js tests/sitePages.test.cjs --runInBand
+	@git --no-pager diff --stat -- tests/site
 
 drift-check:  # Download fresh CZ + SK pages and check the selectors the script depends on still match (manual, ~15 requests)
 	$(PYTHON) scripts/download-test-pages.py download --site cz

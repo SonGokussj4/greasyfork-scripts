@@ -3,8 +3,10 @@ import {
   getCsfdPathSegmentPattern,
   LINK_ICONS_ANIDB_ENABLED_KEY,
   LINK_ICONS_CREATOR_ENABLED_KEY,
+  LINK_ICONS_ENABLED_KEY,
   LINK_ICONS_FILM_ENABLED_KEY,
   LINK_ICONS_MAL_ENABLED_KEY,
+  LINK_ICONS_POSITION_KEY,
   LINK_ICONS_REVIEW_ENABLED_KEY,
   LINK_ICONS_STEAM_ENABLED_KEY,
   LINK_ICONS_USER_ENABLED_KEY,
@@ -12,6 +14,7 @@ import {
   LINK_ICONS_UPDATED_EVENT,
   LINK_ICONS_YOUTUBE_ENABLED_KEY,
 } from './config.js';
+import { getFeatureState } from './utils.js';
 
 const CREATOR_PATHS_PATTERN = getCsfdPathAliasPattern('creator');
 const REVIEWS_SEGMENTS_PATTERN = getCsfdPathSegmentPattern('reviews');
@@ -331,10 +334,6 @@ export function getLinkIconProviderByHref(href) {
   return LINK_ICON_PROVIDERS.find((provider) => provider.matches(url));
 }
 
-export function getLinkIconProviderById(providerId) {
-  return LINK_ICON_PROVIDERS.find((provider) => provider.id === providerId);
-}
-
 export function createLinkIconElement(provider) {
   const resolvedProvider =
     typeof provider === 'string' ? LINK_ICON_PROVIDERS.find((item) => item.id === provider) : provider;
@@ -464,6 +463,17 @@ export function applyConfiguredLinkIcons(
     link.dataset.ccLinkIconProvider = provider.id;
     link.dataset.ccLinkIconPosition = position;
     link.classList.add('cc-link-icon-target');
+  });
+}
+
+/** Icons by the links of reviews shown in our own windows and cards, as chosen in the menu. */
+export function applyReviewTextLinkIcons(root, selectors = '.cc-review-text a[href]') {
+  applyConfiguredLinkIcons(root, {
+    iconsEnabled: getFeatureState(LINK_ICONS_ENABLED_KEY, true),
+    position: localStorage.getItem(LINK_ICONS_POSITION_KEY) === 'after' ? 'after' : 'before',
+    isProviderEnabled: (provider) => getFeatureState(provider.storageKey, true),
+    selectors,
+    blockedClosestSelectors: ':not(*)', // None: the usual ones include our windows.
   });
 }
 

@@ -1,3 +1,4 @@
+import { openLinksInNewTab } from './reviews-data.js';
 import { createDetailsModalController, formatDetailValue } from './ui-utils.js';
 
 const DETAIL_FIELD_ORDER = Object.freeze([
@@ -24,7 +25,7 @@ function formatRecordValue(value) {
 }
 
 function compactRows(rows) {
-  return rows.filter((row) => row.value !== '' && row.value !== 'undefined' && row.value !== 'null');
+  return rows.filter(({ value }) => value != null && !['', 'undefined', 'null', 'NaN'].includes(String(value)));
 }
 
 function createDetailGroup(label, rows) {
@@ -38,6 +39,7 @@ function createDetailGroup(label, rows) {
 }
 
 function createStatusValue(row, record) {
+  if (row?.isUnrated) return 'Bez hodnocení';
   if (row?.isDeleted) return 'Smazané hodnocení';
   if (row?.isComputed) return 'Spočtené hodnocení';
   if (record?.computed === true) return 'Spočtené hodnocení';
@@ -63,15 +65,26 @@ function buildGroupedDetailItems(row) {
     'id',
     'userSlug',
     'lastUpdate',
+    'seriesToken',
+    'text',
+    'html',
+    'deleted',
   ]);
 
+  const { review } = row || {};
   const groups = [
+    review && {
+      type: 'group',
+      label: 'Recenze',
+      note: review.isDeleted ? `${review.date} · na ČSFD už není` : review.date,
+      html: openLinksInNewTab(review.html),
+    },
     createDetailGroup('Přehled', [
       { key: 'Název', value: row?.name || record.name || '' },
       { key: 'Typ', value: row?.typeDisplay || record.type || '' },
       { key: 'Rok', value: Number.isFinite(row?.yearValue) ? row.yearValue : record.year },
       { key: 'Hodnocení', value: row?.ratingText || formatRecordValue(record.rating) },
-      { key: 'Datum hodnocení', value: row?.date || record.date || '' },
+      { key: 'Ohodnoceno', value: row?.date || record.date || '' },
       { key: 'Stav', value: createStatusValue(row, record) },
     ]),
     createDetailGroup('Odkazy a vazby', [
@@ -81,14 +94,15 @@ function buildGroupedDetailItems(row) {
       { key: 'Nadřazené ID', value: record.parentId },
       { key: 'Token série/epizody', value: record.seriesToken },
     ]),
-    createDetailGroup('Spočtené hodnocení', [
-      { key: 'Spočtené', value: record.computed },
-      { key: 'Počet položek', value: record.computedCount },
-      { key: 'Zdroj výpočtu', value: record.computedFromText },
-    ]),
+    record.computed === true
+      ? createDetailGroup('Spočtené hodnocení', [
+          { key: 'Počet položek', value: record.computedCount },
+          { key: 'Zdroj výpočtu', value: record.computedFromText },
+        ])
+      : null,
     createDetailGroup('Technické údaje', [
-      { key: 'Record ID', value: record.id },
-      { key: 'Movie ID', value: record.movieId },
+      { key: 'ID záznamu', value: record.id },
+      { key: 'ID filmu', value: record.movieId },
       { key: 'Uživatel', value: record.userSlug },
       { key: 'Poslední změna', value: record.lastUpdate },
     ]),

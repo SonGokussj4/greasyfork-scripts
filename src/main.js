@@ -1,8 +1,11 @@
+import { applyHiddenReviewers } from './hidden-reviewers.js';
+import { initializeProfileLayout, startProfileLayoutEarly } from './profile-layout.js';
 import { Csfd } from './csfd.js';
 import { delay, getProfileLinkElement } from './utils.js';
 import './style.css';
 import { addSettingsButton } from './settings.js';
 import { setControlsDisabledByLoginState } from './ui-utils.js';
+import { startHomeLayoutEarly } from './home-layout.js';
 import { initializeHoverPreviews } from './hover-preview.js';
 import { applyFilmActionVisibility } from './film-actions.js';
 import { FILM_TABS_UPDATED_EVENT, applyFilmTabsVisibility } from './film-tabs.js';
@@ -17,6 +20,8 @@ import {
 import { installClickLogging } from './activity-log-clicks.js';
 import { applyMyDiscussions } from './my-discussions.js';
 import { applyCreatorOneLine } from './creator-filmography.js';
+import { initializeReviewBackup } from './reviews-page.js';
+import { initializeReviewIconCard } from './review-icons.js';
 import { initializeReviewDraftAutosave, setReviewDraftAutosaveEnabled } from './review-draft.js';
 
 /** Short page description for the log, e.g. "film /film/410649/recenze/" (no user names, see activity-log.js). */
@@ -37,6 +42,9 @@ function describePage(csfd) {
   console.debug('🟣 Script started');
   installConsoleCapture();
   installErrorCapture();
+
+  runLogged('startup', 'homepage panels before paint', () => startHomeLayoutEarly());
+  runLogged('startup', 'profile layout before paint', () => startProfileLayoutEarly());
 
   await delay(20);
 
@@ -109,10 +117,13 @@ function describePage(csfd) {
 
   console.debug('🟣 Adding stars (first pass)');
   await runLogged('feature', 'stars', () => csfd.addStars(), countStars);
+  await runLogged('feature', 'review card', () => initializeReviewIconCard((movieId) => csfd.stars[movieId]));
   await runLogged('feature', 'gallery image links', () => csfd.addGalleryImageFormatLinks());
   await runLogged('feature', 'link icons', () => csfd.addConfiguredLinkIcons());
   await runLogged('feature', 'hover previews', () => initializeHoverPreviews());
+  await runLogged('feature', 'profile layout', () => initializeProfileLayout());
   await runLogged('feature', 'review draft autosave', () => initializeReviewDraftAutosave());
+  await runLogged('feature', 'review backup', () => initializeReviewBackup());
 
   // CSFD loads some page sections asynchronously (Nette snippets, TV-tips table,
   // etc.).  Re-run addStars once the page is fully loaded and once more a bit
@@ -150,22 +161,35 @@ function describePage(csfd) {
   let forumObserverTimer = null;
 
   const FILM_LINK_SELECTOR = 'a[href*="/film/"]';
+  const RATING_BOX_SELECTOR = '.film-rating-average, .my-rating, .mobile-film-rating-detail';
+  const REVIEW_HEADER_SELECTOR = '.article-header-review-name';
+  const GALLERY_PICTURE_SELECTOR = '.gallery-item picture';
+  const MY_DISCUSSION_SELECTOR = '.box-discussion tr';
   const FORUM_POST_SELECTOR = '.article-forum-item, article.article-forum';
   const LINK_ICON_SELECTOR =
     'a[href*="/film/"], a[href*="/tvurce/"], a[href*="/tvorca/"], a[href*="/uzivatel/"], a[href*="youtube.com"], a[href*="youtu.be"], a[href*="store.steampowered.com"], a[href*="wikipedia.org"], a[href*="anidb.net"], a[href*="myanimelist.net"], .article-content.article-content-justify, .article-content.article-content-icons, .article-news-content.article-content-justify, span.comment';
 
-  // Single pass over the added nodes; stops early once every kind has been seen.
+  const CONTENT_SELECTORS = {
+    film: FILM_LINK_SELECTOR,
+    forum: FORUM_POST_SELECTOR,
+    linkIcon: LINK_ICON_SELECTOR,
+    ratingBox: RATING_BOX_SELECTOR,
+    review: REVIEW_HEADER_SELECTOR,
+    gallery: GALLERY_PICTURE_SELECTOR,
+    myDiscussion: MY_DISCUSSION_SELECTOR,
+  };
+
+  // Which kinds of content were added to the page.
   const classifyMutations = (mutationList) => {
-    const found = { film: false, forum: false, linkIcon: false };
+    const found = Object.fromEntries(Object.keys(CONTENT_SELECTORS).map((kind) => [kind, false]));
     const hit = (node, selector) => node.matches(selector) || node.querySelector(selector) !== null;
 
     for (const mutation of mutationList) {
       for (const node of mutation.addedNodes) {
         if (!(node instanceof Element)) continue;
-        found.film = found.film || hit(node, FILM_LINK_SELECTOR);
-        found.forum = found.forum || hit(node, FORUM_POST_SELECTOR);
-        found.linkIcon = found.linkIcon || hit(node, LINK_ICON_SELECTOR);
-        if (found.film && found.forum && found.linkIcon) return found;
+        for (const [kind, selector] of Object.entries(CONTENT_SELECTORS)) {
+          found[kind] = found[kind] || hit(node, selector);
+        }
       }
     }
 
@@ -174,6 +198,11 @@ function describePage(csfd) {
 
   const contentObserver = new MutationObserver((mutationList) => {
     const changes = classifyMutations(mutationList);
+    // These four only add what is missing, so they need no debounce to avoid a loop.
+    if (changes.ratingBox) runLogged('feature', 'rating box (page update)', () => csfd.refreshRatingBox());
+    if (changes.review) runLogged('feature', 'hide selected reviews (page update)', () => applyHiddenReviewers());
+    if (changes.gallery) runLogged('feature', 'gallery links (page update)', () => csfd.addGalleryImageFormatLinks());
+    if (changes.myDiscussion) runLogged('feature', 'my discussions (page update)', () => applyMyDiscussions());
     if (changes.film) {
       if (starObserverTimer === null) {
         starObserverTimer = window.setTimeout(() => {
@@ -262,13 +291,6 @@ function describePage(csfd) {
       }
     }),
   );
-  window.addEventListener(
-    'cc-hide-selected-reviews-updated',
-    loggedHandler('feature', 'cc-hide-selected-reviews-updated', () => {
-      csfd.hideSelectedUserReviews();
-    }),
-  );
-
   window.addEventListener(
     'cc-self-reply-toggled',
     loggedHandler('feature', 'cc-self-reply-toggled', (ev) => {

@@ -4,11 +4,9 @@ import {
   GALLERY_IMAGE_LINKS_ENABLED_KEY,
   HIDE_REVIEWS_SECTION_COLLAPSED_KEY,
   HIDE_SELECTED_REVIEWS_KEY,
-  HOVER_PREVIEW_CACHE_HOURS_KEY,
   HOVER_PREVIEW_ENABLED_KEY,
   HOVER_PREVIEW_SECTION_COLLAPSED_KEY,
   LINK_ICONS_ENABLED_KEY,
-  LINK_ICONS_POSITION_KEY,
   LINK_ICONS_SECTION_COLLAPSED_KEY,
   LINK_ICONS_UPDATED_EVENT,
   RATINGS_ESTIMATE_KEY,
@@ -33,6 +31,8 @@ import {
   SHOW_RATINGS_IN_REVIEWS_KEY,
   SHOW_RATINGS_KEY,
   SHOW_RATINGS_SECTION_COLLAPSED_KEY,
+  SHOW_REVIEW_ICONS_IN_TEXTS_KEY,
+  SHOW_REVIEW_ICONS_KEY,
 } from './config.js';
 import { getLinkIconSettingsItems } from './link-icons.js';
 import { getFilmActionSettingsItems } from './film-actions.js';
@@ -49,33 +49,19 @@ export const MENU_CONFIG = [
     category: 'Globální',
     items: [
       {
-        type: 'group',
+        type: 'toggle',
         id: 'cc-hide-home-panels',
         storageKey: 'cc_hide_home_panels',
         defaultValue: true,
         requiresLogin: false,
-        label: 'Domácí stránka - skryté panely',
+        label: 'Domácí stránka - panely',
         tooltip: '',
         infoIcon: {
           url: 'https://i.imgur.com/HkXrw6N.png',
-          text: 'Skryje nechtěné sekce na domovské stránce.\n\n👉 Klikni pro ukázku',
+          text: 'Panely na hlavní stránce lze skrýt a přesunout.\n\n👉 Klikni pro ukázku',
         },
         eventName: 'cc-hidden-panels-updated',
-        groupToggleId: 'cc-hide-panels-group-toggle',
-        groupBodyId: 'cc-hide-panels-group-body',
-        collapsedKey: 'cc_hide_panels_collapsed',
-        callback: 'updateHidePanelsUI',
-        childrenHtml: `
-            <div class="cc-form-field">
-                <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 4px;">
-                    <span title="Zde se zobrazují skryté panely. Pro jejich obnovení klikněte na křížek.">Skryté sekce:</span>
-                    <button type="button" id="cc-restore-all-panels-btn" class="cc-button cc-button-black cc-button-small" style="padding: 4px 8px; font-size: 10px;" title="Obnoví zobrazení všech skrytých panelů na domovské stránce.">Obnovit vše</button>
-                </div>
-                <div class="cc-pill-input-container cc-hide-panels-scroll" id="cc-hide-panels-pill-container" style="min-height: 36px; max-height: 120px; overflow-y: auto; align-items: flex-start; align-content: flex-start; cursor: default; background: #fdfdfd; scrollbar-width: thin;">
-                    <div class="cc-pills" id="cc-hide-panels-pills"></div>
-                    <span id="cc-hide-panels-empty" style="color: #999; font-size: 11px; padding: 2px 4px;">Žádné skryté panely...</span>
-                </div>
-            </div>`,
+        action: { id: 'cc-edit-home-btn', label: 'Upravit hlavní stránku', iconPath: 'M4 20h4L19 9l-4-4L4 16z' },
       },
       {
         type: 'toggle',
@@ -83,10 +69,10 @@ export const MENU_CONFIG = [
         storageKey: CLICKABLE_HEADER_BOXES_KEY,
         defaultValue: true,
         requiresLogin: false,
-        label: 'Boxy s tlačítkem "VÍCE" jsou klikatelné celé',
+        label: 'Klikací záhlaví boxů s „VÍCE“',
         infoIcon: {
           url: 'https://i.imgur.com/sV23XS2.png',
-          text: 'Boxy obsahující tlačítko "více" jsou klikatelné celé, ne jen "VÍCE".\n\n👉 Klikni pro ukázku',
+          text: 'U boxů s tlačítkem „VÍCE“ jde kliknout na celé záhlaví, ne jen na tlačítko.\n\n👉 Klikni pro ukázku',
         },
         tooltip: '',
         eventName: 'cc-clickable-header-boxes-toggled',
@@ -195,8 +181,8 @@ export const MENU_CONFIG = [
         label: 'Skrýt záložky u filmu',
         tooltip: '',
         infoIcon: {
-          url: '',
-          text: 'Skryje vybrané záložky pod filmem (Přehled, Recenze, Zajímavosti, Videa, Galerie, Hrají, Ocenění, OST, Filmotéka, Diskuze…). Ostatní se pak vejdou na řádek a nemusí se schovávat pod "další".',
+          url: `${HELP_IMAGE_BASE}help/skryt-zalozky-u-filmu.png`,
+          text: 'Skryje vybrané záložky pod filmem. Ostatní se pak vejdou na řádek a neschovávají se pod „další“.\n\n👉 Klikni pro ukázku',
         },
         eventName: FILM_TABS_UPDATED_EVENT,
         groupToggleId: 'cc-film-tabs-group-toggle',
@@ -223,6 +209,34 @@ export const MENU_CONFIG = [
         collapsedKey: SHOW_RATINGS_SECTION_COLLAPSED_KEY,
         callback: 'updateShowRatingsUI',
         childrenItems: [
+          {
+            type: 'toggle',
+            id: 'cc-show-review-icons',
+            storageKey: SHOW_REVIEW_ICONS_KEY,
+            defaultValue: true,
+            label: 'Ikona u filmů s vlastní recenzí',
+            tooltip: '',
+            infoIcon: {
+              url: `${HELP_IMAGE_BASE}help/ikona-recenze.png`,
+              text: 'Ukáže ikonu u filmů s vlastní recenzí. Nejdřív je nutné recenze načíst (Načíst z ČSFD → Recenze).\n\n👉 Klikni pro ukázku',
+            },
+            eventName: 'cc-ratings-updated',
+            callback: 'updateShowRatingsUI',
+          },
+          {
+            type: 'toggle',
+            id: 'cc-show-review-icons-in-texts',
+            storageKey: SHOW_REVIEW_ICONS_IN_TEXTS_KEY,
+            defaultValue: true,
+            label: 'Ikona recenze i uvnitř textů',
+            tooltip: '',
+            infoIcon: {
+              url: `${HELP_IMAGE_BASE}help/ikona-recenze-v-textech.png`,
+              text: 'Ukáže ikonu vlastní recenze i u odkazů uvnitř textů recenzí, deníčků, diskuzí a novinek.\n\n👉 Klikni pro ukázku',
+            },
+            eventName: 'cc-ratings-updated',
+            callback: null,
+          },
           {
             type: 'toggle',
             id: 'cc-show-ratings-in-reviews',
@@ -361,7 +375,7 @@ export const MENU_CONFIG = [
         tooltip: '',
         infoIcon: {
           url: 'https://i.imgur.com/bk53rbW.png',
-          text: 'Skrýt komentáře a recenze uživatelů, které nechcete číst.\n\n👉 Klikni pro ukázku',
+          text: 'Skryje recenze lidí, které nechcete číst. Jméno přidáte tady, nebo ikonou oka u recenze.\n\n👉 Klikni pro ukázku',
         },
         eventName: 'cc-hide-selected-reviews-updated',
         groupToggleId: 'cc-hide-reviews-group-toggle',
@@ -370,15 +384,12 @@ export const MENU_CONFIG = [
         callback: 'updateHideReviewsUI',
         childrenHtml: `
             <label class="cc-form-field">
-                <span title="Zadejte uživatelské jméno a potvrďte klávesou Enter.">Jmena uživatelů (oddělte mezerou)</span>
-                <div class="cc-pill-input-container" id="cc-hide-reviews-pill-container" title="Zadejte jméno uživatele a stiskněte Enter nebo Mezeru">
+                <span>Jména uživatelů (potvrďte Enterem)</span>
+                <div class="cc-pill-input-container" id="cc-hide-reviews-pill-container">
                     <div class="cc-pills" id="cc-hide-reviews-pills"></div>
                     <input type="text" data-bwignore="true" id="cc-hide-reviews-pill-input" placeholder="Přidat jméno..." />
                 </div>
-            </label>
-            <div class="cc-sub-actions" style="margin-top: 6px;">
-                <button type="button" id="cc-hide-reviews-apply" class="cc-button cc-button-red cc-button-small" title="Okamžitě uloží seznam a skryje vybrané recenze.">Uložit jména</button>
-            </div>`,
+            </label>`,
       },
     ],
   },

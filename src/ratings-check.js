@@ -432,7 +432,10 @@ function createModal() {
       </div>
     </div>`;
 
-  const close = () => overlay.classList.remove('visible');
+  const close = () => {
+    overlay.classList.remove('visible');
+    opener?.focus();
+  };
   overlay.querySelector('.cc-ratings-check-close').addEventListener('click', close);
   overlay.addEventListener('click', (event) => {
     if (event.target === overlay) close();
@@ -469,10 +472,13 @@ function createModal() {
   return overlay;
 }
 
+let opener = null;
 export function openRatingsCheckModal() {
   const overlay = document.querySelector('#cc-ratings-check-overlay') || createModal();
   renderModal(overlay);
   overlay.classList.add('visible');
+  opener = document.activeElement;
+  overlay.querySelector('.cc-ratings-check-close').focus();
 }
 
 /** Keeps the "!" alerts in sync with the stored report (`root` may not be in the document yet). */

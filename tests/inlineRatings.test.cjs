@@ -263,6 +263,18 @@ describe('inline ratings', () => {
     const title = document.querySelector('h3.film-title-inline');
     const myRating = title?.querySelector('.cc-own-rating.cc-own-rating-foreign-profile');
 
+    // Name, year, type, their rating, our rating.
+    expect(myRating?.previousElementSibling?.querySelector('.stars-2')).not.toBeNull();
+    expect(myRating?.parentElement?.className).toBe('film-title-info');
+
+    // Also last when they have not rated the film.
+    myRating.previousElementSibling.remove();
+    myRating.remove();
+    delete document.querySelector('a.film-title-name').dataset.ccStarAdded;
+    await csfd.addStars();
+    const { lastElementChild } = document.querySelector('.film-title-info');
+    expect(lastElementChild.classList.contains('cc-own-rating')).toBe(true);
+    lastElementChild.before(Object.assign(document.createElement('span'), { className: 'star-rating' }));
     expect(document.querySelectorAll('h3 .star-rating').length).toBe(2);
     expect(myRating?.querySelector('.stars')?.classList.contains('stars-1')).toBe(true);
     expect(document.querySelector('a.film-title-name')?.dataset.ccStarAdded).toBe('true');
