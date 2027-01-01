@@ -3238,7 +3238,7 @@ span.comment .cc-own-rating,
 .cc-own-rating-foreign-profile {
     border: 1px solid transparent;
     border-radius: 10px;
-    background: rgba(0, 0, 0, 0.045) padding-box;
+    background: rgba(0, 0, 0, 0.065) padding-box;
     box-sizing: border-box;
     padding: 0px 5px;
     margin-right: 3px;
@@ -3275,7 +3275,7 @@ article.article-forum .article-content.article-content-icons li .cc-own-rating-f
 }
 
 .dark-mode :is(span.comment .cc-own-rating, .cc-own-rating-foreign-profile) {
-    background-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.11);
 }
 
 div.plot-preview .cc-own-rating,

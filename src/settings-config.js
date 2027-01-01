@@ -217,7 +217,8 @@ export const MENU_CONFIG = [
             label: 'Ikona u filmů s vlastní recenzí',
             tooltip: '',
             infoIcon: {
-              text: 'Ukáže ikonu u filmů s vlastní recenzí. Nejdřív je nutné recenze načíst (Načíst z ČSFD → Recenze).',
+              url: `${HELP_IMAGE_BASE}help/ikona-recenze.png`,
+              text: 'Ukáže ikonu u filmů s vlastní recenzí. Nejdřív je nutné recenze načíst (Načíst z ČSFD → Recenze).\n\n👉 Klikni pro ukázku',
             },
             eventName: 'cc-ratings-updated',
             callback: null,
@@ -230,7 +231,8 @@ export const MENU_CONFIG = [
             label: 'Ikona recenze i uvnitř textů',
             tooltip: '',
             infoIcon: {
-              text: 'Ukáže ikonu vlastní recenze i u odkazů uvnitř textů recenzí, deníčků, diskuzí a novinek.',
+              url: `${HELP_IMAGE_BASE}help/ikona-recenze-v-textech.png`,
+              text: 'Ukáže ikonu vlastní recenze i u odkazů uvnitř textů recenzí, deníčků, diskuzí a novinek.\n\n👉 Klikni pro ukázku',
             },
             eventName: 'cc-ratings-updated',
             callback: null,
