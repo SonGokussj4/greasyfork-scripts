@@ -4762,9 +4762,9 @@ header.article-header>h3>span.cc-own-rating-foreign-profile {
     width: 88px;
 }
 
-/* Tables with another user's ratings: the pill is only drawn behind the stars and takes no space,
-   so our stars stay in line with ČSFD's stars in the same row */
-.cc-compare-ratings-table .cc-own-rating-foreign-profile {
+/* Right beside another user's rating (tables, headers of their reviews): the pill is only drawn behind
+   the stars and takes no space, so our stars stay in line with ČSFD's stars */
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile {
     display: inline-block;
     position: relative;
     isolation: isolate;
@@ -4774,22 +4774,33 @@ header.article-header>h3>span.cc-own-rating-foreign-profile {
     border: 0;
     background: none;
     overflow: visible;
+    line-height: inherit;
     vertical-align: baseline;
+    transform: none;
+}
+
+/* One half of the gap on each side: where the line breaks, the pill starts at its very left */
+h3.film-title-inline .film-title-info .cc-own-rating-foreign-profile {
+    margin-left: 7px;
+}
+
+h3.film-title-inline .film-title-info .star-rating:has(+ .cc-own-rating-foreign-profile) {
+    margin-right: 7px;
 }
 
 /* The icon is centred on the pill and does not move the stars either */
-.cc-my-rating-cell .cc-own-rating-foreign-profile:has(> .cc-review-icon) {
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:has(> .cc-review-icon) {
     padding-right: 17px;
 }
 
-.cc-my-rating-cell .cc-own-rating-foreign-profile>.cc-review-icon {
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile>.cc-review-icon {
     position: absolute;
     top: 50%;
     right: 0;
     transform: translateY(-50%);
 }
 
-.cc-my-rating-cell .cc-own-rating-computed-count {
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-computed-count {
     position: static;
     margin: 0;
     line-height: calc(var(--font-size-default) * 1.5);
@@ -4804,11 +4815,11 @@ header.article-header>h3>span.cc-own-rating-foreign-profile {
 }
 
 /* A review without a rating: keeps the height of a line */
-.cc-my-rating-cell .cc-own-rating-foreign-profile:not(.star-rating)::after {
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile:not(.star-rating)::after {
     content: "\200b";
 }
 
-.cc-compare-ratings-table .cc-own-rating-foreign-profile::before {
+:is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile::before {
     content: "";
     position: absolute;
     z-index: -1;
@@ -4819,11 +4830,11 @@ header.article-header>h3>span.cc-own-rating-foreign-profile {
     background: rgba(0, 0, 0, 0.065);
 }
 
-.dark-mode .cc-compare-ratings-table .cc-own-rating-foreign-profile {
+.dark-mode :is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile {
     background: none;
 }
 
-.dark-mode .cc-compare-ratings-table .cc-own-rating-foreign-profile::before {
+.dark-mode :is(.cc-compare-ratings-table, h3.film-title-inline .film-title-info) .cc-own-rating-foreign-profile::before {
     background: rgba(255, 255, 255, 0.11);
 }
 

@@ -1275,7 +1275,9 @@ export class Csfd {
       } else {
         const headingAncestor = link.closest('h1, h2, h3, h4, h5, h6');
         if (headingAncestor && link.classList.contains('film-title-name')) {
-          link.insertAdjacentElement('afterend', starElement);
+          // Another user's rating comes after the year and the type, ours belongs right behind it.
+          const theirRating = headingAncestor.querySelector('.film-title-info .star-rating:not(.cc-own-rating)');
+          (theirRating || link).insertAdjacentElement('afterend', starElement);
         } else if (headingAncestor) {
           headingAncestor.appendChild(starElement);
         } else if (this.isInlineTextRatingLink(link)) {
