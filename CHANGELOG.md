@@ -8,7 +8,7 @@
 - Záloha vlastních recenzí (Načíst z ČSFD → Recenze). Je v tabulce hodnocení i v CSV, a to i po smazání recenze z ČSFD.
 - Recenze vybraných lidí skryje ikona oka přímo u recenze (po zapnutí „Skrýt recenze lidí“).
 - Náhled filmu má odkazy do galerie, videí, zajímavostí (i s počty) a diskuze, u seriálu i počet sérií a epizod.
-- Ikona vedle vlastního hodnocení ukáže, že k filmu existuje i vlastní recenze. Po najetí myší ji zobrazí celou, kliknutí otevře recenzi na ČSFD. Lze vypnout v menu.
+- Ikona vedle vlastního hodnocení ukáže, že k filmu existuje i vlastní recenze. Po najetí myší ji zobrazí celou (i s odkazem na úpravu), kliknutí ji otevře na ČSFD. Lze vypnout v menu.
 - Na mobilu je u filmu vidět průměr oblíbených a datum vlastního hodnocení.
 
 ### Changed

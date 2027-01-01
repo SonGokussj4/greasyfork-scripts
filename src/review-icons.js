@@ -23,6 +23,9 @@ export const REVIEW_ICON = `
   </svg>
 `;
 
+// ČSFD's own: its links "Upravit recenzi" lead there.
+const EDIT_HASH = '#open-review-form';
+
 // movieId → the stored review, null without one
 let knownReviews = new Map();
 
@@ -107,10 +110,10 @@ export async function addNativeRatingReviewIcons(userSlug) {
   }
 }
 
-/** The film's review page on the site the user is on, at their own review. */
-export function getOwnReviewUrl(review) {
+/** The film's review page on the site the user is on, at their own review; with EDIT_HASH in the form to edit it. */
+export function getOwnReviewUrl(review, hash = OWN_REVIEW_HASH) {
   const { pathname } = new URL(review.fullUrl, location.origin);
-  return `${location.origin}${pathname.replace(/\/$/, '')}/${getCsfdPathSegment('reviews')}/${OWN_REVIEW_HASH}`;
+  return `${location.origin}${pathname.replace(/\/$/, '')}/${getCsfdPathSegment('reviews')}/${hash}`;
 }
 
 /**
@@ -133,6 +136,7 @@ export function initializeReviewIconCard(getRating) {
       // Right beside the rating of ČSFD, which may be newer than the stored one.
       row.isRatingHidden = icon.classList.contains('is-beside');
       row.reviewUrl = getOwnReviewUrl(review);
+      row.editUrl = getOwnReviewUrl(review, EDIT_HASH);
       return row;
     },
   });
@@ -141,10 +145,20 @@ export function initializeReviewIconCard(getRating) {
   // Some icons are inside links or the stars to click, which must not react.
   let pointerType = 'mouse'; // Not every browser tells it in the click itself.
   document.addEventListener('pointerdown', (event) => (pointerType = event.pointerType), true);
+  // On the review page itself the link would only change the hash, which opens nothing.
+  const editOnThisPage = (event) => {
+    const link = event.target.closest('.cc-rt-review-edit');
+    const button = document.querySelector('#review-add-button');
+    if (!link || !button || event.button !== 0 || new URL(link.href).pathname !== location.pathname) return;
+    event.preventDefault();
+    reviewCard.hide();
+    button.click();
+  };
   const onClick = (event) => {
     const icon = event.target.closest?.('.cc-review-icon');
     if (!icon) {
       if (!reviewCard.card.contains(event.target)) reviewCard.hide();
+      else editOnThisPage(event);
       return;
     }
     if (event.button > 1) return;

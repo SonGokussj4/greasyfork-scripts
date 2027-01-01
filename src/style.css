@@ -18,7 +18,7 @@
 
 /* Our windows are white on the dark page too. ČSFD changes its variables and the colours of bare elements there,
    so both get their light values back. */
-.dark-mode :is(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card) {
+.dark-mode :is(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card:not(.is-on-page)) {
     --color-white: #fff;
     --color-near-white-lighter: #fafafa;
     --color-near-white: #f7f7f7;
@@ -46,7 +46,7 @@
     color: #000;
 }
 
-.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card) :is(h2, h3, h4, p, ul, ol, table) {
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card:not(.is-on-page)) :is(h2, h3, h4, p, ul, ol, table) {
     color: inherit;
 }
 
@@ -2809,6 +2809,46 @@ body.cc-menu-open .box-video {
     text-align: left;
 }
 
+.dark-mode .cc-rt-review-card.is-on-page {
+    border-color: #46484f;
+    background:
+        linear-gradient(#24262c, #24262c) bottom / 100% 24px no-repeat local,
+        linear-gradient(to top, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0)) bottom / 100% 14px no-repeat scroll,
+        #24262c;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+}
+
+.dark-mode .is-on-page .cc-rt-review-head {
+    border-color: #46484f;
+    background: #24262c;
+    color: #a0a0a0;
+}
+
+.dark-mode .is-on-page .cc-rt-review-head strong {
+    color: #fff;
+}
+
+.dark-mode .is-on-page .cc-rt-review-rating,
+.dark-mode .is-on-page .cc-rt-review-head a:hover {
+    color: #e64646;
+}
+
+.dark-mode .is-on-page .cc-rt-review-rating.is-dark {
+    color: #c4c4c4;
+}
+
+.dark-mode .is-on-page .cc-rt-review-rating span {
+    color: #5a5c63;
+}
+
+.dark-mode .is-on-page .cc-review-text {
+    color: #d0d0d0;
+}
+
+.dark-mode .is-on-page .cc-review-text a {
+    color: #7fa9ec;
+}
+
 .cc-rt-review-card[hidden] {
     display: none;
 }
@@ -2840,6 +2880,13 @@ body.cc-menu-open .box-video {
 
 .cc-rt-review-card .cc-rt-review-head a:hover {
     color: #b8321d;
+}
+
+.cc-rt-review-card .cc-rt-review-head .cc-rt-review-edit {
+    display: inline-flex;
+    margin: -6px -8px -6px 0;
+    padding: 6px 8px;
+    vertical-align: middle;
 }
 
 /* Where a click on the icon leads, below the header of ČSFD */

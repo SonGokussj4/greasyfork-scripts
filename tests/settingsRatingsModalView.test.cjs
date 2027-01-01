@@ -170,6 +170,31 @@ test('the review card opens although the mouse crosses the picture inside the ic
   fire('pointerout', other, document.body);
   jest.advanceTimersByTime(500);
 
+  // Resting over an icon which the open card covers.
+  const overCard = () => card.dispatchEvent(Object.assign(new MouseEvent('pointermove'), { pointerType: 'mouse' }));
+  document.elementsFromPoint = () => [card, other];
+  fire('pointermove', button);
+  jest.advanceTimersByTime(500);
+  fire('pointerout', button, card);
+  fireCard('pointerenter');
+  overCard();
+  jest.advanceTimersByTime(500);
+  expect(card.textContent).toContain('05.02.2024');
+  fire('pointerout', other, document.body);
+  jest.advanceTimersByTime(500);
+  // Not while reading: then the mouse may rest anywhere.
+  fire('pointermove', button);
+  jest.advanceTimersByTime(500);
+  fire('pointerout', button, card);
+  fireCard('pointerenter');
+  jest.advanceTimersByTime(3000);
+  overCard();
+  jest.advanceTimersByTime(500);
+  expect(card.textContent).toContain('01.02.2024');
+  delete document.elementsFromPoint;
+  fireCard('pointerleave');
+  jest.advanceTimersByTime(500);
+
   // Out and back before the card opened.
   fire('pointermove', button);
   fire('pointerout', button, document.body);

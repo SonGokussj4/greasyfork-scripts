@@ -8,9 +8,17 @@ import { escapeHtml } from './utils.js';
 
 const SHOW_DELAY_MS = 150;
 const HIDE_DELAY_MS = 200;
+// This long the mouse may only be crossing the card on its way to an icon under it.
+const CROSSING_MS = 1000;
 const GAP_PX = 6;
 const MAX_HEIGHT_PX = 460;
 const MIN_WIDTH_PX = 280; // Beside the icon the card may be narrower than usual.
+
+const EDIT_ICON = `
+  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <path d="M4 20H8L19 9L15 5L4 16ZM12.5 7.5L16.5 11.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+`;
 
 /** The rating as stars, the missing ones grey. */
 export function buildStarsHtml(row) {
@@ -23,11 +31,14 @@ function buildCardHtml(row) {
   const ratingClass = row.isComputed || !(row.ratingValue > 0) ? 'is-dark' : '';
   const date = row.review.isDeleted ? `${row.review.date} · na ČSFD už není` : row.review.date;
   const name = escapeHtml(row.name);
+  const editLink = row.editUrl
+    ? `<a class="cc-rt-review-edit" href="${escapeHtml(row.editUrl)}" title="Upravit recenzi" aria-label="Upravit recenzi">${EDIT_ICON}</a>`
+    : '';
   return `
     <div class="cc-rt-review-head ${row.isRatingHidden ? 'is-one-line' : ''}">
       <strong>${row.reviewUrl ? `<a href="${escapeHtml(row.reviewUrl)}">${name}</a>` : name}</strong>
       ${row.isRatingHidden ? '' : `<span class="cc-rt-review-rating ${ratingClass}">${rating}</span>`}
-      <span>${escapeHtml(date)}</span>
+      <span>${escapeHtml(date)}${editLink}</span>
     </div>
     <div class="cc-review-text">${openLinksInNewTab(row.review.html)}</div>`;
 }
@@ -124,10 +135,32 @@ export function attachReviewCard({ container, area, iconSelector, getBesideEleme
     // Also fires between the button and the picture inside it, which is not leaving.
     if (button && !button.contains(event.relatedTarget)) hideSoon();
   });
-  card.addEventListener('pointerenter', () => clearTimeout(timer));
+  let enteredAt = 0;
+  card.addEventListener('pointerenter', () => {
+    clearTimeout(timer);
+    enteredAt = Date.now();
+  });
+  // The card may cover the icon the mouse is heading for: resting over that icon opens its card.
+  card.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    const covered =
+      Date.now() - enteredAt < CROSSING_MS
+        ? document
+            .elementsFromPoint?.(event.clientX, event.clientY)
+            .map((element) => element.closest(iconSelector))
+            .find((icon) => icon && icon !== shownButton && area.contains(icon))
+        : null;
+    if (covered && covered === waitingButton) return;
+    clearTimeout(timer);
+    waitingButton = covered || null;
+    if (covered) timer = setTimeout(() => show(covered), SHOW_DELAY_MS);
+  });
   // A finger "leaves" after every tap and scroll.
   card.addEventListener('pointerleave', (event) => {
-    if (event.pointerType === 'mouse') hideSoon();
+    if (event.pointerType !== 'mouse') return;
+    // The card of a covered icon has just opened beside the resting mouse.
+    if (shownButton?.contains(event.relatedTarget)) clearTimeout(timer);
+    else hideSoon();
   });
 
   return {
