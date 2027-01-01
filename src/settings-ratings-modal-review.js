@@ -19,7 +19,7 @@ export function buildStarsHtml(row) {
 
 function buildCardHtml(row) {
   let rating = row.isUnrated ? 'Bez hodnocení' : buildStarsHtml(row);
-  if (row.isRatingUnknown) rating = '';
+  if (row.isRatingHidden) rating = '';
   const date = row.review.isDeleted ? `${row.review.date} · na ČSFD už není` : row.review.date;
   return `
     <div class="cc-rt-review-head">
@@ -94,7 +94,10 @@ export function attachReviewCard({ container, area, iconSelector, getRow }) {
     if (button && !button.contains(event.relatedTarget)) hideSoon();
   });
   card.addEventListener('pointerenter', () => clearTimeout(timer));
-  card.addEventListener('pointerleave', hideSoon);
+  // A finger "leaves" after every tap and scroll.
+  card.addEventListener('pointerleave', (event) => {
+    if (event.pointerType === 'mouse') hideSoon();
+  });
 
   return {
     card,

@@ -36,7 +36,7 @@ describe.each(pages)('%s', (page) => {
   test('has nothing private or executable', () => {
     expect(document.querySelectorAll('script, iframe').length).toBe(0);
     expect(document.querySelectorAll('.dropdown-content.messages > *, .dropdown-content.notifications > *').length).toBe(0);
-    expect(html.match(/highlight-message|secureHandle-|[?&;]do=/g)).toBeNull();
+    expect(html.match(/highlight-message|secureHandle-|[?&;-]do=|_token_=[^"'&\\]/g)).toBeNull();
     expect([...document.querySelectorAll('input[type="hidden"]')].filter((input) => input.value)).toEqual([]);
     expect([...document.querySelectorAll('textarea')].filter((textarea) => textarea.value)).toEqual([]);
   });
@@ -59,7 +59,9 @@ test('cleaning removes tokens, messages, drafts and e-mails, keeps the content',
     <body onload="secret2"><div class="dropdown-content messages"><ul><li>secret3</li></ul></div>
     <a id="page" href="/film/1-a/?page=2&amp;do=secret4&amp;x-_token_=secret5#tab">Film</a>
     <a href="#secureHandle-frm-x=secret6">*</a><form action="/x/?do=secret7"><input type="hidden" name="_token_" value="secret8">
-    <textarea>secret9</textarea></form><p>secret10@mail.cz</p><!-- secret11 --></body></html>`);
+    <textarea>secret9</textarea></form><p data-x='{"u":"/a?_token_=secret12"}'>secret10@mail.cz</p>
+    <button formaction="/a/?x-do=secret13"></button><section class="box--personal-note"><div class="box-content">secret14</div></section>
+    <section><header class="updated-box-header"><a href="/soukrome/x/">x</a></header><div class="updated-box-content">secret15</div></section><!-- secret11 --></body></html>`);
   expect(html).not.toMatch(/secret\d/);
   expect(html).toContain('href="/film/1-a/?page=2#tab"');
   expect(stylesheet).toBe('https://static.x/styles.min.css');

@@ -115,8 +115,8 @@ export function initializeReviewIconCard(getRating) {
       const stored = getRating(movieId);
       const rating = typeof stored === 'number' ? { movieId, rating: stored } : stored;
       const row = toModalRows(rating && rating.deleted !== true ? [{ ...review, ...rating }] : [], undefined, [review])[0];
-      // ČSFD shows a rating that is not stored here.
-      row.isRatingUnknown = row.isUnrated && !icon.closest('.cc-own-rating');
+      // Right beside the rating of ČSFD, which may be newer than the stored one.
+      row.isRatingHidden = icon.classList.contains('is-beside');
       return row;
     },
   });

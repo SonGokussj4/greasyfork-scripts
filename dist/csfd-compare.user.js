@@ -3781,7 +3781,7 @@
 
   function buildCardHtml(row) {
     let rating = row.isUnrated ? 'Bez hodnocení' : buildStarsHtml(row);
-    if (row.isRatingUnknown) rating = '';
+    if (row.isRatingHidden) rating = '';
     const date = row.review.isDeleted ? `${row.review.date} · na ČSFD už není` : row.review.date;
     return `
     <div class="cc-rt-review-head">
@@ -3856,7 +3856,10 @@
       if (button && !button.contains(event.relatedTarget)) hideSoon();
     });
     card.addEventListener('pointerenter', () => clearTimeout(timer));
-    card.addEventListener('pointerleave', hideSoon);
+    // A finger "leaves" after every tap and scroll.
+    card.addEventListener('pointerleave', (event) => {
+      if (event.pointerType === 'mouse') hideSoon();
+    });
 
     return {
       card,
@@ -3985,8 +3988,8 @@
         const stored = getRating(movieId);
         const rating = typeof stored === 'number' ? { movieId, rating: stored } : stored;
         const row = toModalRows(rating && rating.deleted !== true ? [{ ...review, ...rating }] : [], undefined, [review])[0];
-        // ČSFD shows a rating that is not stored here.
-        row.isRatingUnknown = row.isUnrated && !icon.closest('.cc-own-rating');
+        // Right beside the rating of ČSFD, which may be newer than the stored one.
+        row.isRatingHidden = icon.classList.contains('is-beside');
         return row;
       },
     });

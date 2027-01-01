@@ -116,6 +116,13 @@ describe('icon of the own review', () => {
     expect(card.querySelector('.cc-review-text strong').textContent).toBe('Skvělé');
     expect(card.querySelector('.cc-review-text a').target).toBe('_blank');
 
+    // Scrolling the card with a finger must not close it.
+    jest.useFakeTimers();
+    card.dispatchEvent(Object.assign(new Event('pointerleave'), { pointerType: 'touch' }));
+    jest.advanceTimersByTime(1000);
+    jest.useRealTimers();
+    expect(card.hidden).toBe(false);
+
     document.querySelector('#f40').click();
     expect(card.hidden).toBe(true);
   });

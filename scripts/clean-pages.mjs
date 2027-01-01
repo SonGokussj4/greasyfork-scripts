@@ -15,7 +15,9 @@ import { JSDOM } from 'jsdom';
 const STYLESHEET = 'link[rel~="stylesheet"][href*="styles.min.css"]';
 // The header drop-downs: messages with their text, notifications of favourite users, the watch list.
 const PRIVATE_LISTS = '.dropdown-content.messages, .dropdown-content.notifications, .dropdown-content.wantsee';
-const URL_ATTRIBUTE = /^(?:href|src|action)$|^data-.*(?:src|url|href|link)$/;
+// Reviews of favourite users and soul mates on the homepage: whose they are is the user's business.
+const PRIVATE_BOX_LINK = '[class*="box-header"] a[href*="/soukrome/"], [class*="box-header"] a[href*="/sukromne/"]';
+const URL_ATTRIBUTE = /^(?:href|src|action|formaction)$|^data-.*(?:src|url|href|link)$/;
 
 /** ČSFD signs links and forms: "#secureHandle-…", "?do=…", "?_token_=…", "?…-token=…". */
 function cleanUrl(value) {
@@ -23,7 +25,7 @@ function cleanUrl(value) {
   if (/^\.\/.*_files\//.test(value)) return ''; // Pages saved from the browser with "Save as".
   const [address, hash] = value.replace(/^\/\//, 'https://').split('#');
   const [base, query] = address.split('?');
-  const params = (query || '').split('&').filter((param) => param && !/^(?:do|[^=]*(?:token|_sec|_fid|hash)[^=]*)=/i.test(param));
+  const params = (query || '').split('&').filter((param) => param && !/^(?:(?:[^=]*-)?do|[^=]*(?:token|_sec|_fid|hash)[^=]*)=/i.test(param));
   return base + (params.length ? `?${params.join('&')}` : '') + (hash === undefined ? '' : `#${hash}`);
 }
 
@@ -42,6 +44,10 @@ export function cleanPage(source) {
 
   document.querySelectorAll(PRIVATE_LISTS).forEach((list) => list.replaceChildren());
   document.querySelectorAll('a[href*="highlight-message"]').forEach((link) => (link.closest('li, article') || link).remove());
+  document.querySelectorAll(PRIVATE_BOX_LINK).forEach((link) => {
+    link.closest('section')?.querySelector('[class*="box-content"]')?.replaceChildren();
+  });
+  document.querySelectorAll('.box--personal-note .box-content').forEach((note) => note.replaceChildren());
   document.querySelectorAll('textarea').forEach((textarea) => (textarea.textContent = ''));
   document.querySelectorAll('input[type="hidden"], input[type="password"], input[type="email"]').forEach((input) => {
     if (input.hasAttribute('value')) input.setAttribute('value', '');
@@ -61,6 +67,7 @@ export function cleanPage(source) {
   const html = dom
     .serialize()
     .replace(/[\w.+-]+@[\w-]+\.[a-z]{2,}(?!\w)/gi, 'user@example.com')
+    .replace(/(_token_=)[^"'&\s\\]+/g, '$1')
     .replace(/[ \t]+$/gm, '')
     .replace(/\n{2,}/g, '\n');
   return { html: `${html.trim()}\n`, stylesheet: stylesheetUrl };
