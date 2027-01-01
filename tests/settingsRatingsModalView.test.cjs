@@ -133,7 +133,7 @@ test('one click chooses a year, a second one a range of years, the next one star
 test('the review card opens although the mouse crosses the picture inside the icon, and closes after leaving', () => {
   jest.useFakeTimers();
   const review = { movieId: 1, text: 'Text', html: '<strong>Text</strong>', date: '01.02.2024' };
-  openRatingsTableView({ rows: toModalRows(RECORDS, undefined, [review]), modalTitle: 'Tabulka hodnocení' });
+  openRatingsTableView({ rows: toModalRows(RECORDS, undefined, [review, { ...review, movieId: 2, date: '05.02.2024' }]), modalTitle: 'Tabulka hodnocení' });
   const button = $('.cc-ratings-table-review-btn');
   const picture = button.querySelector('svg');
   const fire = (type, target, relatedTarget = null) =>
@@ -150,6 +150,25 @@ test('the review card opens although the mouse crosses the picture inside the ic
   fire('pointerout', picture, document.body);
   jest.advanceTimersByTime(500);
   expect(isOpen()).toBe(false);
+
+  // Over another icon too quickly to open it, back to the open card and then to that icon again.
+  const other = document.querySelectorAll('.cc-ratings-table-review-btn')[1];
+  const card = $('.cc-rt-review-card');
+  const fireCard = (type) => card.dispatchEvent(Object.assign(new MouseEvent(type), { pointerType: 'mouse' }));
+  fire('pointermove', button);
+  jest.advanceTimersByTime(500);
+  fire('pointerout', button, other);
+  fire('pointermove', other);
+  fire('pointerout', other, card);
+  fireCard('pointerenter');
+  jest.advanceTimersByTime(500);
+  expect(card.textContent).toContain('01.02.2024');
+  fireCard('pointerleave');
+  fire('pointermove', other);
+  jest.advanceTimersByTime(500);
+  expect(card.textContent).toContain('05.02.2024');
+  fire('pointerout', other, document.body);
+  jest.advanceTimersByTime(500);
 
   // Out and back before the card opened.
   fire('pointermove', button);

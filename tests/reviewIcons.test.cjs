@@ -99,20 +99,24 @@ describe('icon of the own review', () => {
     expect(count('.my-rating .cc-review-icon')).toBe(1);
   });
 
-  test('opens a card with the formatted review, without following the link around it', async () => {
-    reviews['1-me:10'] = { movieId: 10, name: 'Duna', date: '01.02.2024', html: '<strong>Skvělé</strong> <a href="https://x.cz/">odkaz</a>' };
+  test('a tap opens a card with the formatted review, without following the link around it', async () => {
+    reviews['1-me:10'] = { movieId: 10, name: 'Duna', fullUrl: 'https://www.csfd.sk/film/10-duna/', date: '01.02.2024', html: '<strong>Skvělé</strong> <a href="https://x.cz/">odkaz</a>' };
     await draw();
     icons.initializeReviewIconCard(() => ({ movieId: 10, rating: 4 }));
     const card = document.querySelector('.cc-rt-review-card');
     const onLinkClick = jest.fn();
     document.body.addEventListener('click', onLinkClick);
 
+    document.body.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerType: 'touch' }));
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
     document.querySelector('#f10 .cc-review-icon path').dispatchEvent(click);
     expect(card.hidden).toBe(false);
     expect(click.defaultPrevented).toBe(true);
     expect(onLinkClick).not.toHaveBeenCalled();
     expect(card.textContent).toContain('★★★★');
+    expect(card.querySelector('.cc-rt-review-head a').getAttribute('href')).toBe(
+      `${location.origin}/film/10-duna/recenze/${config.OWN_REVIEW_HASH}`,
+    );
     expect(card.querySelector('.cc-review-text strong').textContent).toBe('Skvělé');
     expect(card.querySelector('.cc-review-text a').target).toBe('_blank');
 
@@ -125,5 +129,15 @@ describe('icon of the own review', () => {
 
     document.querySelector('#f40').click();
     expect(card.hidden).toBe(true);
+
+    // The middle button of a mouse opens the review on ČSFD in a new tab instead.
+    const open = jest.spyOn(window, 'open').mockImplementation(() => null);
+    document.body.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerType: 'mouse' }));
+    document
+      .querySelector('#f10 .cc-review-icon')
+      .dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+    expect(open.mock.calls[0][0]).toMatch(/\/film\/10-duna\/recenze\/#cc-own-review$/);
+    expect(card.hidden).toBe(true);
+    open.mockRestore();
   });
 });

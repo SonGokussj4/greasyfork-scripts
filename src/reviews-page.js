@@ -3,7 +3,7 @@
  * updated, or marked as deleted there, without any request of our own.
  */
 import { logActivity } from './activity-log.js';
-import { REVIEWS_DB_NAME, REVIEWS_STORE_NAME, REVIEWS_UPDATED_EVENT, getCsfdPathSegmentPattern } from './config.js';
+import { OWN_REVIEW_HASH, REVIEWS_DB_NAME, REVIEWS_STORE_NAME, REVIEWS_UPDATED_EVENT, getCsfdPathSegmentPattern } from './config.js';
 import { getCurrentProfilePath, parsePageName, parsePageType, parsePageYear } from './ratings-loader.js';
 import { createReviewRecord, hasReviewChanged, readOwnReview } from './reviews-data.js';
 import { getItemFromIndexedDB, saveToIndexedDB } from './storage.js';
@@ -56,7 +56,18 @@ export async function syncReviewFromPage() {
   return result;
 }
 
+/** @returns {boolean} whether the page shows the user's review */
+export function scrollToOwnReview() {
+  const article = document.querySelector('article.my-review');
+  if (!article?.getClientRects().length) return false;
+  article.scrollIntoView({ block: 'start' });
+  return true;
+}
+
 export async function initializeReviewBackup() {
+  const followHash = () => location.hash === OWN_REVIEW_HASH && scrollToOwnReview();
+  followHash();
+  window.addEventListener('hashchange', followHash);
   if (!FILM_REVIEWS_PATH_REGEX.test(location.pathname)) return;
 
   let queue = syncReviewFromPage();

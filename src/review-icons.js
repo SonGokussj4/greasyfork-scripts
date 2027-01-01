@@ -2,10 +2,18 @@
  * Icon by the user's own rating of films they reviewed, with the review in a card (reviews stored by reviews-loader.js / reviews-page.js).
  * Only the reviews of films on the page are read: all of them can be several MB of text.
  */
-import { REVIEWS_DB_NAME, REVIEWS_STORE_NAME, REVIEWS_UPDATED_EVENT, SHOW_REVIEW_ICONS_KEY } from './config.js';
+import {
+  OWN_REVIEW_HASH,
+  REVIEWS_DB_NAME,
+  REVIEWS_STORE_NAME,
+  REVIEWS_UPDATED_EVENT,
+  SHOW_REVIEW_ICONS_KEY,
+  getCsfdPathSegment,
+} from './config.js';
 import { buildRatingRecordId } from './ratings-records.js';
 import { toModalRows } from './settings-ratings-modal-data.js';
 import { attachReviewCard } from './settings-ratings-modal-review.js';
+import { scrollToOwnReview } from './reviews-page.js';
 import { getItemsFromIndexedDB } from './storage.js';
 import { getFeatureState, getMovieIdFromUrl } from './utils.js';
 
@@ -99,8 +107,15 @@ export async function addNativeRatingReviewIcons(userSlug) {
   }
 }
 
+/** The film's review page on the site the user is on, at their own review. */
+export function getOwnReviewUrl(review) {
+  const { pathname } = new URL(review.fullUrl, location.origin);
+  return `${location.origin}${pathname.replace(/\/$/, '')}/${getCsfdPathSegment('reviews')}/${OWN_REVIEW_HASH}`;
+}
+
 /**
- * The card with the review when the mouse points at an icon; a click or a tap opens it too.
+ * The card with the review when the mouse points at an icon. A click opens the review on ČSFD;
+ * a tap opens the card, whose title is a link there.
  * @param {(movieId: number) => object | number | undefined} getRating stored rating of the film
  */
 export function initializeReviewIconCard(getRating) {
@@ -118,24 +133,37 @@ export function initializeReviewIconCard(getRating) {
       const row = toModalRows(rating && rating.deleted !== true ? [{ ...review, ...rating }] : [], undefined, [review])[0];
       // Right beside the rating of ČSFD, which may be newer than the stored one.
       row.isRatingHidden = icon.classList.contains('is-beside');
+      row.reviewUrl = getOwnReviewUrl(review);
       return row;
     },
   });
   reviewCard.card.classList.add('is-on-page');
 
   // Some icons are inside links or the stars to click, which must not react.
-  document.addEventListener(
-    'click',
-    (event) => {
-      const icon = event.target.closest?.('.cc-review-icon');
-      if (icon) {
-        event.preventDefault();
-        event.stopPropagation();
-        reviewCard.showNow(icon);
-      } else if (!reviewCard.card.contains(event.target)) reviewCard.hide();
-    },
-    true,
-  );
+  let pointerType = 'mouse'; // Not every browser tells it in the click itself.
+  document.addEventListener('pointerdown', (event) => (pointerType = event.pointerType), true);
+  const onClick = (event) => {
+    const icon = event.target.closest?.('.cc-review-icon');
+    if (!icon) {
+      if (!reviewCard.card.contains(event.target)) reviewCard.hide();
+      return;
+    }
+    if (event.button > 1) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const movieId = Number(icon.dataset.movieId);
+    const review = knownReviews.get(movieId);
+    if (pointerType !== 'mouse' || !review) {
+      reviewCard.showNow(icon);
+      return;
+    }
+    const isNewTab = event.button === 1 || event.ctrlKey || event.metaKey;
+    if (isNewTab) window.open(getOwnReviewUrl(review), '_blank', 'noopener');
+    else if (getMovieIdFromUrl(location.pathname) === movieId && scrollToOwnReview()) reviewCard.hide();
+    else location.assign(getOwnReviewUrl(review));
+  };
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('auxclick', onClick, true); // the middle button
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') reviewCard.hide();
   });

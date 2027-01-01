@@ -16,6 +16,68 @@
     --cc-focus-ring-light: rgba(170, 44, 22, 0.15);
 }
 
+/* Our windows are white on the dark page too. ČSFD changes its variables and the colours of bare elements there,
+   so both get their light values back. */
+.dark-mode :is(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card) {
+    --color-white: #fff;
+    --color-near-white-lighter: #fafafa;
+    --color-near-white: #f7f7f7;
+    --color-grey-lighter3: #eee;
+    --color-grey-lighter: #ececec;
+    --color-grey-light: #e2e2e2;
+    --color-grey-lighter2: #e3e3e3;
+    --color-grey-light3: #c9c9c9;
+    --color-border: #e3e3e3;
+    --color-grey-dark: #d2d2d2;
+    --color-gray-stars: #c4c4c4;
+    --color-grey-light2: #7b7b7b;
+    --color-grey-dark6: #777;
+    --color-grey-dark2: #393939;
+    --color-black: #000;
+    --color-red: #ba0305;
+    --color-red-dark: #9c0608;
+    --color-red-darker: #8c0406;
+    --color-red-text: #ba0305;
+    --color-red-dark-text: #8c0406;
+    --color-blue: #22549c;
+}
+
+.dark-mode :is(.cc-settings, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal) {
+    color: #000;
+}
+
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal, .cc-rt-review-card) :is(h2, h3, h4, p, ul, ol, table) {
+    color: inherit;
+}
+
+.dark-mode.dark-mode .cc-section-title {
+    color: #444;
+}
+
+.dark-mode.dark-mode .cc-category-title {
+    color: var(--cc-color-blue);
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input:not([type="checkbox"]) {
+    border-color: #d3d3d3;
+    background-color: #fff;
+    color: #222;
+}
+
+.dark-mode.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) input::placeholder {
+    color: #777;
+}
+
+.dark-mode.dark-mode :where(.cc-settings, .cc-ratings-table-modal, .cc-rating-detail-card, .cc-sync-modal, .cc-lc-modal, .cc-version-info-modal) select {
+    border-color: #ccc;
+    background-color: #fff;
+    background-image: none;
+}
+
+.dark-mode.dark-mode .cc-settings .cc-select-compact {
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="%23777777" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>');
+}
+
 /* =========================================================
    1. MAIN MENU CONTAINER (With Lag & Z-Index Fixes)
    ========================================================= */
@@ -2762,6 +2824,20 @@ body.cc-menu-open .box-video {
     flex: 0 0 100%;
     color: #222;
     font-size: 13px;
+}
+
+/* .cc-rt-review-card makes it stronger than the links of ČSFD */
+.cc-rt-review-card .cc-rt-review-head a {
+    color: inherit;
+}
+
+.cc-rt-review-card .cc-rt-review-head a:hover {
+    color: #b8321d;
+}
+
+/* Where a click on the icon leads, below the header of ČSFD */
+article.my-review {
+    scroll-margin-top: 70px;
 }
 
 .cc-rt-review-head.is-one-line {

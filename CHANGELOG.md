@@ -8,7 +8,7 @@
 - Záloha vlastních recenzí (Načíst z ČSFD → Recenze). Je v tabulce hodnocení i v CSV, a to i po smazání recenze z ČSFD.
 - Recenze vybraných lidí skryje ikona oka přímo u recenze (po zapnutí „Skrýt recenze lidí“).
 - Náhled filmu má odkazy do galerie, videí, zajímavostí (i s počty) a diskuze, u seriálu i počet sérií a epizod.
-- Ikona vedle vlastního hodnocení ukáže, že k filmu existuje i vlastní recenze. Po najetí myší ji zobrazí celou. Lze vypnout v menu.
+- Ikona vedle vlastního hodnocení ukáže, že k filmu existuje i vlastní recenze. Po najetí myší ji zobrazí celou, kliknutí vede na ČSFD. Lze vypnout v menu.
 - Na mobilu je u filmu vidět průměr oblíbených a datum vlastního hodnocení.
 
 ### Changed
@@ -23,6 +23,7 @@
 - Uložený koncept recenze se nepřepíše novým textem, zůstává do obnovení nebo zahození.
 - Ve skrývání recenzí lze zadat i jméno s mezerou.
 - Hvězdičky na hlavní stránce jsou v rovině s názvem filmu a RESET se projeví hned.
+- Okna skriptu jsou čitelná i v tmavém režimu ČSFD.
 - Drobné opravy menu, mobilního zobrazení, diskuzí a slovenské galerie.
 
 ## 0.10.9

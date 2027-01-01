@@ -21,9 +21,10 @@ function buildCardHtml(row) {
   const rating = row.isUnrated ? 'Nehodnoceno' : buildStarsHtml(row);
   const ratingClass = row.isComputed || !(row.ratingValue > 0) ? 'is-dark' : '';
   const date = row.review.isDeleted ? `${row.review.date} · na ČSFD už není` : row.review.date;
+  const name = escapeHtml(row.name);
   return `
     <div class="cc-rt-review-head ${row.isRatingHidden ? 'is-one-line' : ''}">
-      <strong>${escapeHtml(row.name)}</strong>
+      <strong>${row.reviewUrl ? `<a href="${escapeHtml(row.reviewUrl)}">${name}</a>` : name}</strong>
       ${row.isRatingHidden ? '' : `<span class="cc-rt-review-rating ${ratingClass}">${rating}</span>`}
       <span>${escapeHtml(date)}</span>
     </div>
@@ -44,14 +45,17 @@ export function attachReviewCard({ container, area, iconSelector, isBeside = fal
   container.append(card);
 
   let timer = null;
-  let pointedButton = null;
+  // The icon whose card is open, and the one whose card is about to open.
+  let shownButton = null;
+  let waitingButton = null;
 
   /** @returns {boolean} whether a card was open */
   const hide = () => {
     clearTimeout(timer);
     const wasOpen = !card.hidden;
     card.hidden = true;
-    pointedButton = null;
+    shownButton = null;
+    waitingButton = null;
     return wasOpen;
   };
 
@@ -71,8 +75,10 @@ export function attachReviewCard({ container, area, iconSelector, isBeside = fal
   };
 
   const show = (button) => {
+    waitingButton = null;
     const row = button.isConnected ? getRow(button) : undefined;
     if (!row?.review) return;
+    shownButton = button;
     card.innerHTML = buildCardHtml(row);
     card.hidden = false;
 
@@ -94,14 +100,16 @@ export function attachReviewCard({ container, area, iconSelector, isBeside = fal
   area.addEventListener('pointermove', (event) => {
     const button = event.target.closest?.(iconSelector);
     if (!button || event.pointerType !== 'mouse') return;
-    if (button === pointedButton && !card.hidden) clearTimeout(timer);
-    if (button === pointedButton) return;
+    if (button === waitingButton) return;
     clearTimeout(timer);
-    pointedButton = button;
+    waitingButton = null;
+    if (button === shownButton) return;
+    waitingButton = button;
     timer = setTimeout(() => show(button), SHOW_DELAY_MS);
   });
   const hideSoon = () => {
     clearTimeout(timer);
+    waitingButton = null;
     // Nothing to wait for before the card opens; coming back starts over.
     if (card.hidden) hide();
     else timer = setTimeout(hide, HIDE_DELAY_MS);
@@ -123,7 +131,6 @@ export function attachReviewCard({ container, area, iconSelector, isBeside = fal
     /** For a click or a tap: opens right away. */
     showNow: (button) => {
       hide();
-      pointedButton = button;
       show(button);
     },
     /** For scrolling: a card that is just about to open under a resting mouse still opens. */
