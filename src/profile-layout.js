@@ -38,10 +38,13 @@ export function initializeProfileLayout() {
   if (!PROFILE_PATH_REGEX.test(location.pathname)) return;
   const known = new WeakSet();
   const widenNew = () => {
-    for (const adColumn of document.querySelectorAll('.column-minus-300 ~ .column-300')) {
+    // The columns differ: "column-minus-300" + "column-300" on the overview, "column-80" + "column-20" by the ratings.
+    for (const banner of document.querySelectorAll('.page-content .column + .column .box-banner')) {
+      const adColumn = banner.closest('.column');
       // Anything else in that column is not ours to hide.
-      if (known.has(adColumn) || !adColumn.querySelector('.box-banner') || adColumn.querySelector('section:not(.box-banner)')) continue;
+      if (known.has(adColumn) || adColumn.parentElement.children.length !== 2 || adColumn.querySelector('section:not(.box-banner)')) continue;
       known.add(adColumn);
+      adColumn.classList.add('cc-ad-column');
       widenWithoutAd(adColumn);
     }
   };

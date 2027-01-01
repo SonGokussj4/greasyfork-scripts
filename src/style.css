@@ -5066,11 +5066,11 @@ body.cc-hide-film-action-collection #snippet--actionLinkCollection {
     min-height: 0 !important; /* kept by ČSFD for the ad */
 }
 
-.cc-no-ad > .column-300 {
+.cc-no-ad > .cc-ad-column {
     display: none !important;
 }
 
-.cc-no-ad > .column-minus-300 {
+.cc-no-ad > .column:not(.cc-ad-column) {
     float: none !important;
     width: 100% !important;
     max-width: none !important;

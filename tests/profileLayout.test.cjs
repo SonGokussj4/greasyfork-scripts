@@ -20,16 +20,20 @@ beforeEach(() => {
 
 afterEach(() => jest.useRealTimers());
 
-const setup = (adContent) => {
+const OVERVIEW = ['column-minus-300', 'column-300'];
+const RATINGS = ['column-80', 'column-20'];
+
+const setup = (adContent, columns = OVERVIEW) => {
   window.history.replaceState({}, '', '/uzivatel/1-a/hodnoceni/');
-  document.body.innerHTML = `<div class="page-content"><div class="row"><div class="column-minus-300"></div>
-    <div class="column-300" data-h="300"><section class="box box-banner"><div class="ad-pmg" data-h="300">${adContent}</div></section></div></div></div>`;
+  document.body.innerHTML = `<div class="page-content"><div class="row"><div class="column ${columns[0]}"></div>
+    <div class="column ${columns[1]}" data-h="300"><section class="box box-banner"><div class="ad-pmg" data-h="300">${adContent}</div></section></div></div></div>`;
   mod.initializeProfileLayout();
   jest.advanceTimersByTime(2000);
   return document.querySelector('.row');
 };
 
 test('empty ad: the table gets the full width, a later ad gives the room back', async () => {
+  expect(setup('', RATINGS).classList.contains('cc-no-ad')).toBe(true);
   const el = setup('');
   expect(el.classList.contains('cc-no-ad')).toBe(true);
   document.querySelector('.ad-pmg').innerHTML = '<div data-h="250"></div>';
@@ -52,7 +56,7 @@ test('a row that replaces the old one is widened too, other pages and other cont
 
   const other = row.cloneNode(true);
   other.classList.remove('cc-no-ad');
-  other.querySelector('.column-300').insertAdjacentHTML('beforeend', '<section class="box"></section>');
+  other.querySelector('.cc-ad-column').insertAdjacentHTML('beforeend', '<section class="box"></section>');
   next.replaceWith(other);
   await Promise.resolve();
   jest.advanceTimersByTime(2000);
