@@ -41,9 +41,18 @@ import { getHoverPreviewSettingsItems } from './hover-preview-providers.js';
 
 // Export a pure data-driven MENU_CONFIG. Callback handlers are exported as
 // string names so the main module can resolve them to actual function refs.
-// Help screenshots live in the repo; the raw GitHub URL serves them once they are on master.
-const HELP_IMAGE_BASE = 'https://raw.githubusercontent.com/SonGokussj4/greasyfork-scripts/refs/heads/master/images/';
+// What the (i) beside "Načíst z ČSFD" explains: [term, meaning].
+export const LOAD_HELP = {
+  title: 'Načítání z ČSFD',
+  rows: [
+    ['Hodnocení', 'Stáhne vlastní hodnocení do prohlížeče. Příště doplní jen nová, Shift + klik načte všechna znovu.'],
+    ['Spočtené', 'Doplní hodnocení seriálů a sérií, která ČSFD počítá z ohodnocených dílů (černé hvězdičky).'],
+    ['Recenze', 'Uloží vlastní recenze. Potom fungují ikony recenzí u filmů a hledání v nich v tabulce.'],
+    ['Čísla nahoře', 'Červeně: uložená hodnocení / všechna na ČSFD. Černě: spočtená hodnocení.'],
+  ],
+};
 
+// `help`: one or two short sentences for the help card, its pictures come from help-images.js (npm run help-images).
 // `keywords`: other words the search in the menu finds the item by (its former name, options without a switch).
 export const MENU_CONFIG = [
   {
@@ -60,10 +69,7 @@ export const MENU_CONFIG = [
         label: 'Přesouvat a skrývat panely',
         keywords: 'domácí stránka boxy',
         tooltip: '',
-        infoIcon: {
-          url: 'https://i.imgur.com/HkXrw6N.png',
-          text: 'Panely na hlavní stránce lze skrýt a přesunout.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Panel přesune tažení za ⠿, schová ho tlačítko Skrýt. Všechny najednou lze upravit tužkou v menu.',
         eventName: 'cc-hidden-panels-updated',
         action: { id: 'cc-edit-home-btn', label: 'Upravit hlavní stránku', iconPath: 'M4 20h4L19 9l-4-4L4 16z' },
       },
@@ -75,10 +81,7 @@ export const MENU_CONFIG = [
         requiresLogin: false,
         label: 'Klikací celé záhlaví panelů',
         keywords: 'boxy',
-        infoIcon: {
-          url: 'https://i.imgur.com/sV23XS2.png',
-          text: 'U boxů s tlačítkem „VÍCE“ jde kliknout na celé záhlaví, ne jen na tlačítko.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Kliknout lze na celé záhlaví panelu, ne jen na tlačítko „více“.',
         tooltip: '',
         eventName: 'cc-clickable-header-boxes-toggled',
       },
@@ -97,10 +100,7 @@ export const MENU_CONFIG = [
         requiresLogin: true,
         label: 'Moje hvězdičky u filmů',
         tooltip: '',
-        infoIcon: {
-          url: 'https://i.imgur.com/X23QwLN.png',
-          text: 'Zobrazí hodnocení (hvězdičky) filmů vedle jejich názvů.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Vedle názvů filmů ukáže i vlastní hodnocení. Nejdřív je potřeba hodnocení načíst (Načíst z ČSFD → Hodnocení).',
         eventName: 'cc-ratings-updated',
         groupToggleId: 'cc-show-ratings-group-toggle',
         groupBodyId: 'cc-show-ratings-group-body',
@@ -114,10 +114,7 @@ export const MENU_CONFIG = [
             defaultValue: true,
             label: 'Ikona u filmů s mou recenzí',
             tooltip: '',
-            infoIcon: {
-              url: `${HELP_IMAGE_BASE}help/ikona-recenze.png`,
-              text: 'Ukáže ikonu u filmů s vlastní recenzí. Nejdřív je nutné recenze načíst (Načíst z ČSFD → Recenze).\n\n👉 Klikni pro ukázku',
-            },
+            help: 'U filmů s vlastní recenzí ukáže ikonu a po najetí na ni celou recenzi. Nejdřív je potřeba recenze načíst (Načíst z ČSFD → Recenze).',
             eventName: 'cc-ratings-updated',
             callback: 'updateShowRatingsUI',
           },
@@ -128,10 +125,7 @@ export const MENU_CONFIG = [
             defaultValue: true,
             label: 'Ikona recenze i v textech',
             tooltip: '',
-            infoIcon: {
-              url: `${HELP_IMAGE_BASE}help/ikona-recenze-v-textech.png`,
-              text: 'Ukáže ikonu vlastní recenze i u odkazů uvnitř textů recenzí, deníčků, diskuzí a novinek.\n\n👉 Klikni pro ukázku',
-            },
+            help: 'Ikona vlastní recenze bude i u filmů zmíněných v textech: v recenzích, deníčcích, diskuzích a novinkách.',
             eventName: 'cc-ratings-updated',
             callback: null,
           },
@@ -142,10 +136,7 @@ export const MENU_CONFIG = [
             defaultValue: true,
             label: 'Hvězdičky v textech recenzí',
             tooltip: '',
-            infoIcon: {
-              url: 'https://i.imgur.com/Bmisvc5.jpeg',
-              text: 'Zobrazí hodnocení (hvězdičky) i u odkazů uvnitř textů recenzí a komentářů.\n\n👉 Klikni pro ukázku',
-            },
+            help: 'Vedle filmů zmíněných v recenzích ukáže i vlastní hodnocení.',
             eventName: 'cc-ratings-updated',
             callback: null,
           },
@@ -156,10 +147,7 @@ export const MENU_CONFIG = [
             defaultValue: true,
             label: 'Hvězdičky na cizích profilech',
             tooltip: '',
-            infoIcon: {
-              url: 'https://i.imgur.com/GB3H0JU.png',
-              text: 'Zobrazí hodnocení (hvězdičky) i u odkazů uvnitř textů a recenzí cizího profilu.\n\n👉 Klikni pro ukázku',
-            },
+            help: 'Totéž na profilech ostatních: vlastní hodnocení u filmů zmíněných v jejich recenzích.',
             eventName: 'cc-ratings-updated',
             callback: null,
           },
@@ -170,10 +158,7 @@ export const MENU_CONFIG = [
             defaultValue: true,
             label: 'Hvězdičky v deníčcích',
             tooltip: '',
-            infoIcon: {
-              url: 'https://i.imgur.com/QanJiLQ.png',
-              text: 'Zobrazí hodnocení (hvězdičky) i u odkazů na filmy uvnitř textů deníčků.\n\n👉 Klikni pro ukázku',
-            },
+            help: 'Vedle filmů zmíněných v deníčcích ukáže i vlastní hodnocení.',
             eventName: 'cc-ratings-updated',
             callback: null,
           },
@@ -188,10 +173,7 @@ export const MENU_CONFIG = [
         label: 'Datum mého hodnocení',
         tooltip: '',
         eventName: 'cc-add-ratings-date-toggled',
-        infoIcon: {
-          url: 'https://i.imgur.com/B5evwT4.png',
-          text: 'Zobrazí datum, kdy jste film hodnotili.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Nad vlastními hvězdičkami ukáže i datum hodnocení.',
       },
       {
         type: 'toggle',
@@ -203,10 +185,7 @@ export const MENU_CONFIG = [
         keywords: 'automaticky koncept',
         tooltip: '',
         eventName: REVIEW_DRAFT_AUTOSAVE_TOGGLED_EVENT,
-        infoIcon: {
-          url: `${HELP_IMAGE_BASE}help/ukladani-konceptu-recenze.png`,
-          text: 'Průběžně ukládá rozepsanou recenzi do prohlížeče, takže se neztratí při zavření stránky, obnovení, výpadku nebo chybě odeslání. Po návratu na stránku ji můžeš jedním kliknutím obnovit. Koncept se sám smaže, jakmile se recenze úspěšně přidá do seznamu.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Rozepsaná recenze se průběžně ukládá v prohlížeči. Po zavření stránky nebo chybě při odeslání ji lze obnovit.',
       },
     ],
   },
@@ -224,10 +203,7 @@ export const MENU_CONFIG = [
         label: 'Průměr od oblíbených',
         tooltip: '',
         eventName: 'cc-ratings-from-favorites-toggled',
-        infoIcon: {
-          url: 'https://i.imgur.com/99jlBJd.png',
-          text: 'Přidá doplňující průměrné hodnocení vypočítané z oblíbených uživatelů.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Pod celkové hodnocení přidá průměr od oblíbených uživatelů.',
       },
       {
         type: 'toggle',
@@ -239,10 +215,7 @@ export const MENU_CONFIG = [
         keywords: 'vypočtení %',
         tooltip: '',
         eventName: 'cc-ratings-estimate-toggled',
-        infoIcon: {
-          url: 'https://i.imgur.com/ySdMhXt.png',
-          text: 'Dopočítá a zobrazí hodnocení i u filmů s méně než 10 hodnoceními.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Film s méně než 10 hodnoceními má na ČSFD jen otazník. Místo něj se ukáže průměr z těch, která už má.',
       },
       {
         type: 'toggle',
@@ -254,10 +227,7 @@ export const MENU_CONFIG = [
         keywords: 'vrátit styl hvězd',
         tooltip: '',
         eventName: 'cc-revert-star-style-toggled',
-        infoIcon: {
-          url: `${HELP_IMAGE_BASE}help/vratit-styl-hvezd.png`,
-          text: 'Zobrazení hvězdiček v hodnocení bez šedého pozadí.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'V seznamu hodnocení zmizí šedé nevyplněné hvězdičky.',
       },
       {
         type: 'toggle',
@@ -269,10 +239,7 @@ export const MENU_CONFIG = [
         keywords: 'formáty',
         tooltip: '',
         eventName: 'cc-gallery-image-links-toggled',
-        infoIcon: {
-          url: 'https://i.imgur.com/2KEixfW.png',
-          text: 'U obrázků v galerii filmu zobrazí tlačítka pro otevření v různých velikostech.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Po najetí na obrázek v galerii nabídne jeho velikosti. Kliknutí otevře obrázek ve vybrané velikosti.',
       },
       {
         type: 'group',
@@ -282,10 +249,7 @@ export const MENU_CONFIG = [
         requiresLogin: false,
         label: 'Skrýt tlačítka',
         tooltip: '',
-        infoIcon: {
-          url: `${HELP_IMAGE_BASE}help/skryt-tlacitka-u-filmu.png`,
-          text: 'Skryje vybraná tlačítka pod názvem filmu (Recenze, Chci vidět, Oblíbené, Seznamy, Filmotéka).\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Schová vybraná tlačítka pod informacemi o filmu.',
         eventName: FILM_ACTIONS_UPDATED_EVENT,
         groupToggleId: 'cc-film-actions-group-toggle',
         groupBodyId: 'cc-film-actions-group-body',
@@ -301,10 +265,7 @@ export const MENU_CONFIG = [
         requiresLogin: false,
         label: 'Skrýt záložky',
         tooltip: '',
-        infoIcon: {
-          url: `${HELP_IMAGE_BASE}help/skryt-zalozky-u-filmu.png`,
-          text: 'Skryje vybrané záložky pod filmem. Ostatní se pak vejdou na řádek a neschovávají se pod „další“.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Schová vybrané záložky u filmu. Ostatní se pak vejdou na řádek a neschovají se pod „další“.',
         eventName: FILM_TABS_UPDATED_EVENT,
         groupToggleId: 'cc-film-tabs-group-toggle',
         groupBodyId: 'cc-film-tabs-group-body',
@@ -321,10 +282,7 @@ export const MENU_CONFIG = [
         label: 'Skrýt recenze vybraných lidí',
         keywords: 'uživatelé',
         tooltip: '',
-        infoIcon: {
-          url: 'https://i.imgur.com/bk53rbW.png',
-          text: 'Skryje recenze lidí, které nechcete číst. Jméno přidáte tady, nebo ikonou oka u recenze.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Schová recenze vybraných lidí. Člověka přidá ikona oka u jeho recenze, nebo jméno napsané tady v menu.',
         eventName: 'cc-hide-selected-reviews-updated',
         groupToggleId: 'cc-hide-reviews-group-toggle',
         groupBodyId: 'cc-hide-reviews-group-body',
@@ -353,10 +311,7 @@ export const MENU_CONFIG = [
         defaultValue: true,
         requiresLogin: true,
         label: 'Reagovat i na vlastní příspěvky',
-        infoIcon: {
-          url: 'https://i.imgur.com/1U1Zz5z.jpeg',
-          text: 'Možnost reagovat na vlastní příspěvky v diskuzích.',
-        },
+        help: 'Přidá tlačítko pro odpověď i k vlastním příspěvkům v diskuzi.',
         tooltip: '',
         eventName: 'cc-self-reply-toggled',
       },
@@ -367,10 +322,7 @@ export const MENU_CONFIG = [
         defaultValue: true,
         requiresLogin: false,
         label: 'Odkaz na příspěvek',
-        infoIcon: {
-          url: `${HELP_IMAGE_BASE}changelog/0.10.0-odkaz-na-prispevek.png`,
-          text: 'Přidá k příspěvkům v diskuzi ikonu s odkazem přímo na daný příspěvek.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Přidá k příspěvkům v diskuzi ikonu s odkazem přímo na daný příspěvek.',
         tooltip: '',
         eventName: 'cc-post-permalink-toggled',
       },
@@ -381,10 +333,7 @@ export const MENU_CONFIG = [
         defaultValue: true,
         requiresLogin: false,
         label: 'Skrývat vybrané moje diskuze',
-        infoIcon: {
-          url: `${HELP_IMAGE_BASE}changelog/0.10.0-moje-diskuze.png`,
-          text: 'Na stránce Diskuze - Moje a sledované přidá k vlastním diskuzím tlačítko pro skrytí. Skryté diskuze lze kdykoli obnovit přes "Skryté (N)" v záhlaví seznamu.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Na stránce Moje a sledované diskuze přidá k vlastním diskuzím křížek, který je schová. Vrátí je „Skryté“ v záhlaví seznamu.',
         tooltip: '',
         eventName: MY_DISCUSSIONS_UPDATED_EVENT,
       },
@@ -404,10 +353,7 @@ export const MENU_CONFIG = [
         label: 'Náhledy po najetí myší',
         keywords: 'délka mezipaměti cache',
         tooltip: '',
-        infoIcon: {
-          url: 'https://i.imgur.com/HNJ2TiA.png',
-          text: 'Po najetí myší zobrazí náhled u vybraných ČSFD i externích odkazů.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Po najetí na odkaz ukáže kartu s náhledem. Na kartu lze přejet myší, špendlík v rohu nebo Ctrl ji nechá otevřenou.',
         eventName: null,
         groupToggleId: 'cc-hover-preview-group-toggle',
         groupBodyId: 'cc-hover-preview-group-body',
@@ -434,10 +380,7 @@ export const MENU_CONFIG = [
         label: 'Ikony u odkazů',
         keywords: 'pozice před za',
         tooltip: '',
-        infoIcon: {
-          url: 'https://i.imgur.com/rmx1u8n.jpeg',
-          text: 'Přidá ikonky před vybrané odkazy v textu recenzí, komentářů a diskuzí. Podporuje odkazy na filmy, tvůrce, uživatele, YouTube, Steam, Wikipedii, AniDB a MyAnimeList.\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Před odkazy v textech ukáže, kam vedou: třeba na film, tvůrce, uživatele, YouTube nebo Wikipedii.',
         eventName: LINK_ICONS_UPDATED_EVENT,
         groupToggleId: 'cc-link-icons-group-toggle',
         groupBodyId: 'cc-link-icons-group-body',
@@ -471,10 +414,7 @@ export const MENU_CONFIG = [
         label: 'Všechny záložky vedle sebe',
         tooltip: '',
         eventName: 'cc-show-all-creator-tabs-toggled',
-        infoIcon: {
-          url: 'https://i.imgur.com/4VxTL3j.png',
-          text: 'Na profilu herce automaticky zobrazí všechny záložky (Videa, Galerie, Diskuze) vedle sebe bez klikání na "další 🔻".\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Ukáže všechny záložky tvůrce najednou, žádná se neschová pod „další“.',
       },
       {
         type: 'toggle',
@@ -486,10 +426,7 @@ export const MENU_CONFIG = [
         keywords: 'filmografie',
         tooltip: '',
         eventName: CREATOR_ONE_LINE_UPDATED_EVENT,
-        infoIcon: {
-          url: `${HELP_IMAGE_BASE}changelog/0.10.0-filmografie-jeden-radek.png`,
-          text: 'V profilu tvůrce zkrátí dlouhé názvy filmů na jeden řádek (celý název se zobrazí po najetí myší).\n\n👉 Klikni pro ukázku',
-        },
+        help: 'Dlouhé názvy ve filmografii zkrátí na jeden řádek. Celý název se ukáže po najetí myší.',
       },
     ],
   },

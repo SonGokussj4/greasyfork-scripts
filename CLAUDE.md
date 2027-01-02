@@ -62,6 +62,7 @@ Feature toggles fire as `CustomEvent` on `window` (e.g. `cc-show-all-creator-tab
 | `src/config.js` | All constants, localStorage keys, locale-aware helpers (`getCsfdPathSegment`, `matchesCsfdTextVariant`, etc.) |
 | `src/settings-config.js` | Data-driven `MENU_CONFIG` — the source of truth for settings-menu categories, toggles and groups (rendered by `settings.js`) |
 | `src/settings-menu.js` | Categories of the CC menu: open/closed state (remembered), open/close all, counts of enabled items, search (`searchMenuConfig` is pure) |
+| `src/settings-help.js` | Help card of the CC menu (hover, focus or tap on "i"): text from `help`, pictures `images/help/<setting id>[-off].webp`, sizes in the generated `src/help-images.js` |
 | `src/storage.js` | IndexedDB singleton wrapper + `localStorage` settings helpers |
 | `src/storage-usage.js` | Sizes, usage meter and full-storage warning for the "Správa LocalStorage" modal |
 | `src/storage-groups.js` | Groups, Czech names and search for the keys in that modal; menu switches come from `MENU_CONFIG`, other new `cc_*` keys need an entry in `KNOWN_KEYS` |
@@ -126,7 +127,8 @@ Feature flags are toggled via `localStorage` keys defined in `config.js`. The pa
 **Adding a menu toggle** (the data-driven path — no DOM code needed):
 
 1. Declare the `localStorage` key and the `CustomEvent` name in `src/config.js`.
-2. Add an entry to `MENU_CONFIG` in `src/settings-config.js`. A simple switch is `type: 'toggle'` with `id`, `storageKey`, `defaultValue`, `requiresLogin`, `label`, `eventName`, an optional `keywords` (other words the menu search finds it by) and an optional `infoIcon` (`{ url, text }` — `url` shows a screenshot modal, omit/empty for tooltip only). `type: 'group'` adds a collapsible section with `childrenItems` (nested toggles) and/or `childrenHtml`.
+2. Add an entry to `MENU_CONFIG` in `src/settings-config.js`. A simple switch is `type: 'toggle'` with `id`, `storageKey`, `defaultValue`, `requiresLogin`, `label`, `eventName`, an optional `keywords` (other words the menu search finds it by) and an optional `help` (one or two short sentences for the help card). `type: 'group'` adds a collapsible section with `childrenItems` (nested toggles) and/or `childrenHtml`.
+   A setting with `help` should have a picture: add a scene to `scripts/help-images.mjs`, build and run `npm run help-images -- <setting id>` (needs Playwright; opens the committed `tests/site` pages offline with made-up names, writes the WebP files and `src/help-images.js`).
 3. `settings.js` auto-renders every entry and binds it via `bindToggle()`, which persists the value and dispatches `eventName` with `detail: { enabled, skipSync: true }`. Listen for that event in `main.js`.
 4. Group-level UI callbacks are referenced **by string name** in `MENU_CONFIG` and resolved against `CALLBACK_MAP` inside `settings.js` (keeps `settings-config.js` free of function imports).
 

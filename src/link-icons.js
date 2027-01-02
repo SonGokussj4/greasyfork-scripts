@@ -79,29 +79,17 @@ const USER_ICON_SVG = `
   </svg>
 `;
 
+// No gradients: url(#id) points to the first copy on the page, and the one in the closed CC menu does not paint.
 const YOUTUBE_ICON_SVG = `
   <svg viewBox="0 0 19 19" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id="cc-youtube-icon-gradient" x1="1" y1="1" x2="18" y2="18" gradientUnits="userSpaceOnUse">
-        <stop offset="0" stop-color="#f04b34" />
-        <stop offset="1" stop-color="#c91f12" />
-      </linearGradient>
-    </defs>
-    <rect x="1" y="1" width="17" height="17" rx="4" fill="url(#cc-youtube-icon-gradient)" />
+    <rect x="1" y="1" width="17" height="17" rx="4" fill="#dd3523" />
     <path d="M6.85 5.65 13.35 9.5 6.85 13.35V5.65Z" fill="#ffffff" />
   </svg>
 `;
 
 const STEAM_ICON_SVG = `
   <svg viewBox="0 0 19 19" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id="cc-steam-icon-gradient" x1="3.2" y1="2.3" x2="15.6" y2="16.8" gradientUnits="userSpaceOnUse">
-        <stop offset="0" stop-color="#173c62" />
-        <stop offset="0.58" stop-color="#174f7e" />
-        <stop offset="1" stop-color="#1b79aa" />
-      </linearGradient>
-    </defs>
-    <circle cx="9.5" cy="9.5" r="8.5" fill="url(#cc-steam-icon-gradient)" />
+    <circle cx="9.5" cy="9.5" r="8.5" fill="#174f7e" />
     <circle cx="12.95" cy="6.2" r="2.55" stroke="#ffffff" stroke-width="1.1" fill="none" />
     <circle cx="12.95" cy="6.2" r="1.15" fill="#ffffff" />
     <circle cx="6.1" cy="12.85" r="1.55" fill="#ffffff" />

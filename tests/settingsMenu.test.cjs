@@ -17,7 +17,7 @@ const CONFIG = [
     iconPath: 'M0 0',
     items: [
       { id: 'stars', label: 'Hvězdičky', childrenItems: [{ id: 'in-reviews', label: 'V recenzích' }, { id: 'in-diaries', label: 'V deníčcích' }] },
-      { id: 'date', label: 'Datum', infoIcon: { text: 'Kdy.\n\n👉 Klikni pro ukázku' } },
+      { id: 'date', label: 'Datum', help: 'Kdy film dostal hvězdy.' },
     ],
   },
   { id: 'talk', category: 'Diskuze', iconPath: 'M0 0', items: [{ id: 'reply', label: 'Reagovat', keywords: 'odpověď' }] },
@@ -30,11 +30,12 @@ const search = (query) => {
 
 test('search finds items by name, keyword, child and category', () => {
   expect(search('  ')).toBeUndefined();
-  expect(search('hvezd')).toEqual({ stars: true });
+  expect(search('hvezdicky')).toEqual({ stars: true });
+  expect(search('dostal')).toEqual({ date: true });
   expect(search('ODPOVED')).toEqual({ reply: true });
   expect(search('recenze')).toEqual({ stars: ['in-reviews'] });
   expect(search('hodnoceni')).toEqual({ stars: true, date: true });
-  expect(search('ukazku')).toEqual({});
+  expect(search('nesmysl')).toEqual({});
 });
 
 describe('categories', () => {

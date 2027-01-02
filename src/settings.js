@@ -55,6 +55,7 @@ import { buildStorageUsageHtml, formatStorageSize, getEntrySize, getStorageUsage
 import { invalidateRatingsTotalCache, refreshRatingsBadges } from './settings-badges.js';
 import { invalidateRatingsModalCache, openRatingsTableModal, refreshRatingsTable } from './settings-ratings-modal.js';
 import { initializeSettingsMenuHover } from './settings-hover.js';
+import { buildHelpIconHtml, initializeMenuHelp } from './settings-help.js';
 import { buildCategoryHeadHtml, initializeMenuCategories } from './settings-menu.js';
 import { buildStructuredDetailItems, closeOnEscape, createDetailsModalController, showSettingsInfoToast } from './ui-utils.js';
 import { escapeHtml, extractUserSlug, getFeatureState, getProfileLinkElement } from './utils.js';
@@ -147,93 +148,6 @@ function getLocalStorageValueDetailRows(value) {
   } catch (error) {}
 
   return [{ key: 'value', value: rawValue }];
-}
-
-// ==========================================
-// IMAGE MODAL LOGIC
-// ==========================================
-function getOrCreateImageModal() {
-  let overlay = document.getElementById('cc-image-preview-overlay');
-  if (overlay) return overlay;
-
-  overlay = document.createElement('div');
-  overlay.id = 'cc-image-preview-overlay';
-  overlay.className = 'cc-version-info-overlay';
-
-  overlay.innerHTML = `
-    <div class="cc-version-info-modal" style="width: fit-content; max-width: 95vw; max-height: 90vh; display: flex; flex-direction: column;">
-      <div class="cc-version-info-head">
-        <h3 id="cc-image-modal-title">Ukázka funkce</h3>
-        <button type="button" class="cc-version-info-close" id="cc-image-modal-close" aria-label="Zavřít">×</button>
-      </div>
-      <div class="cc-version-info-body" style="padding: 0; background: #242424; overflow: auto;">
-        <img id="cc-image-modal-img" src="" alt="Ukázka" style="display: block; margin: 0 auto; max-width: none; max-height: none;" />
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(overlay);
-
-  const close = () => {
-    overlay.classList.remove('is-open');
-    setTimeout(() => {
-      overlay.querySelector('#cc-image-modal-img').src = '';
-    }, 200);
-  };
-
-  overlay.ccClose = close;
-  overlay.querySelector('#cc-image-modal-close').addEventListener('click', close);
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
-  });
-
-  return overlay;
-}
-
-function getOrCreateSettingsTooltip() {
-  let tooltip = document.getElementById('cc-settings-info-tooltip');
-  if (tooltip) return tooltip;
-
-  tooltip = document.createElement('div');
-  tooltip.id = 'cc-settings-info-tooltip';
-  tooltip.className = 'cc-settings-info-tooltip';
-  tooltip.innerHTML = '<div class="cc-settings-info-tooltip-body"></div><div class="cc-settings-info-tooltip-arrow"></div>';
-  document.body.appendChild(tooltip);
-
-  return tooltip;
-}
-
-function showSettingsTooltip(anchor, text) {
-  if (!(anchor instanceof Element) || !text) return;
-
-  const tooltip = getOrCreateSettingsTooltip();
-  const tooltipBody = tooltip.querySelector('.cc-settings-info-tooltip-body');
-  if (!tooltipBody) return;
-
-  tooltipBody.textContent = text;
-  tooltip.classList.add('is-open');
-  tooltip.style.left = '0px';
-  tooltip.style.top = '0px';
-
-  const anchorRect = anchor.getBoundingClientRect();
-  const tooltipRect = tooltip.getBoundingClientRect();
-  const viewportPadding = 8;
-  const preferredTop = anchorRect.top - tooltipRect.height - 10;
-  const top = Math.max(viewportPadding, preferredTop);
-  const preferredLeft = anchorRect.right - tooltipRect.width + 12;
-  const maxLeft = Math.max(viewportPadding, window.innerWidth - tooltipRect.width - viewportPadding);
-  const left = Math.min(maxLeft, Math.max(viewportPadding, preferredLeft));
-  const anchorCenter = anchorRect.left + anchorRect.width / 2;
-  const arrowLeft = Math.min(tooltipRect.width - 14, Math.max(14, anchorCenter - left));
-
-  tooltip.style.left = `${left}px`;
-  tooltip.style.top = `${top}px`;
-  tooltip.querySelector('.cc-settings-info-tooltip-arrow').style.left = `${arrowLeft}px`;
-}
-
-function hideSettingsTooltip() {
-  const tooltip = document.getElementById('cc-settings-info-tooltip');
-  tooltip?.classList.remove('is-open');
 }
 
 // ==========================================
@@ -478,7 +392,7 @@ async function addSettingsButton() {
               <input type="checkbox" id="${item.id}" ${disabledAttr} />
               <span class="cc-switch-bg"></span>
           </label>
-          <label for="${item.id}" class="cc-setting-label ${item.infoIcon ? 'cc-grow' : ''}">
+          <label for="${item.id}" class="cc-setting-label ${item.help ? 'cc-grow' : ''}">
             <span class="cc-setting-label-content ${item.leadingIconSvg ? 'cc-setting-label-content-with-leading-icon' : ''}">
               ${renderLeadingIconHtml(item)}
               <span>${escapeHtml(item.label)}</span>
@@ -493,13 +407,9 @@ async function addSettingsButton() {
               : ''
           }
           ${
-            item.infoIcon
+            item.help
               ? `
-              <div class="cc-setting-icons">
-                  <div class="cc-info-icon" role="button" tabindex="0" aria-label="${escapeHtml(item.infoIcon.text)}" data-image-url="${escapeHtml(item.infoIcon.url)}">
-                      <svg width="14" height="14"><use href="#cc-icon-info"></use></svg>
-                  </div>
-              </div>`
+              <div class="cc-setting-icons">${buildHelpIconHtml(item)}</div>`
               : ''
           }
       </div>`;
@@ -521,13 +431,9 @@ async function addSettingsButton() {
               <div class="cc-setting-collapse-trigger" id="${item.groupToggleId}" role="button" tabindex="0" aria-expanded="false">
                   <span class="cc-setting-label cc-grow">${escapeHtml(item.label)}</span>
                   ${
-                    item.infoIcon
+                    item.help
                       ? `
-                      <div class="cc-setting-icons" style="margin-right: 6px;">
-                          <div class="cc-info-icon" role="button" tabindex="0" aria-label="${escapeHtml(item.infoIcon.text)}" data-image-url="${escapeHtml(item.infoIcon.url)}">
-                              <svg width="14" height="14"><use href="#cc-icon-info"></use></svg>
-                          </div>
-                      </div>`
+                      <div class="cc-setting-icons" style="margin-right: 6px;">${buildHelpIconHtml(item)}</div>`
                       : ''
                   }
                   <svg class="cc-chevron" width="14" height="14"><use href="#cc-icon-chevron"></use></svg>
@@ -827,13 +733,6 @@ async function addSettingsButton() {
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-
-    // Esc closes one thing at a time: the example image lies over the menu.
-    const imageModal = document.querySelector('#cc-image-preview-overlay.is-open');
-    if (imageModal) {
-      imageModal.ccClose();
-      return;
-    }
 
     const controller = settingsButton.__ccSettingsMenuController;
     if (!controller?.isPinnedOpen?.()) return;
@@ -1265,60 +1164,7 @@ async function addSettingsButton() {
   refreshBadgesSafely();
   window.setTimeout(refreshBadgesSafely, 1200);
 
-  const handleInfoIconMouseOver = (e) => {
-    const infoIcon = e.target.closest('.cc-info-icon');
-    if (!infoIcon || !dropdown.contains(infoIcon)) return;
-
-    const tooltipText = infoIcon.getAttribute('aria-label') || '';
-    showSettingsTooltip(infoIcon, tooltipText);
-  };
-
-  const handleInfoIconMouseOut = (e) => {
-    const infoIcon = e.target.closest('.cc-info-icon');
-    if (!infoIcon || !dropdown.contains(infoIcon)) return;
-    if (infoIcon.contains(e.relatedTarget)) return;
-
-    hideSettingsTooltip();
-  };
-
-  dropdown?.addEventListener('mouseover', handleInfoIconMouseOver, true);
-  dropdown?.addEventListener('mouseout', handleInfoIconMouseOut, true);
-  dropdown?.addEventListener('focusin', (e) => {
-    if (e.target.matches('.cc-info-icon:focus-visible')) handleInfoIconMouseOver(e);
-  });
-  dropdown?.addEventListener('focusout', hideSettingsTooltip);
-  dropdown?.addEventListener('keydown', (e) => {
-    if (!e.target.matches('.cc-info-icon') || (e.key !== 'Enter' && e.key !== ' ')) return;
-    e.preventDefault();
-    e.target.click();
-  });
-
-  queryMenu('.cc-settings-scroll-region')?.addEventListener('scroll', () => {
-    hideSettingsTooltip();
-  });
-
-  window.addEventListener('resize', hideSettingsTooltip);
-
-  dropdown?.addEventListener('click', (e) => {
-    const infoIcon = e.target.closest('.cc-info-icon[data-image-url]');
-    if (!infoIcon) return;
-
-    e.preventDefault();
-    e.stopPropagation();
-
-    hideSettingsTooltip();
-
-    const url = infoIcon.getAttribute('data-image-url');
-    const titleText =
-      infoIcon.closest('.cc-setting-row')?.querySelector('.cc-setting-label')?.textContent || 'Ukázka funkce';
-
-    if (url) {
-      const modal = getOrCreateImageModal();
-      modal.querySelector('#cc-image-modal-title').textContent = titleText;
-      modal.querySelector('#cc-image-modal-img').src = url;
-      modal.classList.add('is-open');
-    }
-  });
+  initializeMenuHelp(dropdown, MENU_CONFIG);
 
   initializeSettingsMenuHover(settingsButton);
 

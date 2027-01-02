@@ -5,6 +5,7 @@
 ### Changed
 
 - Přehlednější menu CC: volby jsou rozdělené do kategorií, které lze sbalit, a dá se v nich hledat.
+- Nápověda v menu CC se ukáže hned po najetí na „i“, s novými obrázky a kratším popisem.
 - Po načtení hodnocení nebo recenzí je hned vidět, že je hotovo a kolik jich přibylo.
 
 ## 0.11.0

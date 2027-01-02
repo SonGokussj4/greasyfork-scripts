@@ -1362,10 +1362,7 @@ function renderMyAnimeListAnimePreview(data) {
 const EXTERNAL_HOVER_PREVIEW_SETTINGS = {
   settingsId: 'cc-hover-preview-external',
   settingsLabel: 'Náhledy externích odkazů',
-  settingsInfoIcon: {
-    url: 'https://i.imgur.com/wsMMjOo.png',
-    text: 'Zobrazí náhledy externích odkazů. Aktuálně podporuje:\n - 🟢 AniDB a MyAnimeList\n - 🔴 Wiki, Steam\nPřipnutí: CTRL nebo špendlík v rohu.\n\n👉 Klikni pro ukázku',
-  },
+  settingsHelp: 'Obrázek a základní údaje z AniDB a MyAnimeList.',
 };
 
 export const HOVER_PREVIEW_PROVIDERS = [
@@ -1377,10 +1374,7 @@ export const HOVER_PREVIEW_PROVIDERS = [
     storageKey: HOVER_PREVIEW_CREATOR_ENABLED_KEY,
     settingsId: 'cc-hover-preview-creators',
     settingsLabel: 'Náhledy ČSFD tvůrců',
-    settingsInfoIcon: {
-      url: 'https://i.imgur.com/oX5vYjZ.png',
-      text: 'Zobrazí fotku a základní informace o herci nebo tvůrci.\nPřipnutí: CTRL nebo špendlík v rohu.\n\n👉 Klikni pro ukázku',
-    },
+    settingsHelp: 'Fotka a základní údaje o herci nebo jiném tvůrci.',
     matches(anchor) {
       const url = createUrl(anchor.getAttribute('href') || anchor.href || '');
       return Boolean(
@@ -1404,10 +1398,7 @@ export const HOVER_PREVIEW_PROVIDERS = [
     storageKey: HOVER_PREVIEW_USER_ENABLED_KEY,
     settingsId: 'cc-hover-preview-users',
     settingsLabel: 'Náhledy ČSFD uživatelů',
-    settingsInfoIcon: {
-      url: 'https://i.imgur.com/jg6bUCM.png',
-      text: 'Zobrazí avatar a stručné informace o uživateli ČSFD.\nPřipnutí: CTRL nebo špendlík v rohu.\n\n👉 Klikni pro ukázku',
-    },
+    settingsHelp: 'Avatar a základní údaje o uživateli.',
     matches(anchor) {
       if (isUserLinkInsideAccountDropdown(anchor) || isHeaderProfileLink(anchor)) {
         return false;
@@ -1444,10 +1435,7 @@ export const HOVER_PREVIEW_PROVIDERS = [
     storageKey: HOVER_PREVIEW_REVIEW_ENABLED_KEY,
     settingsId: 'cc-hover-preview-reviews',
     settingsLabel: 'Náhledy ČSFD recenzí',
-    settingsInfoIcon: {
-      url: 'https://raw.githubusercontent.com/SonGokussj4/greasyfork-scripts/refs/heads/master/images/changelog/0.9.1-nahledy-recenze.png',
-      text: 'Zobrazí autora, hodnocení, datum a ukázku z konkrétní recenze ČSFD. Připnutí (CTRL nebo špendlík) rozbalí celou recenzi.\n\n👉 Klikni pro ukázku',
-    },
+    settingsHelp: 'Autor, hodnocení a začátek recenze. Celou ji ukáže špendlík v rohu nebo Ctrl.',
     matches(anchor) {
       // The whole review stands beside its film there; the link gets the preview of the film instead.
       if (isOnFavoritesActivityPage()) return false;
@@ -1481,10 +1469,7 @@ export const HOVER_PREVIEW_PROVIDERS = [
     storageKey: HOVER_PREVIEW_FILM_ENABLED_KEY,
     settingsId: 'cc-hover-preview-films',
     settingsLabel: 'Náhledy ČSFD filmů / seriálů / epizod',
-    settingsInfoIcon: {
-      url: 'https://i.imgur.com/aejN8f7.png',
-      text: 'Zobrazí plakát a stručné informace o filmu, seriálu nebo epizodě.\nPřipnutí: CTRL nebo špendlík v rohu.\n\n👉 Klikni pro ukázku',
-    },
+    settingsHelp: 'Plakát, hodnocení, tvůrci a odkazy do galerie, videí a dalších částí filmu.',
     matches(anchor) {
       const url = createUrl(anchor.getAttribute('href') || anchor.href || '');
       return Boolean(url && /^\/film\//i.test(url.pathname || '') && !isCurrentFilmEntity(url));
@@ -1611,7 +1596,7 @@ export function getHoverPreviewSettingsItems() {
       defaultValue: true,
       label: provider.settingsLabel,
       tooltip: '',
-      infoIcon: provider.settingsInfoIcon,
+      help: provider.settingsHelp,
       callback: 'updateHoverPreviewUI',
     });
   });

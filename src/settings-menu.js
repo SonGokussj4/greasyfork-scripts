@@ -18,9 +18,7 @@ const toSearchWords = (query) =>
     .filter(Boolean)
     .map((word) => (word.length > 4 ? word.replace(/[aeiouy]$/, '') : word));
 
-// The help ends with "👉 Klikni pro ukázku", which says nothing about the setting.
-const getItemText = ({ label, keywords = '', infoIcon }) =>
-  normalizeSearch(`${label} ${keywords} ${(infoIcon?.text || '').split('👉')[0]}`);
+const getItemText = ({ label, keywords = '', help = '' }) => normalizeSearch(`${label} ${keywords} ${help}`);
 
 /**
  * Settings found by `query`: Map of item id → true (the item itself) or the list of its found children.

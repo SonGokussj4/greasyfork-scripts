@@ -524,8 +524,8 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     gap: 5px;
 }
 
-.cc-load-title {
-    margin-bottom: 5px;
+.cc-load-head .cc-load-title {
+    margin: 0;
 }
 
 .cc-settings-actions .cc-button {
@@ -1028,48 +1028,95 @@ header.page-header.user-logged .header-bar>li.cc-menu-item .dropdown-content.cc-
     content: none;
 }
 
-.cc-settings-info-tooltip {
+/* Help card beside the menu: what a setting does, without and with it */
+.cc-help-card {
     position: fixed;
-    left: 0;
-    top: 0;
     z-index: 10031;
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(4px);
-    transition: opacity 0.18s ease, transform 0.18s ease;
+    box-sizing: border-box;
+    width: 440px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    padding: 14px;
+    border: 1px solid #e3e3e3;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, .22);
+    color: #333;
+    font-size: 13px;
+    line-height: 1.45;
+    overflow: hidden;
     pointer-events: none;
 }
 
-.cc-settings-info-tooltip.is-open {
-    opacity: 1;
-    visibility: visible;
-    transform: translateY(0);
+@media (hover: none) {
+    .cc-help-card {
+        pointer-events: auto;
+    }
 }
 
-.cc-settings-info-tooltip-body {
-    position: relative;
-    background-color: #242424;
-    color: #ffffff;
-    padding: 8px 12px;
+.cc-help-card[hidden],
+.cc-help-card figure[hidden] {
+    display: none;
+}
+
+.cc-help-title {
+    margin-bottom: 3px;
+    color: #222;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.cc-help-card figure {
+    margin: 10px 0 0;
+    border: 1px solid #e0e0e0;
     border-radius: 6px;
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 1.4;
-    white-space: pre-wrap;
-    text-align: left;
-    width: max-content;
-    max-width: 240px;
-    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+    overflow: hidden;
 }
 
-.cc-settings-info-tooltip-arrow {
-    position: absolute;
-    top: 100%;
-    left: 20px; /* moved over the icon by settings.js */
-    transform: translateX(-50%);
-    border-width: 5px 5px 0 5px;
-    border-style: solid;
-    border-color: #242424 transparent transparent transparent;
+.cc-help-card figcaption {
+    padding: 3px 10px;
+    background: #f0f0f0;
+    color: #666;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.cc-help-card .is-on figcaption {
+    background: #e8f4e8;
+    color: #2e7d32;
+}
+
+.cc-help-card img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    max-height: calc(100vh - 160px);
+    margin: 0 auto;
+    object-fit: contain;
+}
+
+.cc-help-card dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    margin: 6px 0 0;
+}
+
+.cc-help-card dt {
+    color: #222;
+    font-weight: 600;
+}
+
+.cc-help-card dd {
+    margin: 0;
+}
+
+.cc-load-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 5px;
 }
 
 /* =========================================================

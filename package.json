@@ -8,6 +8,7 @@
     "predev": "npm run sync-version && npm run generate-build-meta",
     "sync-version": "node scripts/sync-version.mjs",
     "build": "rollup -c",
+    "help-images": "node scripts/help-images.mjs",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
     "test:hover-preview": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js tests/hoverPreviewProviders.test.cjs --runInBand",
     "watch": "rollup -c -w",
