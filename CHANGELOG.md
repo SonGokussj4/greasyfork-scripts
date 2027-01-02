@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 - unreleased
+
+### Changed
+
+- Přehlednější menu CC: volby jsou rozdělené do kategorií, které lze sbalit, a dá se v nich hledat.
+- Po načtení hodnocení nebo recenzí je hned vidět, že je hotovo a kolik jich přibylo.
+
 ## 0.11.0
 
 ### Added

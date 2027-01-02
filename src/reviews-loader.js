@@ -19,6 +19,7 @@ import {
   parseMaxPaginationPageFromDocument,
   reviewsLoaderController,
   setOtherLoadButtonsDisabled,
+  summarizeLoad,
   updateProgressUI,
 } from './ratings-loader.js';
 import { canReconcileDeletions } from './ratings-records.js';
@@ -111,18 +112,33 @@ export async function loadReviewsForCurrentUser(
   return { endReason, loadedPages, totalPages, changed, markedDeleted, missing, unreadable, active: countActive(), total };
 }
 
-function describeResult(result) {
-  const { endReason, loadedPages, totalPages, changed, markedDeleted, missing, unreadable, active, total } = result;
-  const start = { stopped: 'Zastaveno', 'in-sync': 'Aktuální', completed: 'Hotovo' }[endReason];
+/** What the user should know about the result besides the counts. */
+function describeProblems({ markedDeleted, missing, unreadable, total }) {
   return [
-    `${start}: uloženo ${active}${total ? ` z ${total}` : ''}, ${changed} nových/změněných (${loadedPages}/${totalPages} str.)`,
     missing > 0 ? `Pozor: ${missing} recenzí ČSFD v seznamu neukázalo` : '',
     markedDeleted > 0 ? `${markedDeleted} už na ČSFD není, text zůstal uložený` : '',
     unreadable > 0 ? `Pozor: ${unreadable} se nepodařilo přečíst` : '',
     total === 0 ? 'Pozor: celkový počet recenzí z ČSFD se nepodařilo přečíst' : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter(Boolean);
+}
+
+function summarizeResult(result) {
+  return summarizeLoad({
+    stopped: result.endReason === 'stopped',
+    changed: result.changed,
+    forms: ['nová nebo změněná recenze', 'nové nebo změněné recenze', 'nových nebo změněných recenzí'],
+    nothing: 'nic nového',
+    notes: describeProblems(result).map((note) => `${note}.`),
+  });
+}
+
+function describeResult(result) {
+  const { endReason, loadedPages, totalPages, changed, active, total } = result;
+  const start = { stopped: 'Zastaveno', 'in-sync': 'Aktuální', completed: 'Hotovo' }[endReason];
+  return [
+    `${start}: uloženo ${active}${total ? ` z ${total}` : ''}, ${changed} nových/změněných (${loadedPages}/${totalPages} str.)`,
+    ...describeProblems(result),
+  ].join(' · ');
 }
 
 export function initializeReviewsLoader(rootElement) {
@@ -161,10 +177,14 @@ export function initializeReviewsLoader(rootElement) {
         { sweepToEnd, shouldStop: () => reviewsLoaderController.stopRequested },
       );
       const summary = describeResult(result);
-      updateProgressUI(progress, { label: summary, current: result.loadedPages, total: result.totalPages });
+      updateProgressUI(progress, {
+        label: summarizeResult(result),
+        detail: summary,
+        status: result.endReason === 'stopped' ? 'stopped' : 'done',
+      });
       logActivity('reviews', `Loading reviews finished: ${summary}`, result.unreadable + result.missing > 0 ? 'warn' : 'info');
     } catch (error) {
-      updateProgressUI(progress, { label: `Chyba: ${error.message}`, current: 0, total: 1 });
+      updateProgressUI(progress, { label: `Chyba: ${error.message}`, status: 'error' });
       logActivity('reviews', `Loading reviews failed: ${error.message}`, 'error');
       console.error('[CC] Reviews loader failed:', error);
     } finally {

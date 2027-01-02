@@ -21,8 +21,8 @@ const summarize = (groups) => groups.map(({ label, entries }) => [label, entries
 
 test('groups keys by menu section and purpose, names them, and keeps unknown keys', () => {
   expect(summarize(mod.groupStorageEntries(ENTRIES))).toEqual([
-    ['Menu: Globální', ['Ikony u odkazů: sbalená sekce']],
-    ['Menu: Filmy a seriály', ['Ukázat hodnocení: Ukazovat v recenzích']],
+    ['Menu: Moje hodnocení a recenze', ['Moje hvězdičky u filmů: Hvězdičky v textech recenzí']],
+    ['Menu: Odkazy a náhledy', ['Ikony u odkazů: sbalená sekce']],
     ['Hodnocení a synchronizace', ['Token synchronizace']],
     ['Rozepsané recenze', ['Papírový tygr']],
     ['Cache náhledů', ['cc_hover_cache_v1_film_1']],
@@ -36,7 +36,7 @@ test('searches names, keys and groups without diacritics, all words', () => {
   expect(find('HODNOCENI token')).toEqual(['cc_sync_access_key']);
   expect(find('activity_log')).toEqual(['cc_activity_log_v1']);
   expect(find('film-comment tygr')).toEqual(['cc_review_draft_v1_film-comment-1']);
-  expect(find('true recenzich')).toEqual(['cc_show_ratings_in_reviews']);
+  expect(find('true textech recenzi')).toEqual(['cc_show_ratings_in_reviews']);
   expect(find('nic takoveho')).toEqual([]);
 });
 

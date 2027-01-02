@@ -388,6 +388,13 @@ export function isSweepCaughtUp({ totalRatings, directRatingsCount, pageUnchange
   return pageUnchanged === true && totalRatings > 0 && missing > 0 && missing <= SWEEP_UNLISTED_TOLERANCE;
 }
 
+const PROGRESS_ICONS = {
+  done: 'M5 13l4.5 4.5L19 7',
+  stopped: 'M8 8h8v8H8z',
+  error: 'M12 6v7M12 17.5v.01',
+};
+
+/** `status` (done / stopped / error) ends the progress: an icon and a sentence instead of the bar. */
 export function updateProgressUI(progress, state) {
   const container = progress.container;
   const section = progress.section;
@@ -400,7 +407,10 @@ export function updateProgressUI(progress, state) {
   }
   container.hidden = false;
   label.textContent = state.label;
-  label.title = state.label;
+  label.title = state.detail || state.label;
+  container.dataset.status = state.status || 'running';
+  container.querySelector('.cc-ratings-progress-icon path')?.setAttribute('d', PROGRESS_ICONS[state.status] || '');
+  if (state.status) return;
   count.textContent = `${state.current} / ${state.total}`;
   const pct = state.total > 0 ? Math.round((state.current / state.total) * 100) : 0;
   bar.style.width = `${pct}%`;
@@ -1002,6 +1012,33 @@ export async function scanCsfdRatingsList({ onProgress = () => {}, shouldStop = 
   return { userSlug, totalRatings, totalPages, loadedPages, completed, records, unreadableRows };
 }
 
+/** "1 nové hodnocení", "3 nová hodnocení", "12 nových hodnocení" */
+function pluralizeCzech(count, [one, few, many]) {
+  if (count === 1) return `1 ${one}`;
+  return `${count} ${count >= 2 && count <= 4 ? few : many}`;
+}
+
+/** The end of a load in one sentence; `forms` are the three Czech plurals of what was loaded. */
+export function summarizeLoad({ stopped, changed, forms, nothing, notes = [] }) {
+  const changes = changed > 0 ? `uloženo ${pluralizeCzech(changed, forms)}` : nothing;
+  return [`${stopped ? 'Zastaveno' : 'Hotovo'}, ${changes}.`, ...notes.filter(Boolean)].join(' ');
+}
+
+function summarizeSweep(result) {
+  const extra = result.endReason === 'caught-up' ? result.totalRatings - result.directRatingsCount : result.unlistedCount;
+  return summarizeLoad({
+    stopped: result.endReason === 'stopped',
+    changed: result.totalUpserted,
+    forms: ['nové nebo změněné hodnocení', 'nová nebo změněná hodnocení', 'nových nebo změněných hodnocení'],
+    nothing: 'nic nového',
+    notes: [
+      result.totalMarkedDeleted > 0 && `Na ČSFD smazáno: ${result.totalMarkedDeleted}.`,
+      result.totalMissing && 'Pozor: celkový počet hodnocení z ČSFD se nepodařilo přečíst.',
+      extra > 0 && `ČSFD uvádí o ${extra} hodnocení víc, než ukazuje v seznamu.`,
+    ],
+  });
+}
+
 function describeSweepResult(result) {
   const warning = result.totalMissing ? ' · Pozor: celkový počet hodnocení z ČSFD se nepodařilo přečíst.' : '';
   const unlisted =
@@ -1066,6 +1103,11 @@ export function initializeRatingsLoader(rootElement) {
 
   loadButton.dataset.ccRatingsBound = 'true';
 
+  rootElement.querySelector('#cc-ratings-progress-close')?.addEventListener('click', () => {
+    progress.container.hidden = true;
+    if (progress.section) progress.section.hidden = true;
+  });
+
   const setComputedButtonMode = (mode) => {
     const labelEl = getButtonLabelElement(computedButton);
     if (mode === 'running') {
@@ -1120,9 +1162,9 @@ export function initializeRatingsLoader(rootElement) {
       );
 
       updateProgressUI(progress, {
-        label: describeSweepResult(result),
-        current: result.loadedPages,
-        total: result.totalPages,
+        label: summarizeSweep(result),
+        detail: describeSweepResult(result),
+        status: result.endReason === 'stopped' ? 'stopped' : 'done',
       });
       logActivity('ratings', `Loading ratings finished: ${describeSweepResult(result)}`);
       if (result.endReason === 'completed') trySetItem(HALF_STAR_RESWEEP_DONE_KEY, 'true');
@@ -1131,8 +1173,7 @@ export function initializeRatingsLoader(rootElement) {
       logActivity('ratings', `Loading ratings failed: ${error.message}`, 'error');
       updateProgressUI(progress, {
         label: `Chyba: ${error.message}`,
-        current: 0,
-        total: 1,
+        status: 'error',
       });
       console.error('[CC] Ratings loader failed:', error);
       window.dispatchEvent(new CustomEvent('cc-ratings-updated'));
@@ -1198,8 +1239,7 @@ export function initializeRatingsLoader(rootElement) {
         clearPersistedComputedLoaderState();
         updateProgressUI(progress, {
           label: `Hotovo: ${result.saved} uloženo, ${result.skippedNonComputed} přeskočeno`,
-          current: result.processed,
-          total: result.unresolved || 1,
+          status: 'done',
         });
         setCancelPausedButtonVisible(false, 'computed');
       }
@@ -1213,8 +1253,7 @@ export function initializeRatingsLoader(rootElement) {
       });
       updateProgressUI(progress, {
         label: `Chyba dopočtu: ${error.message}`,
-        current: 0,
-        total: 1,
+        status: 'error',
       });
       logActivity('ratings', `Computing series ratings failed: ${error.message}`, 'error');
       console.error('[CC] Computed ratings loader failed:', error);
@@ -1245,17 +1284,11 @@ export function initializeRatingsLoader(rootElement) {
       const userSlug = extractUserSlugFromProfilePath(getCurrentProfilePath());
       const computedState = getPersistedComputedLoaderState();
       if (computedState?.status === 'paused' && isStateForCurrentUser(computedState, userSlug)) {
-        const pausedCurrent = Math.max(
-          0,
-          Number.parseInt(computedState?.processed || `${computedState?.nextIndex || 0}`, 10),
-        );
-        const pausedTotal = Math.max(1, Number.parseInt(computedState?.unresolvedParents?.length || '1', 10));
         clearPersistedComputedLoaderState();
         setComputedButtonMode('idle');
         updateProgressUI(progress, {
           label: 'Pozastavený dopočet byl zrušen',
-          current: pausedCurrent,
-          total: pausedTotal,
+          status: 'stopped',
         });
       }
 

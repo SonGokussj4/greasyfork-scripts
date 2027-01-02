@@ -1,25 +1,32 @@
 import MENU_CONFIG from './settings-config.js';
-import { HOVER_PREVIEW_CACHE_GROUP_PREFIX, RATINGS_TABLE_SEARCH_FIELDS_KEY, REVIEW_DRAFT_STORAGE_PREFIX } from './config.js';
+import {
+  HOVER_PREVIEW_CACHE_GROUP_PREFIX,
+  MENU_OPEN_CATEGORIES_KEY,
+  RATINGS_TABLE_SEARCH_FIELDS_KEY,
+  REVIEW_DRAFT_STORAGE_PREFIX,
+} from './config.js';
+import { normalizeSearch } from './utils.js';
 
 export const HOVER_CACHE_GROUP = 'Cache náhledů';
 const DRAFTS = 'Rozepsané recenze';
 const RATINGS = 'Hodnocení a synchronizace';
 const SYSTEM = 'Systém a verze';
-const [GLOBAL, FILMS, PREVIEWS, CREATORS] = MENU_CONFIG.map(({ category }) => `Menu: ${category}`);
-const GROUP_ORDER = [GLOBAL, FILMS, PREVIEWS, CREATORS, RATINGS, DRAFTS, HOVER_CACHE_GROUP, SYSTEM];
+const MENU_GROUPS = new Map(MENU_CONFIG.map(({ id, category }) => [id, `Menu: ${category}`]));
+const [HOME, MINE, FILM, DISCUSSIONS, LINKS] = ['home', 'mine', 'film', 'discussions', 'links'].map((id) => MENU_GROUPS.get(id));
+const GROUP_ORDER = [...MENU_GROUPS.values(), RATINGS, DRAFTS, HOVER_CACHE_GROUP, SYSTEM];
 
 // Keys that aren't a switch in the menu: key → [group, name].
 const KNOWN_KEYS = new Map(
   Object.entries({
-    cc_hidden_panels_list: [GLOBAL, 'Seznam skrytých panelů'],
-    cc_home_panels_order: [GLOBAL, 'Pořadí panelů na hlavní stránce'],
-    cc_home_trailers_wide: [GLOBAL, 'Šířka trailerů'],
-    cc_profile_no_ad: [GLOBAL, 'Profil bez reklamy'],
-    cc_hidden_my_discussions: [GLOBAL, 'Seznam skrytých diskuzí'],
-    cc_link_icons_position: [GLOBAL, 'Ikony u odkazů: pozice'],
-    cc_hide_selected_user_reviews_list: [FILMS, 'Seznam skrytých autorů recenzí'],
-    cc_hover_preview_cache_hours: [PREVIEWS, 'Délka mezipaměti náhledů (h)'],
-    cc_hover_preview_pin_hint_seen: [PREVIEWS, 'Nápověda k připnutí už zobrazena'],
+    cc_hidden_panels_list: [HOME, 'Seznam skrytých panelů'],
+    cc_home_panels_order: [HOME, 'Pořadí panelů na hlavní stránce'],
+    cc_home_trailers_wide: [HOME, 'Šířka trailerů'],
+    cc_profile_no_ad: [MINE, 'Profil bez reklamy'],
+    cc_hidden_my_discussions: [DISCUSSIONS, 'Seznam skrytých diskuzí'],
+    cc_link_icons_position: [LINKS, 'Ikony u odkazů: pozice'],
+    cc_hide_selected_user_reviews_list: [FILM, 'Seznam skrytých autorů recenzí'],
+    cc_hover_preview_cache_hours: [LINKS, 'Délka mezipaměti náhledů (h)'],
+    cc_hover_preview_pin_hint_seen: [LINKS, 'Nápověda k připnutí už zobrazena'],
     cc_sync_enabled: [RATINGS, 'Synchronizace zapnutá'],
     cc_sync_access_key: [RATINGS, 'Token synchronizace'],
     cc_last_startup_sync: [RATINGS, 'Poslední automatická synchronizace'],
@@ -29,6 +36,7 @@ const KNOWN_KEYS = new Map(
     [RATINGS_TABLE_SEARCH_FIELDS_KEY]: [RATINGS, 'Tabulka hodnocení: kde hledat'],
     cc_half_star_resweep_done: [RATINGS, 'Půlhvězdičky už načteny'],
     cc_activity_log_v1: [SYSTEM, 'Log aktivity'],
+    [MENU_OPEN_CATEGORIES_KEY]: [SYSTEM, 'Menu: otevřené kategorie'],
     cc_dev_mode: [SYSTEM, 'Režim DEV'],
     cc_repo_changelog_cache_v1: [SYSTEM, 'Stažený seznam změn'],
     cc_update_check_cache_v1: [SYSTEM, 'Kontrola nové verze'],
@@ -40,8 +48,8 @@ const KNOWN_KEYS = new Map(
 );
 
 // The switches take their group and name from the menu itself.
-for (const { category, items } of MENU_CONFIG) {
-  const group = `Menu: ${category}`;
+for (const { id, items } of MENU_CONFIG) {
+  const group = MENU_GROUPS.get(id);
   for (const item of items) {
     KNOWN_KEYS.set(item.storageKey, [group, item.label]);
     if (item.collapsedKey) KNOWN_KEYS.set(item.collapsedKey, [group, `${item.label}: sbalená sekce`]);
@@ -65,12 +73,6 @@ function describeKey({ key, value }) {
 
 /** Data the user can't get back by clicking around in the menu. */
 export const isIrreplaceableKey = (key) => key === 'cc_sync_access_key' || key.startsWith(REVIEW_DRAFT_STORAGE_PREFIX);
-
-const normalizeSearch = (text) =>
-  String(text)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
 
 /** Sorts localStorage entries into named groups; `search` keeps entries whose name, key, group or value has all its words. */
 export function groupStorageEntries(entries, search = '') {

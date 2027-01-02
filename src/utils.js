@@ -129,3 +129,10 @@ export function getMovieIdFromUrl(url) {
   const lastMatch = matches[matches.length - 1];
   return parseInt(lastMatch.replace(/\D/g, ''), 10);
 }
+
+/** Text as compared by searches: lower case, without diacritics. */
+export const normalizeSearch = (text) =>
+  String(text)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();

@@ -44,6 +44,7 @@ import {
   SHOW_REVIEW_ICONS_IN_TEXTS_KEY,
   SHOW_REVIEW_ICONS_KEY,
   SHOW_RATINGS_SECTION_COLLAPSED_KEY,
+  MENU_OPEN_CATEGORIES_KEY,
 } from './config.js';
 import { openHomeEdit } from './home-layout.js';
 import { initializeVersionUi, openInfoModal, openVersionInfoModal } from './settings-version.js';
@@ -54,6 +55,7 @@ import { buildStorageUsageHtml, formatStorageSize, getEntrySize, getStorageUsage
 import { invalidateRatingsTotalCache, refreshRatingsBadges } from './settings-badges.js';
 import { invalidateRatingsModalCache, openRatingsTableModal, refreshRatingsTable } from './settings-ratings-modal.js';
 import { initializeSettingsMenuHover } from './settings-hover.js';
+import { buildCategoryHeadHtml, initializeMenuCategories } from './settings-menu.js';
 import { buildStructuredDetailItems, closeOnEscape, createDetailsModalController, showSettingsInfoToast } from './ui-utils.js';
 import { escapeHtml, extractUserSlug, getFeatureState, getProfileLinkElement } from './utils.js';
 import MENU_CONFIG from './settings-config.js';
@@ -510,7 +512,7 @@ async function addSettingsButton() {
     const disabledAttr = isDisabled ? 'disabled' : '';
 
     return `
-      <div class="cc-setting-group ${wrapperClass}" id="${item.id}-group" style="margin-top: 2px;">
+      <div class="cc-setting-group ${wrapperClass}" id="${item.id}-group">
           <div class="cc-setting-row" title="${escapeHtml((item.tooltip || '') + titleSuffix)}">
               <label class="cc-switch">
                   <input type="checkbox" id="${item.id}" aria-label="${escapeHtml(item.label)}" ${disabledAttr} />
@@ -541,14 +543,13 @@ async function addSettingsButton() {
   const dynamicContainer = queryMenu('#cc-dynamic-settings-container');
   if (dynamicContainer) {
     let generatedHtml = '';
-    MENU_CONFIG.forEach((cat, idx) => {
-      generatedHtml += `<h3 class="cc-category-title ${idx === 0 ? 'cc-category-first' : ''}">${escapeHtml(cat.category)}</h3>`;
-      generatedHtml += `<div class="cc-config-list">`;
+    MENU_CONFIG.forEach((cat) => {
+      generatedHtml += buildCategoryHeadHtml(cat);
       cat.items.forEach((item) => {
         if (item.type === 'toggle') generatedHtml += buildToggleHtml(item);
         else if (item.type === 'group') generatedHtml += buildGroupHtml(item);
       });
-      generatedHtml += `</div>`;
+      generatedHtml += `</div></section>`;
     });
     dynamicContainer.innerHTML = generatedHtml;
   }
@@ -589,29 +590,22 @@ async function addSettingsButton() {
     });
   }
 
+  const groupCollapsers = new Map(); // group element id → opening for the search and back
   function bindGroupCollapse(groupId, toggleId, bodyId, storageKey) {
     const group = queryMenu(`#${groupId}`);
     const toggle = queryMenu(`#${toggleId}`);
     const body = queryMenu(`#${bodyId}`);
     if (!toggle || !body) return;
 
-    const syncExpandedHeight = () => {
-      const wasHidden = body.hidden;
-      if (wasHidden) body.hidden = false;
-      body.style.setProperty('--cc-setting-sub-max-height', `${body.scrollHeight}px`);
-      if (wasHidden) body.hidden = true;
-    };
-
     const setCollapsed = (collapsed) => {
-      if (!collapsed) {
-        syncExpandedHeight();
-      }
       if (group) group.classList.toggle('is-collapsed', collapsed);
       toggle.setAttribute('aria-expanded', String(!collapsed));
       body.hidden = collapsed;
     };
 
-    setCollapsed(getBoolSetting(storageKey, true));
+    const restoreCollapsed = () => setCollapsed(getBoolSetting(storageKey, true));
+    groupCollapsers.set(groupId, { expand: () => setCollapsed(false), restore: restoreCollapsed });
+    restoreCollapsed();
     toggle.addEventListener('keydown', (e) => {
       if (e.target !== toggle || (e.key !== 'Enter' && e.key !== ' ')) return;
       e.preventDefault();
@@ -639,6 +633,11 @@ async function addSettingsButton() {
         });
       }
     });
+  });
+
+  const menuCategories = initializeMenuCategories(settingsButton.querySelector('.cc-settings'), {
+    config: MENU_CONFIG,
+    groupCollapsers,
   });
 
   initializeVersionUi(settingsButton).catch(() => undefined);
@@ -874,6 +873,7 @@ async function addSettingsButton() {
     updateFilmTabsUI();
     updateShowRatingsUI();
     updateDevState();
+    menuCategories.refresh();
   };
 
   settingsButton.querySelector('#cc-maint-reset-btn')?.addEventListener('click', () => {
@@ -898,6 +898,7 @@ async function addSettingsButton() {
     localStorage.removeItem(SHOW_RATINGS_IN_REVIEWS_KEY);
     localStorage.removeItem(SHOW_RATINGS_KEY);
     localStorage.removeItem(SHOW_RATINGS_SECTION_COLLAPSED_KEY);
+    localStorage.removeItem(MENU_OPEN_CATEGORIES_KEY);
     localStorage.removeItem(HIDE_HOME_PANELS_KEY);
     localStorage.removeItem(HIDDEN_PANELS_LIST_KEY);
     localStorage.removeItem(HOME_PANELS_ORDER_KEY);

@@ -1,7 +1,7 @@
 /*
  * Config and constants for CSFD-Compare
  */
-export const VERSION = '0.11.0';
+export const VERSION = '0.12.0';
 export const SCRIPTNAME = 'CSFD-Compare';
 export const SETTINGSNAME = 'CSFD-Compare-settings';
 export const GREASYFORK_URL = 'https://greasyfork.org/cs/scripts/425054-%C4%8Dsfd-compare';
@@ -72,6 +72,8 @@ export const SHOW_REVIEW_ICONS_KEY = 'cc_show_review_icons';
 export const SHOW_REVIEW_ICONS_IN_TEXTS_KEY = 'cc_show_review_icons_in_texts';
 // Ours, unknown to ČSFD: reviews-page.js then scrolls to the user's review.
 export const OWN_REVIEW_HASH = '#cc-own-review';
+// JSON list of the menu categories left open (ids from MENU_CONFIG)
+export const MENU_OPEN_CATEGORIES_KEY = 'cc_menu_open_categories';
 export const SHOW_RATINGS_SECTION_COLLAPSED_KEY = 'cc_show_ratings_section_collapsed';
 
 // Homepage panel hiding
