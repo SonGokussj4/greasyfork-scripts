@@ -138,12 +138,10 @@ export function initializeMenuCategories(menu, { config, groupCollapsers }) {
       items.forEach((item) => {
         const match = found ? found.get(item.id) : true;
         getItemElement(item.id).classList.toggle('cc-search-miss', !match);
-        (item.childrenItems || []).forEach((child) => {
-          getItemElement(child.id).classList.toggle('cc-search-miss', Array.isArray(match) && !match.includes(child.id));
-        });
-        // Selects and the like have no text of their own to be found by
-        menu.querySelectorAll(`#${item.id}-group .cc-setting-sub > :not(.cc-setting-row)`).forEach((element) => {
-          element.classList.toggle('cc-search-miss', Array.isArray(match));
+        // Of a group found by its children only those show, without its selects and the like
+        const foundChildren = Array.isArray(match) ? match.map(getItemElement) : undefined;
+        menu.querySelectorAll(`#${item.id}-group .cc-setting-sub > *`).forEach((element) => {
+          element.classList.toggle('cc-search-miss', Boolean(foundChildren) && !foundChildren.includes(element));
         });
         const collapser = groupCollapsers.get(`${item.id}-group`);
         if (Array.isArray(match)) collapser?.expand();

@@ -46,7 +46,7 @@ describe('categories', () => {
           menu.buildCategoryHeadHtml(cat) +
           cat.items
             .map(({ id, childrenItems }) =>
-              childrenItems ? `<div id="${id}-group">${row(id)}${childrenItems.map((c) => row(c.id)).join('')}</div>` : row(id),
+              childrenItems ? `<div id="${id}-group">${row(id)}<div class="cc-setting-sub">${childrenItems.map((c) => row(c.id)).join('')}<div class="cc-setting-row" id="select"></div></div></div>` : row(id),
             )
             .join('') +
           '</div></section>',
@@ -101,7 +101,7 @@ describe('categories', () => {
     expect(open()).toEqual(['mine']);
     expect(collapser.expand).toHaveBeenCalled();
     const isHidden = (id) => document.querySelector(`#${id}`).closest('.cc-search-miss') !== null;
-    expect(['in-reviews', 'in-diaries', 'date', 'reply'].map(isHidden)).toEqual([false, true, true, true]);
+    expect(['in-reviews', 'in-diaries', 'select', 'date', 'reply'].map(isHidden)).toEqual([false, true, true, true, true]);
 
     type('xyz');
     expect(document.querySelector('.cc-menu-no-match').hidden).toBe(false);
